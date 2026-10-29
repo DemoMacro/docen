@@ -124,6 +124,10 @@ export type LayoutDrawingMember =
        *  object's own spin (a:xfrm @rot). The painter parks the member in a
        *  rotated group so the content spins with it. */
       rotation?: number;
+      /** Mirrored shape content (a:xfrm @flipH/@flipV), including group
+       *  mirrors folded into flattened members. */
+      flipH?: boolean;
+      flipV?: boolean;
       /** Preset geometry (a:prstGeom @prst). The renderer maps the presets it
        *  knows and skips the rest; custom geometry stays unprojected. */
       preset?: string;

@@ -44,6 +44,12 @@ function cropOf(rect: SourceRectangleOptions | undefined): LayoutPictureCrop | u
   return { left: left / 100, top: top / 100, right: right / 100, bottom: bottom / 100 };
 }
 
+/** OOXML source volume is decibels relative to full scale; the DOM player
+ *  wants linear gain. 0 dB stays full scale and −6 dB becomes ~0.501. */
+function browserVolumeOf(volume: number): number {
+  return Math.max(0, Math.min(1, 10 ** (volume / 20)));
+}
+
 function playbackOf(options: VideoFrameOptions | AudioFrameOptions) {
   const playback = options.playback;
   if (!playback && !options.trim) return undefined;
@@ -51,7 +57,7 @@ function playbackOf(options: VideoFrameOptions | AudioFrameOptions) {
   return {
     ...(loop !== undefined ? { loop } : {}),
     ...(mute !== undefined ? { muted: mute } : {}),
-    ...(volume !== undefined ? { volume: Math.max(0, Math.min(1, volume)) } : {}),
+    ...(volume !== undefined ? { volume: browserVolumeOf(volume) } : {}),
     ...(options.trim ? { trim: options.trim } : {}),
   };
 }

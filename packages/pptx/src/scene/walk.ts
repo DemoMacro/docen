@@ -215,7 +215,11 @@ function groupMembers(
   context: TextFieldContext,
 ): LayoutDrawingMember[] {
   const frame = groupBoxOf(group, t);
-  const members = childMembers(group.children ?? [], groupXformOf(group, t), path, context);
+  let members = childMembers(group.children ?? [], groupXformOf(group, t), path, context);
+  members = mirrorMembers(members, frame, {
+    h: group.flipHorizontal === true,
+    v: group.flipVertical === true,
+  });
   if (!group.rotation) return members;
   return members.map((member) =>
     rotateMemberAbout(
@@ -239,6 +243,29 @@ function groupXformOf(group: GroupOptions, t: Xform): Xform {
     dx: frame.x - emuOf(group.childOffsetX) * sx,
     dy: frame.y - emuOf(group.childOffsetY) * sy,
   };
+}
+
+/** A flip on a group mirrors descendant boxes around the group's extent.
+ *  Flippable visual members invert their own mirror so nested flips cancel
+ *  naturally; non-visual members only move to the reflected box. */
+function mirrorMembers(
+  members: readonly LayoutDrawingMember[],
+  frame: { x: number; y: number; width: number; height: number },
+  mirror: { h: boolean; v: boolean },
+): LayoutDrawingMember[] {
+  if (!mirror.h && !mirror.v) return [...members];
+  return members.map((member) => {
+    const x = mirror.h ? 2 * frame.x + frame.width - member.x - member.width : member.x;
+    const y = mirror.v ? 2 * frame.y + frame.height - member.y - member.height : member.y;
+    const visual = member.kind === "picture" || member.kind === "shape" || member.kind === "path";
+    return {
+      ...member,
+      x,
+      y,
+      ...(visual && mirror.h ? { flipH: !(member.flipH === true) } : {}),
+      ...(visual && mirror.v ? { flipV: !(member.flipV === true) } : {}),
+    };
+  });
 }
 
 /** The group's outer frame before its own spin, in slide-absolute px. */
@@ -279,6 +306,14 @@ function rotateMemberAbout(
  *  every outer spin (innermost-first, ready for reverse-order projection). */
 function childSpaceOf(group: GroupOptions, parentSpace: MemberSpace): MemberSpace {
   const frame = groupBoxOf(group, parentSpace.xform);
+  const mirror =
+    group.flipHorizontal === true || group.flipVertical === true
+      ? {
+          h: group.flipHorizontal === true,
+          v: group.flipVertical === true,
+          ...frame,
+        }
+      : undefined;
   return {
     xform: groupXformOf(group, parentSpace.xform),
     rotations: group.rotation
@@ -291,6 +326,7 @@ function childSpaceOf(group: GroupOptions, parentSpace: MemberSpace): MemberSpac
           ...parentSpace.rotations,
         ]
       : parentSpace.rotations,
+    mirrors: mirror ? [...parentSpace.mirrors, mirror] : parentSpace.mirrors,
   };
 }
 
@@ -302,13 +338,20 @@ function sourcePointOf(
   point: { x: number; y: number },
 ): { x: number; y: number } {
   const frame = groupBoxOf(group, parentSpace.xform);
-  const spun = group.rotation
+  let mapped = point;
+  for (const mirror of [...parentSpace.mirrors].reverse()) {
+    if (mirror.h) mapped = { ...mapped, x: 2 * mirror.x + mirror.width - mapped.x };
+    if (mirror.v) mapped = { ...mapped, y: 2 * mirror.y + mirror.height - mapped.y };
+  }
+  let spun = group.rotation
     ? rotatePoint(
-        point,
+        mapped,
         { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 },
         -group.rotation,
       )
-    : point;
+    : mapped;
+  if (group.flipHorizontal === true) spun = { ...spun, x: 2 * frame.x + frame.width - spun.x };
+  if (group.flipVertical === true) spun = { ...spun, y: 2 * frame.y + frame.height - spun.y };
   const t = groupXformOf(group, parentSpace.xform);
   return { x: (spun.x - t.dx) / t.sx, y: (spun.y - t.dy) / t.sy };
 }
@@ -319,7 +362,12 @@ function sourcePointInSpace(
   space: MemberSpace,
   point: { x: number; y: number },
 ): { x: number; y: number } {
-  let spun = point;
+  let mapped = point;
+  for (const mirror of [...space.mirrors].reverse()) {
+    if (mirror.h) mapped = { ...mapped, x: 2 * mirror.x + mirror.width - mapped.x };
+    if (mirror.v) mapped = { ...mapped, y: 2 * mirror.y + mirror.height - mapped.y };
+  }
+  let spun = mapped;
   for (const spin of [...space.rotations].reverse()) spun = rotatePoint(spun, spin, -spin.angle);
   return {
     x: (spun.x - space.xform.dx) / space.xform.sx,
@@ -332,7 +380,12 @@ function sourceVectorInSpace(
   space: MemberSpace,
   vector: { x: number; y: number },
 ): { x: number; y: number } {
-  let spun = vector;
+  let mirrored = vector;
+  for (const mirror of [...space.mirrors].reverse()) {
+    if (mirror.h) mirrored = { ...mirrored, x: -mirrored.x };
+    if (mirror.v) mirrored = { ...mirrored, y: -mirrored.y };
+  }
+  let spun = mirrored;
   for (const spin of [...space.rotations].reverse())
     spun = rotatePoint(spun, { x: 0, y: 0 }, -spin.angle);
   return { x: spun.x / space.xform.sx, y: spun.y / space.xform.sy };
@@ -373,6 +426,10 @@ function projectHit(hit: MemberHit, space: MemberSpace): MemberHit {
     rotated.groupRotation += spin.angle;
     rotated.rotation += spin.angle;
   }
+  for (const mirror of [...space.mirrors].reverse()) {
+    if (mirror.h) rotated.x = 2 * mirror.x + mirror.width - rotated.x - rotated.width;
+    if (mirror.v) rotated.y = 2 * mirror.y + mirror.height - rotated.y - rotated.height;
+  }
   return rotated;
 }
 
@@ -402,6 +459,7 @@ export interface MemberHit {
 interface MemberSpace {
   xform: Xform;
   rotations: { x: number; y: number; angle: number }[];
+  mirrors: { h: boolean; v: boolean; x: number; y: number; width: number; height: number }[];
 }
 
 const contains = (
@@ -512,7 +570,7 @@ function ownRotationOf(child: SlideChild): number {
  *  contains the point but no member of its own does reads as the group. */
 export function memberAt(child: SlideChild, x: number, y: number): MemberHit | null {
   if (!("group" in child)) return null;
-  return hitGroupAt(child.group, { xform: IDENTITY, rotations: [] }, x, y, []);
+  return hitGroupAt(child.group, { xform: IDENTITY, rotations: [], mirrors: [] }, x, y, []);
 }
 
 function hitMemberIn(
@@ -571,7 +629,7 @@ function memberSpaceByPath(
   path: readonly number[],
 ): { node: SlideChild; space: MemberSpace } | null {
   let group = root.group;
-  let parentSpace: MemberSpace = { xform: IDENTITY, rotations: [] };
+  let parentSpace: MemberSpace = { xform: IDENTITY, rotations: [], mirrors: [] };
   for (let depth = 0; depth < path.length; depth++) {
     const space = childSpaceOf(group, parentSpace);
     const node = group.children?.[path[depth]!];

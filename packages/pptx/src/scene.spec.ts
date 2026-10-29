@@ -1083,6 +1083,61 @@ describe("groups", () => {
     });
   });
 
+  it("mirrors grouped children and inverts their content flips", () => {
+    const child: SlideChild = {
+      group: {
+        x: 0,
+        y: 0,
+        width: 1905000,
+        height: 952500,
+        childOffsetX: 0,
+        childOffsetY: 0,
+        childExtentWidth: 1905000,
+        childExtentHeight: 952500,
+        flipHorizontal: true,
+        children: [
+          {
+            shape: {
+              x: 100 * EMU_PER_PX,
+              y: 0,
+              width: 100 * EMU_PER_PX,
+              height: 100 * EMU_PER_PX,
+              properties: { geometry: "rect", fill: "00FF00" },
+            },
+          },
+          {
+            picture: {
+              x: 0,
+              y: 0,
+              width: 50 * EMU_PER_PX,
+              height: 100 * EMU_PER_PX,
+              type: "png",
+              data: png,
+              flipHorizontal: true,
+            },
+          },
+        ],
+      },
+    };
+    const { slides } = project({ slides: [{ children: [child] }] });
+    expect(slides[0]!.members[0]).toMatchObject({
+      kind: "shape",
+      x: 0,
+      width: 100,
+      flipH: true,
+    });
+    expect(slides[0]!.members[1]).toMatchObject({
+      kind: "picture",
+      x: 150,
+      width: 50,
+      flipH: false,
+    });
+    expect(memberAt(child, 25, 50)?.path).toEqual([0]);
+    expect(memberAt(child, 175, 50)?.path).toEqual([1]);
+    expect(memberByPath(child, [0])).toMatchObject({ x: 0, width: 100 });
+    expect(memberByPath(child, [1])).toMatchObject({ x: 150, width: 50 });
+  });
+
   it("hits members and resolves them by path in slide-absolute px", () => {
     const child: SlideChild = {
       group: {
@@ -2046,13 +2101,13 @@ describe("media frame projection", () => {
         posterType: "png",
         sourceRectangle: { left: 10, top: 20, right: 30, bottom: 40 },
         trim: { start: 2, end: 8 },
-        playback: { loop: true, mute: true, volume: 0.75, zoom: "fit" },
+        playback: { loop: true, mute: true, volume: -6, zoom: "fit" },
       },
     } as unknown as SlideChild;
     const { slides } = project({ slides: [{ children: [video] }] });
     expect(slides[0]!.members[0]).toMatchObject({
       crop: { left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 },
-      playback: { loop: true, muted: true, volume: 0.75, trim: { start: 2, end: 8 } },
+      playback: { loop: true, muted: true, volume: 10 ** (-6 / 20), trim: { start: 2, end: 8 } },
     });
   });
 

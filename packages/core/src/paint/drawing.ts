@@ -397,7 +397,19 @@ export function paintMembers(
     } else if (m.kind === "mediaFrame") {
       paintMediaFrame(tree, { ...m, x: mx, y: my }, mctx);
     } else if (m.kind === "shape") {
-      paintShapeBox(tree, { ...m, x: mx, y: my }, false);
+      const shape = { ...m, x: mx, y: my };
+      if (m.flipH || m.flipV) {
+        const mirror = new Group({
+          x: m.flipH ? mx + m.width : mx,
+          y: m.flipV ? my + m.height : my,
+          ...(m.flipH ? { scaleX: -1 } : {}),
+          ...(m.flipV ? { scaleY: -1 } : {}),
+        });
+        paintShapeBox(mirror, { ...shape, x: 0, y: 0 }, false);
+        tree.add(mirror);
+      } else {
+        paintShapeBox(tree, shape, false);
+      }
     } else {
       // The txbx shape's own paint (prstGeom silhouette + spPr fill + a:ln)
       // sits under its text — Word draws the box even when the body is empty
