@@ -52,6 +52,6 @@
   "dependencies": {
     "@docen/layout": "workspace:*",
     "@office-open/core": "0.15.0",
-    "leafer-ui": "2.2.10"
+    "leafer-ui": "2.3.2"
   }
 }

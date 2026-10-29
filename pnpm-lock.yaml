@@ -36,8 +36,8 @@ importers:
         specifier: 0.15.0
         version: 0.15.0
       leafer-ui:
-        specifier: 2.2.10
-        version: 2.2.10
+        specifier: 2.3.2
+        version: 2.3.2
 
   packages/deduplicate:
     dependencies:
@@ -128,8 +128,11 @@ importers:
         specifier: 3.1.3
         version: 3.1.3(@microsoft/fast-element@3.0.3)(@microsoft/focusgroup-polyfill@1.6.0)
       '@leafer-in/animate':
-        specifier: 2.2.10
-        version: 2.2.10(@leafer-in/color@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
+        specifier: 2.3.2
+        version: 2.3.2(@leafer-in/color@2.3.2(@leafer-in/interface@2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2))(@leafer-ui/draw@2.3.2)(@leafer-ui/interface@2.3.2))(@leafer-in/interface@2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2))(@leafer-ui/draw@2.3.2)(@leafer-ui/interface@2.3.2)
+      '@leafer-in/color':
+        specifier: 2.3.2
+        version: 2.3.2(@leafer-in/interface@2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2))(@leafer-ui/draw@2.3.2)(@leafer-ui/interface@2.3.2)
       '@microsoft/fast-element':
         specifier: 3.0.3
         version: 3.0.3
@@ -148,12 +151,9 @@ importers:
       image-meta:
         specifier: 0.2.2
         version: 0.2.2
-      leafer-editor:
-        specifier: 2.2.10
-        version: 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
       leafer-ui:
-        specifier: 2.2.10
-        version: 2.2.10
+        specifier: 2.3.2
+        version: 2.3.2
       prosemirror-search:
         specifier: 1.1.1
         version: 1.1.1
@@ -473,253 +473,167 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@leafer-editor/partner@2.2.10':
-    resolution: {integrity: sha512-vIhhQ9LiWVet8cHQUQerpqAFpAqtfCUZy6qt0J1/bMX99clCiW4W0WknCwhiqiFJkrEPM566bTLHrxHxFG38jg==}
-
-  '@leafer-editor/web@2.2.10':
-    resolution: {integrity: sha512-jwcr40vjZy4bckoWButrdElkBDAIbW5OX5xGx/xLrNMcZERYZT9x3lwY9b9XBx7Jat7Rg81FIevRgrfaT1NoOQ==}
-
-  '@leafer-in/animate@2.2.10':
-    resolution: {integrity: sha512-KN7JdP0esYgd6LuUhSYxQBsDMGdAmdouI6DOVOtH45+S723G9MYOD5xhkjC05DFMa1YirUqUrNDM00Ymf5px/w==}
+  '@leafer-in/animate@2.3.2':
+    resolution: {integrity: sha512-rZHle74FZYs43zBqy4tsntNn+PHxtGgGA6LZt1n+B6WCIZpyD4HF13Scv6gBowB2+PD88JiU6z16I1cfFteM9w==}
     peerDependencies:
-      '@leafer-in/color': ^2.2.10
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+      '@leafer-in/color': ^2.3.2
+      '@leafer-in/interface': ^2.3.2
+      '@leafer-ui/draw': ^2.3.2
+      '@leafer-ui/interface': ^2.3.2
 
-  '@leafer-in/arrow@2.2.10':
-    resolution: {integrity: sha512-HuSTLtan0xqDyACMjagPadF/TcLTzwegIWgcwxn9CuZh8LMYRrUEkSlUC9YuZfVqHnpiLtUgcXBM8pJrIfJrjg==}
+  '@leafer-in/color@2.3.2':
+    resolution: {integrity: sha512-IgMF8cZU8MnB17AwQ6KwyKa9ZlUBzbPMFzDQhq9j+rmQd7GoE5W/86umJTGLdBPh7//f1jw2RJ7ROxIOfc81sw==}
     peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+      '@leafer-in/interface': ^2.3.2
+      '@leafer-ui/draw': ^2.3.2
+      '@leafer-ui/interface': ^2.3.2
 
-  '@leafer-in/color@2.2.10':
-    resolution: {integrity: sha512-s7332a6CJAMgq6y21ijj+am4A2fQ+Jye5Jnhqu0FMEaWNa0roICGQSjWbG6bUGgb6BAKsa7BrOpnGQPVQ6SppQ==}
+  '@leafer-in/interface@2.3.2':
+    resolution: {integrity: sha512-EpH5GTOGPi4FlOnv8geRh+6c1s/HLzoK9CxKTRs+cY/VMaNLL5vRrIgn9VIyF+iGzIEVHbV83GLr98JQ5vYA8g==}
     peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+      '@leafer-ui/interface': ^2.3.2
+      '@leafer/interface': ^2.3.2
 
-  '@leafer-in/editor@2.2.10':
-    resolution: {integrity: sha512-eYEkidp9VKYG8ha4M7C8VyQoRS9bHOBwXODDMwOUGWg+jXUDWmPMylLMUy9rlpEDUf8cynrWxMSI0AZdIea31Q==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-in/resize': ^2.2.10
-      '@leafer-ui/core': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/app@2.3.2':
+    resolution: {integrity: sha512-687lSW9N8Ha+gUP0fy4sDL1afKF5FafISyrtYUqK19HlZ/1lvLS8I+P3NVjLW8eNviUZMdFouOxV7r0EHRRE0A==}
 
-  '@leafer-in/export@2.2.10':
-    resolution: {integrity: sha512-HR2DihHTECH1QtvH71F2IJp9kXJG3oTB7aKE9Ymg5pD0QXPF6HVc3EZvr800xoB+Mxa9w+A37obP/mkrien3mA==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/bounds@2.3.2':
+    resolution: {integrity: sha512-Y5lNElhF5ZV3FsgRIxNBGZnCUizkSMbKH1UQn7khM+2oidb8tT3UybOce9fAXQuokQGOjwFs5CZcBD94EtUHPA==}
 
-  '@leafer-in/find@2.2.10':
-    resolution: {integrity: sha512-CyxywgtEGCLpIJHA/tykCRmfRKsl5B5BYenuRHuLWkC92CPuUGTAGeMrNjGsaSrrN3+680FE7d0RzA0oip0zoQ==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/color@2.3.2':
+    resolution: {integrity: sha512-3rRUlk4W2H6mjlBLJnaqjDlIj2GKY/zw8WR9Yegr0O3mguJWf7S3D5nczUfAVOiaCfDv5FxzTJ0ipP1RnjxqXw==}
 
-  '@leafer-in/html@2.2.10':
-    resolution: {integrity: sha512-Lnta5ziQmZh264d6Gnu8UcHIjFtFfvqcs2hcRsah/bqLw68LqndTo3RAejc8z+JJsP6KhBKA6kw3WUofK+7LWA==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/core@2.3.2':
+    resolution: {integrity: sha512-UaGmJV41FdDxhuH+MmmhvCruY5HWybrqq+ycAT1cBlBzdcxQxtJBth7TnDrb94GJiKDzC1VM11Txn7aQowoVhg==}
 
-  '@leafer-in/interface@2.2.10':
-    resolution: {integrity: sha512-e/mG4Qy/TdclZyxPYnzCoD8yp7eIFtrJsWJEeI+r51o+52AQ9qck7VjxiXbR0Rd3cmGEDSR3AFIRY1zdgvLNfg==}
-    peerDependencies:
-      '@leafer-ui/interface': ^2.2.10
-      '@leafer/interface': ^2.2.10
+  '@leafer-ui/data@2.3.2':
+    resolution: {integrity: sha512-nvGZDTyXwqCVNGSgK9BFQgBlRtKTR30X5Gu1ITCLy3U57WRqj3BOaun/3xwJISM8XlMvPrNx43YJAZooXILPmw==}
 
-  '@leafer-in/resize@2.2.10':
-    resolution: {integrity: sha512-cWI1ehoURqXP7URe6A7l1sfyeDvysUjZ6N3B4OwhwS8xJA3hEugfFu/FWBaT88+wRRmfqKmsqhbS7Dv1guIh0Q==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/decorator@2.3.2':
+    resolution: {integrity: sha512-U2dTjHejTQJj6tKB6LV7W4DmdGGXoxuN9iF9zXaZIt5Cvy2s66T0DwEbgjpGiaVul4g+oiv6pnm51cv8gA443A==}
 
-  '@leafer-in/scale-fixed@2.2.10':
-    resolution: {integrity: sha512-8ZXaaAOlwUvru0e059K3ZHqsSBVa5daQoK1QvMNFMG11/KQFyr99JS0P8maURjlGlSaYrAzKIdMuSLCc1GuMvw==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/display-module@2.3.2':
+    resolution: {integrity: sha512-e2jEZuiJEnJ98i5RWf6P1EoWa+80sNvYqIciH9OtM8cUzTiz/Usea1nfsmUwHjK3nfkrPflNnHQ5rCePRW40Ng==}
 
-  '@leafer-in/scroll@2.2.10':
-    resolution: {integrity: sha512-V5uYdVCo6A5+3Yo1A0andZfL38qyBmiFo1ZsRCNLsVqCo2vnE3NMJX68Qo3jmhmIuBCHOhpMZ/QvZ9eTj0FnNg==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/core': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/display@2.3.2':
+    resolution: {integrity: sha512-XNFcaTxTlNHpxtGO6AGWko2Yk+yI7gJIcGDu/Sphb5UeWNaWI66bLsqvXc/6q8AgMTZs9xLufYmdd66q0njdwA==}
 
-  '@leafer-in/text-editor@2.2.10':
-    resolution: {integrity: sha512-GEazfZChts8OXVZC/2WQKPsA6PP8Bl0jIEVAqsdrQnPc05HtdY0gb1ZxBOQwj/UlqTtyIyts9kR1jBsjacHRpA==}
-    peerDependencies:
-      '@leafer-in/editor': ^2.2.10
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/core': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/draw@2.3.2':
+    resolution: {integrity: sha512-rpM0t6UOZ2C6DVhfiwPH0to8xI3Tsxn3vj91C5TQasUrS+e8/1MYGx9JrkcBqML0lrzfzpdZ2yzE8fvZdpHcBQ==}
 
-  '@leafer-in/view@2.2.10':
-    resolution: {integrity: sha512-NoKNc3+waz/0Yk/3JqcwRnnzLu4DGQWCXH+Ne96/QKoM/gk2Gn/+vfVVNvBjPEn4fG2ufevYn24hw7bYr7KFrQ==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/draw': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/effect@2.3.2':
+    resolution: {integrity: sha512-iiywxqm0jMYUPGQl+CdWLjlsXUyhGpGcXPMXNhUjul47DWjE/xhcgx2vIW3myiI21LXhdU5dGig7mO5cT1kVaA==}
 
-  '@leafer-in/viewport@2.2.10':
-    resolution: {integrity: sha512-kpiSE3K2AfQsOybtcA3bBnro5Xe5zZUiLr6rpWbErf4GHItm3uTmigKzrMpjY6I9IhPNDuieSMfbHqTNaZtZTw==}
-    peerDependencies:
-      '@leafer-in/interface': ^2.2.10
-      '@leafer-ui/core': ^2.2.10
-      '@leafer-ui/interface': ^2.2.10
+  '@leafer-ui/event@2.3.2':
+    resolution: {integrity: sha512-E4RcDJ4EZDKE4SP6MSWGP0swbw33LnBQQlMMdzyOMayb/a330z1r1pTFc+ZdbopbeMxMs8vcONPM2D1d27v73w==}
 
-  '@leafer-ui/app@2.2.10':
-    resolution: {integrity: sha512-mdL7g4YY6l6qg90lZ5ldUSydoHv4FR2JNPM5MTknEh7vc9KDads4eDpeMgnk0kKviRSkfCkpaJ70PIdak+SwFQ==}
+  '@leafer-ui/external@2.3.2':
+    resolution: {integrity: sha512-Y1q/bd9JuiFHRiaJUxmZoPv6V2pHe+EneVFOaQDPMhSLLVYn79/XsPTi8hVF7Z58WiWaIPMi58MQ3c0c79vbXA==}
 
-  '@leafer-ui/bounds@2.2.10':
-    resolution: {integrity: sha512-IyPsUU2z5JSRCu4KLlLhbUsEFCTxh9dZ1EXoXsRrzikV3+wLh5KIewgN0+gNa2XuwLjNxY9k9B0740No86WtFw==}
+  '@leafer-ui/hit@2.3.2':
+    resolution: {integrity: sha512-HbTKQyFCijAm1x6HEbZbsLIHT//YHK7mdCJ4XdgEpskJL2cTFD3Sidlk775XEs4zkIt/zGSAbksefV0vVBOiAQ==}
 
-  '@leafer-ui/color@2.2.10':
-    resolution: {integrity: sha512-I44KXwhWfXRDmx1zIfDYTSVJEuF5t+lpKzbwxNX8ubU7i534etQL4pEBRI4v9oR9mJXYwXim194j4tz/Q187zQ==}
+  '@leafer-ui/interaction-web@2.3.2':
+    resolution: {integrity: sha512-fZiOQQTM18Jt5eYj/bdcVx8GOLOFeO8fiHWlD4Zd1i/x0mZRLQ3pRhDIJJwmB1+bIlfgoDcjWLwmuoTML3T2VQ==}
 
-  '@leafer-ui/core@2.2.10':
-    resolution: {integrity: sha512-R+4IXGo4lmmpytdoMO0q/b+6xb/l578i5cjrXdV+JDg9WSsU2qdkFjGCODLvnqGpQnkrhmx2+Y7PiPVEKni0Tg==}
+  '@leafer-ui/interaction@2.3.2':
+    resolution: {integrity: sha512-KYilLBVz/cMOB2CS/V3fMsLxATn6/G/H11CODU15rRd95VEWCGnujt+ekfzYdMbtJKmND0fuRSacD2oFvJ1hfw==}
 
-  '@leafer-ui/data@2.2.10':
-    resolution: {integrity: sha512-2MpFLzhWYi2Qk/J7Kqo223wP2mKTF/9YSfcz6jqTY5Zy4GeTbBde7bSxrhESzBBNTXCjD56Fh2MEBbOPS0z0oQ==}
+  '@leafer-ui/interface@2.3.2':
+    resolution: {integrity: sha512-CHtHCKZnVkI/UgLbazXXm3vEo0foYdU6oMmCaaWsX0KgmxV0XVmX3cmLIgl6Dhx591HXhwpsnIOuaT++iGgyYA==}
 
-  '@leafer-ui/decorator@2.2.10':
-    resolution: {integrity: sha512-hCg7Gh3u6mjr/CNlNllx6IiyZ+Fxc5Z/zA7hLXo6lmE38yU47xxmNBuokQZPkuwyFpJVupKBllstxTXcD6hEbQ==}
+  '@leafer-ui/paint@2.3.2':
+    resolution: {integrity: sha512-GDDCMLPlxcLQhUTClen7bQNn4WYECdzgTsrpVoTnfBa7UiP5WHbwpsz/XOqgYdhxY7reWJBh4y8mxFfUP1EQqw==}
 
-  '@leafer-ui/display-module@2.2.10':
-    resolution: {integrity: sha512-ubm4C8+I86thSzLR8wgaWhNLqqcovpT1fP4ZdbkRraIKnhwgrJHITZ1ukDiE0g8Ewl01sWLZ0IPU60xvJI/t4Q==}
+  '@leafer-ui/partner@2.3.2':
+    resolution: {integrity: sha512-Bi+Y5FrANsei4MzDhaWTpw6SZiMYfJrYkPHTzuQMSYHPduy73g0x8TB5nviWlsKtxObzt1lPzTc/wEghWt8SwQ==}
 
-  '@leafer-ui/display@2.2.10':
-    resolution: {integrity: sha512-wth01Lj1lIWyRQLlHZiHba0R3Q5CLBNOs7Zfv13VFwW+AaRl91M7eXKjlC2pDuEktRsVTK2rHGSDrWyMmZ2AVA==}
+  '@leafer-ui/render@2.3.2':
+    resolution: {integrity: sha512-AkrbbplJ63Ta5runTLbTS4UtxCV95AMoETBGL+e0bAAEUImrFvyjO1g9UpeVAPVJ4lEhcGAoMPfTx3aJ7XYQcQ==}
 
-  '@leafer-ui/draw@2.2.10':
-    resolution: {integrity: sha512-k1VQ+UUboAfHJPwGkiVMczp/MJNj0OwVbzf1uqzyrjkShlF2s9+p+p8A3HToU9qsHHpJGdDGXp4tQjKCBByOzQ==}
+  '@leafer-ui/text@2.3.2':
+    resolution: {integrity: sha512-2L8E9Digp1egwV5JNCoqrU9b6dYspdszEiu5hM0utOp5w6zvLb2ijkr24bSwdBfeM2ocSkeRFCU+iVVn1L4CsA==}
 
-  '@leafer-ui/effect@2.2.10':
-    resolution: {integrity: sha512-a11HDNIWm5LcrC/2mT7YHPovF3Z5i88pTyC4k5q+3F1mmUm1lHHqGYDaTiVOWM2j7JeCLRH5fsvMGWyDmhk2PQ==}
+  '@leafer-ui/web@2.3.2':
+    resolution: {integrity: sha512-O40uOau3L37ulYetJPX9zKEhYTlRiC43Q38zqpN1rqFkpIj7lm0mrXclSHk0Cvn+9EIUfH1jtL7zYqRQio5MnQ==}
 
-  '@leafer-ui/event@2.2.10':
-    resolution: {integrity: sha512-YMyDWzMKuzqjMxDKJRJxqGwEYhqcpl1hTMDRUNowJgsW73pfpgTYf4ngK09gt0earD9Qi7mLEiVHpcle5kZ10A==}
+  '@leafer/canvas-web@2.3.2':
+    resolution: {integrity: sha512-NB88VSZqu4caXkrUz6g+3VvBEA69tDXLXpfbF/ScUIMB0XoR3JXK1b3woW6bbqcg/8rlTeWWbiMFUXlhCjjL3A==}
 
-  '@leafer-ui/external@2.2.10':
-    resolution: {integrity: sha512-yRepxZ8JIyeS00VM0xbvI7aF/3I+u2mf/oXSbzUDNFyMw5y9yt7Xmvf7G1j/Txck6N/d0K+cPKUUxRQ+vsDLBg==}
+  '@leafer/canvas@2.3.2':
+    resolution: {integrity: sha512-xL9e0eWTfkgw662HQLzsfzVP8j5PaX9iqHYns+QXRj6+xe/shUC8Zll4fwauOxiIMXXR2+CMoZ1WSi/CcHHZFQ==}
 
-  '@leafer-ui/hit@2.2.10':
-    resolution: {integrity: sha512-f2PmWBUJ8nutqHy0LByKw3HfD2YUGhinMcV4tux/n7A+pt4kdGRHVQ255Id9JnGcAkuwqYKO0NKeCgYts4FnxA==}
+  '@leafer/core@2.3.2':
+    resolution: {integrity: sha512-wGLzPzt+fz6Id0lUu2bNEySwjeMB/11cJh2hTqgtNyVPKjiTq+2UcY4Bw5j0juRYAWAXMdo8ZDyMIlhOWcV5UA==}
 
-  '@leafer-ui/interaction-web@2.2.10':
-    resolution: {integrity: sha512-Pp6HLSHamMO6PwoW4kvm15wW7KdqJG96374tXhXoZqGHxRlN+wkVW5s/6G2pSlJ16paS4jQkSfou2CowL013xA==}
+  '@leafer/data@2.3.2':
+    resolution: {integrity: sha512-P8mOvCfg0d1iDXGvKSVL+Sj1OH8QOjWJCeGaQrhzy2R1Kcfe2TCpn65hR3qZRCs75XXM8s16w6DVRA7f9pURJA==}
 
-  '@leafer-ui/interaction@2.2.10':
-    resolution: {integrity: sha512-1a9Z25M90Okn6umJdDkondPayIhbLxBUr3L72yermFfepDrxiPa+9Wm2Dye04FTMKw6FZMbLh0sgjkiFFH5NRQ==}
+  '@leafer/debug@2.3.2':
+    resolution: {integrity: sha512-OTM14xq8EsJ7EUwHpL1H28OzFIQXnThoSWBdRcrpzXyDDhCM/ry6jfhjxE9t7zBLNpEuuJSzJLiUScbW35NFEw==}
 
-  '@leafer-ui/interface@2.2.10':
-    resolution: {integrity: sha512-HoY8hnQaGfT18RVsXTQYSK6v8PVeAumGyotKLOA4Zn6ClKEUKG1/zJA/nCQaZVG616TYFoay+FLKVCMfx4AHWQ==}
+  '@leafer/decorator@2.3.2':
+    resolution: {integrity: sha512-2IQbcDUKM5dm0bNV5yWDCE+cyfLP3s0OrI+ocxT0q8E2uwb/IN/mENWIRcHcBSynUH1gJUWZ+n3rk310cqfjHw==}
 
-  '@leafer-ui/paint@2.2.10':
-    resolution: {integrity: sha512-uGKkmhJnWanh662WqMUQDA7bA4gwyEZszq53yqPY6qS8FJJq5sturL3ekmDcQJRtGsJM3wzRc8dJi42HEJUJUQ==}
+  '@leafer/display-module@2.3.2':
+    resolution: {integrity: sha512-3QO/uq3CFNbDOHmtaBFDQb2aYlmmLK1Z88BuYZyC0zdrAimjimrO9cmmEQMN8qtXizn90rWjjea5lKNV24PDqg==}
 
-  '@leafer-ui/partner@2.2.10':
-    resolution: {integrity: sha512-c4Jb2Zxa6k1ab9isoCwiEyW/YZEuRDGCnhyzyGBWFWHvIpQxeBRfkzSlGzr5kZ/C90gWfLJswSkrDYEmc1939g==}
+  '@leafer/display@2.3.2':
+    resolution: {integrity: sha512-Zxamfl1oPKLlNzIyPz5XG++SP1cJL+RiEE8zgdHj6zppCnPrphGa2sgalw92kYGaai1kqucHqJCJNtGuHBR73Q==}
 
-  '@leafer-ui/render@2.2.10':
-    resolution: {integrity: sha512-2iA4e+G8DLCX9ht+DutU44Mc+bn3oIbkkNDOi/GboL0mchSXvlRoFU5WDcrhSjdeGhWfDjYmqFAp4PiFWzX1iA==}
+  '@leafer/event@2.3.2':
+    resolution: {integrity: sha512-o//Eo2HNvFKL0XWebKFCmpZdwzRXI4eCzG3pFU4AQl/jQh+pGE8Orz7iC4qb8a9huqdpbuoAM7MP3N0yE4oyvw==}
 
-  '@leafer-ui/text@2.2.10':
-    resolution: {integrity: sha512-5YULpUUC5AYIcs/SvWEtrfyFO+UwkJLm6qigkWmsgfjqFfu/kK3wPn1kGhfmVYBn8b2GYfqRPTLfiorB+bhRDg==}
+  '@leafer/file@2.3.2':
+    resolution: {integrity: sha512-8nZqhPvcTSDvH5X7jTYO86ThYR6m2c2P3sa677TZrh2RJIhO8BX2DXWys8tZGP2Kxn2BrRmIxCUAeHRxfjGLMQ==}
 
-  '@leafer-ui/web@2.2.10':
-    resolution: {integrity: sha512-UPtqPdRVKcSHFckqTlSWc2r+eEY9NqzzUzFbKdbuIVXLCFZrTc+EepxwxmL3imN624mG0gEr/kSiGpVwRHZpJg==}
+  '@leafer/helper@2.3.2':
+    resolution: {integrity: sha512-2pSupTgvAiDpUjII0bTJLyWzOR2mGUV6wkhqq1XpX9GwqSLT+dpj9Vv0rr4d9hhBvOOf9xDIPxNSb0ASERROnA==}
 
-  '@leafer/canvas-web@2.2.10':
-    resolution: {integrity: sha512-s070vJu13CUqpGwzLRvbGdsCY9QElfyI9wuWC/GQsrYiIJDMahPzy8j/oKoUzxQBz73bnB1e4Iw75rTRo9SjXQ==}
+  '@leafer/image-web@2.3.2':
+    resolution: {integrity: sha512-Baalmc3EGHIAmpKpqWKn+kL2+j2jlfpaACr5Y/K/TPjxSChz5RsTCQzSCbysTVPQ9xqhyTydkmuh3Wd1bwXkTw==}
 
-  '@leafer/canvas@2.2.10':
-    resolution: {integrity: sha512-lV+9X1ZT66P5kdeXX0KyShTPSAxhBqEBGZ+gzMFkV8OeRHKSczGdKzCaWjVE59/o3Aumd3JN2Sk0/1Q5tJ2cag==}
+  '@leafer/image@2.3.2':
+    resolution: {integrity: sha512-Vja92EvQkZFYSe1max8CRNTBfC8n4N9EC2Gh6/EO4iSpD9XJm5jzpZ2wbkiBlBM7w8QEalulgXEcEl1y1OoXJw==}
 
-  '@leafer/core@2.2.10':
-    resolution: {integrity: sha512-g0LwMUsVOopxtlM95fl+d7txmksoZdDoW/hLrBj8xOQwv+Oem/0pK/cNcW2/u35qVLDOAvDdByDFqeqZhDgXMw==}
+  '@leafer/interface@2.3.2':
+    resolution: {integrity: sha512-bG4RbZXTbm5q5QAz4iUtwH/mooP5SqWhHsrBJc7bapY5A9MkQrGF75Hcl4LhnMZ4tpWWilznb6q/vEcEpV8KGw==}
 
-  '@leafer/data@2.2.10':
-    resolution: {integrity: sha512-vsrVZiFMZZ0d85Izynpt4DqplDqksCQi6/5WdGKbmGhFv5PmAPBKiCzFe4QJlzKSnmTq29Lm7UST21wK/vZ4VQ==}
+  '@leafer/layout@2.3.2':
+    resolution: {integrity: sha512-ma5ByjmXL5DdAgow5acp/dAtGeyTw2wweT3O2fe19YVc+AJP3QfpxGw05azSxtY3GApa44W1QuCzlvJVbZEBmw==}
 
-  '@leafer/debug@2.2.10':
-    resolution: {integrity: sha512-nagxyMX8IxNpsrabzWW+yfaXOYVwQ7gdDDfNDzjsvxGAoObx6letURNbMZfJASfZ3kKgLUuDuqXG4puo4TZL/Q==}
+  '@leafer/layouter@2.3.2':
+    resolution: {integrity: sha512-rzuM681XS56GirDDEANCzbXBxiGzqJdLN6sGnbthjC9G+fPrkKPWarZOnwzVEFvQZ5q/PBFWLC0PC9RIgwqhoQ==}
 
-  '@leafer/decorator@2.2.10':
-    resolution: {integrity: sha512-MRc9iBAFixZxQAe1wqmhEIEZbrHqdZ7ahBbSqyGWnGUYOS+hLV8fe+XPknql2HP9JENIh262rDSY44b9BynGaA==}
+  '@leafer/list@2.3.2':
+    resolution: {integrity: sha512-hxQgqEJ71gp86Rs9wBJaa3lls5DAPmruzHX889l7e8QyOIqAC5Z1VHrWxxL9kozg9EVswaZyOmZFe90goHKElg==}
 
-  '@leafer/display-module@2.2.10':
-    resolution: {integrity: sha512-hUyh+1Ymgj6YvbtQgrys4a8HXGiNurqJVaHtW99GES5ZwDMhkg+vW4holGjpWmw0Pf3iwSRwSSviARZ8FPGTOQ==}
+  '@leafer/math@2.3.2':
+    resolution: {integrity: sha512-pVmgkbO57glBUM5T+PnRFDt0CrPpLBXcNd98RCD1g40ePzcP0xv7Ei1useD7sB4SJCEhuuLSGH+7HyxYTMxxlg==}
 
-  '@leafer/display@2.2.10':
-    resolution: {integrity: sha512-4V59j0tjttfAwchr+e4f8mLjQ0MDeCrOzydwQ9h5rbHgtpX3yfOotBZUI8pWlB3WPhW4znZlJBPCRIEE8MoQrw==}
+  '@leafer/partner@2.3.2':
+    resolution: {integrity: sha512-R+aiX8qr6elIEGwH5GjcGpbl4Wx8uM5Wn8OobXcmkzkKxCtwAliT5loc/mzxGe8WlU9CvHhqfQRZzknO6zQ+2Q==}
 
-  '@leafer/event@2.2.10':
-    resolution: {integrity: sha512-7Lfk4PAJnDKVKcG24U7tRhe+0yY8BB698PIacgZlm7B9BwcEgv6sQDphWD757Huh5AV5PEjbDCKCcPkCyNLjAQ==}
+  '@leafer/path@2.3.2':
+    resolution: {integrity: sha512-wKzgmoKFqw+pTloyPuFkNADaeIryzIEeS1IjOT7hyFE7LLwm/tDFlMIfHzA3x7ezYTWj9nzRQIQVQESur67rbA==}
 
-  '@leafer/file@2.2.10':
-    resolution: {integrity: sha512-XvPFnNZyw+66zUy+unVEKSZ/KFkBSc6CwGcdMfA5XpUN8AysKQ3Fin/qJdfejdHJLSkOxDFP44mi4dsuhmYIWw==}
+  '@leafer/platform@2.3.2':
+    resolution: {integrity: sha512-lPiroDbrdmOd6jmtEPgOZmQEA3hMnb44k49rBuKYBqXiEzUDoLiC8y/UpBj7czvi4Kesw3dwPHqUG2RkEvB9Mw==}
 
-  '@leafer/helper@2.2.10':
-    resolution: {integrity: sha512-Y4tjZXZwEXRs8Rbrw3b6I/XcvjzhQvRT5NgOevgP99aNMXkRTRrDGzYRy+gLBeTrRBZKqAkil9a+dTYzFi+xIA==}
+  '@leafer/renderer@2.3.2':
+    resolution: {integrity: sha512-zfgChHx9dTFx8RKwGuVKyBg2lcJr1gHp972oPUC6h1BhXDdpNLgFsY4LjcjBioBrj8vRkU2s3dvngU2fjQv46g==}
 
-  '@leafer/image-web@2.2.10':
-    resolution: {integrity: sha512-xjzfibUI+ujTEt6WRk30xbY/ssVbiRQj3dwEODXsI+rjIjRaDwmDTCVx41ve6NUOyFATCRyqEKMPEpMdfQ0DNg==}
+  '@leafer/selector@2.3.2':
+    resolution: {integrity: sha512-J/c+dpoiyuKPJg47cNdwHfnSvLFkOHTNHQHarTrTWB5aW+lPTomZablPINM0pIvBNd5/DTBo05ot9LULHuW+xw==}
 
-  '@leafer/image@2.2.10':
-    resolution: {integrity: sha512-5MydaW0Ghh5zncyrIXdHiMj2pHN32Mxch4wPKgIXmTJnFQEJw3S4UjcG/QsSx6j7w/m5InBtASKiDfZSJViyVg==}
+  '@leafer/task@2.3.2':
+    resolution: {integrity: sha512-VUK1aNehTt5m7qqQitILLvY2MGQrGg6wFLD3p/Awnz97Wwx3gwrSgw9E/c2f4msU63ULV80BjHqVBmuDvBnd6g==}
 
-  '@leafer/interface@2.2.10':
-    resolution: {integrity: sha512-ZzfZ6d9TWU2XPQfmDT0m5mlO7u1Ti5ZZ8uVRedQ+p3hEgeeEqLlkwaddak9bMhh0EjJ8kBU5L+MfR/+dnCSjBg==}
+  '@leafer/watcher@2.3.2':
+    resolution: {integrity: sha512-PT5JzfAHrFi+5P6YxFONlrClnbjsA8+6Ad5zVTvnpDXa6nIpCXsqVcngwRkUdRpRlbDi4xz2HQQ4iRl7dcA99Q==}
 
-  '@leafer/layout@2.2.10':
-    resolution: {integrity: sha512-veRpIavkmwS/okiuPUikKtMTSV/Kj6s6FjYcq6ffDTtFrJT6rskex/4gcwlll1a+Z5tTc7jqVdY1HbH+bHqxkg==}
-
-  '@leafer/layouter@2.2.10':
-    resolution: {integrity: sha512-L8PzgC7gOz025FD2y1CFfO+UArr6GUGIYvNbHZ+ufY17b2mm7uIXPKYxt+iMRY/HRQaommXug3XoblZL3dAdeQ==}
-
-  '@leafer/list@2.2.10':
-    resolution: {integrity: sha512-c43yeKFHRLcc7NuX8qwO8b0RjgfGt3Gd1BuQ9nu8TCMGtKOHV26qClU/mUkzAfirxjvYMxdhSrUih02W81gGAg==}
-
-  '@leafer/math@2.2.10':
-    resolution: {integrity: sha512-KUmBSjSAqRUQo0G19RjsR6cNxWJ6Xet3yENKRJb3yrazjJPucLpEPbX+iGoU8idBzM3QnVyi42OMBWj2BwCJqA==}
-
-  '@leafer/partner@2.2.10':
-    resolution: {integrity: sha512-rljVm3bUSP3lV7sVDHeQEezSqJYJK3QDV5upfVPzJLzHrcnnM+gf783lhyriVVq5xpgYNKtY+e9ewScXJmOQQg==}
-
-  '@leafer/path@2.2.10':
-    resolution: {integrity: sha512-McaR/4rTve+naxUiCNtLL2M9V0H/BdXI3V3t5z1NAgWAShrmJCOvaqky4n2LkeCgdwLONgitodNJOa5ylXDZxw==}
-
-  '@leafer/platform@2.2.10':
-    resolution: {integrity: sha512-AiASTxJazMIWGZNnVPSnMumOgshXK/RQsuCqiVDMd+e6XeOtv92fS6BRj03LbMiGut1GxnWuolCYSXmGvQSckA==}
-
-  '@leafer/renderer@2.2.10':
-    resolution: {integrity: sha512-Lyan5njc5aEJkUtUuVEcdq0JdHmNug2iztxkGWRIFIITa4pI07v4CE+Q4+z4YwYlarxGfwQiEU+bBrNcL+HEjg==}
-
-  '@leafer/selector@2.2.10':
-    resolution: {integrity: sha512-2alAwWCQgc8cm/d2d8mtaaTetjLso1agYrKkvCphBOn54Ryu3zhiq/ksZHjbBHoo/tVW0agE3qXtcqvFPktOnQ==}
-
-  '@leafer/task@2.2.10':
-    resolution: {integrity: sha512-bcpFy6On2Gww7Iy4CXwaqnyt7C/5Ux4L1o4gqL0wsVspHq9dIiwrvagxtTh59w+OdxJQPzAuDnfYvICr4eR6WA==}
-
-  '@leafer/watcher@2.2.10':
-    resolution: {integrity: sha512-FV332zGYuTK8RJ0bPe4ltMMo7xfF6IIqtkDCucBps+VmDPIuN5w95mzrcpRCIFitdLQwf0lmqmcqFuwzKruISQ==}
-
-  '@leafer/web-core@2.2.10':
-    resolution: {integrity: sha512-qteKsqQVwRIZwix5c/dcXMxaPEtV8Kp3gJzq+SmQQJivuupYDRZmmO2NeIhMtjQt3Kd+JS45KoVhnKGuES30Ow==}
+  '@leafer/web-core@2.3.2':
+    resolution: {integrity: sha512-eSwTG1vJILaYoaIyRJJ5fUdh6Gd3324pZmc/P628tMGe/B1boWlk9edK43czfQn2Ukq2LpKye5MnyCMmtQ0eew==}
 
   '@microsoft/fast-element@3.0.3':
     resolution: {integrity: sha512-MkkJhDFARqCiQ3OqT0c/QAezlbfMFXiUqTLEXRFy/aZOVKhPreLg3A5Onx+avXP4NOZ+ahVh5z4fCu6xjPBekg==}
@@ -1822,11 +1736,8 @@ packages:
   knitwork@1.3.0:
     resolution: {integrity: sha512-4LqMNoONzR43B1W0ek0fhXMsDNW/zxa1NdFAVMY+k28pgZLovR4G3PB5MrpTxCy1QaZCqNoiaKPr5w5qZHfSNw==}
 
-  leafer-editor@2.2.10:
-    resolution: {integrity: sha512-ybet5y9LK+Srn+wI6wlUYhjihx4K2hTVPtxto1K/QFBANWr9WGEIc+2PeoWXvu1+HxdRwQIxlCyhjHvVLmcWHg==}
-
-  leafer-ui@2.2.10:
-    resolution: {integrity: sha512-WMPP+UEm0+jNFyQGavo+TGrB9YK9qvY4fNnLx7SfOf7ogxzOCP4/jdPv0C4TCl9sAFz43MiCMSa7sMU+jnU1KQ==}
+  leafer-ui@2.3.2:
+    resolution: {integrity: sha512-UN0GASEEy2BL4Op+7zBwIuly3M537kG23hRBChZRW3HHm+umm/sDrFAW5vJw8ZMAkN495+cOeQDA78HzCtKNzQ==}
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -2637,406 +2548,305 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@leafer-editor/partner@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-in/animate@2.3.2(@leafer-in/color@2.3.2(@leafer-in/interface@2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2))(@leafer-ui/draw@2.3.2)(@leafer-ui/interface@2.3.2))(@leafer-in/interface@2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2))(@leafer-ui/draw@2.3.2)(@leafer-ui/interface@2.3.2)':
     dependencies:
-      '@leafer-in/arrow': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/color': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/editor': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/export': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/find': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/resize': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/scale-fixed': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/scroll': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/view': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/viewport': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)
-    transitivePeerDependencies:
-      - '@leafer-in/interface'
-      - '@leafer-ui/core'
-      - '@leafer-ui/draw'
-      - '@leafer-ui/interface'
+      '@leafer-in/color': 2.3.2(@leafer-in/interface@2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2))(@leafer-ui/draw@2.3.2)(@leafer-ui/interface@2.3.2)
+      '@leafer-in/interface': 2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2)
+      '@leafer-ui/draw': 2.3.2
+      '@leafer-ui/interface': 2.3.2
 
-  '@leafer-editor/web@2.2.10(@leafer-in/editor@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)':
+  '@leafer-in/color@2.3.2(@leafer-in/interface@2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2))(@leafer-ui/draw@2.3.2)(@leafer-ui/interface@2.3.2)':
     dependencies:
-      '@leafer-editor/partner': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/html': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-in/text-editor': 2.2.10(@leafer-in/editor@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-ui/core': 2.2.10
-      '@leafer-ui/draw': 2.2.10
-      leafer-ui: 2.2.10
-    transitivePeerDependencies:
-      - '@leafer-in/editor'
-      - '@leafer-ui/interface'
-      - '@leafer/interface'
+      '@leafer-in/interface': 2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2)
+      '@leafer-ui/draw': 2.3.2
+      '@leafer-ui/interface': 2.3.2
 
-  '@leafer-in/animate@2.2.10(@leafer-in/color@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-in/interface@2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2)':
     dependencies:
-      '@leafer-in/color': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/interface': 2.3.2
+      '@leafer/interface': 2.3.2
 
-  '@leafer-in/arrow@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/app@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/data': 2.3.2
+      '@leafer-ui/display': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/color@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/bounds@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/editor@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/color@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-in/resize': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-ui/core': 2.2.10
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/draw': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/export@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/core@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/app': 2.3.2
+      '@leafer-ui/draw': 2.3.2
+      '@leafer-ui/event': 2.3.2
+      '@leafer-ui/hit': 2.3.2
+      '@leafer-ui/interaction': 2.3.2
 
-  '@leafer-in/find@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/data@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/external': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/html@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/decorator@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)':
+  '@leafer-ui/display-module@2.3.2':
     dependencies:
-      '@leafer-ui/interface': 2.2.10
-      '@leafer/interface': 2.2.10
+      '@leafer-ui/bounds': 2.3.2
+      '@leafer-ui/data': 2.3.2
+      '@leafer-ui/render': 2.3.2
 
-  '@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/display@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/data': 2.3.2
+      '@leafer-ui/decorator': 2.3.2
+      '@leafer-ui/display-module': 2.3.2
+      '@leafer-ui/external': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/scale-fixed@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/draw@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/decorator': 2.3.2
+      '@leafer-ui/display': 2.3.2
+      '@leafer-ui/display-module': 2.3.2
+      '@leafer-ui/external': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/scroll@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/effect@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/core': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/draw': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/text-editor@2.2.10(@leafer-in/editor@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/event@2.3.2':
     dependencies:
-      '@leafer-in/editor': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/core': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/view@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/external@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer-in/viewport@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)':
+  '@leafer-ui/hit@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/core': 2.2.10
-      '@leafer-ui/interface': 2.2.10
+      '@leafer-ui/draw': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-ui/app@2.2.10':
+  '@leafer-ui/interaction-web@2.3.2':
     dependencies:
-      '@leafer-ui/data': 2.2.10
-      '@leafer-ui/display': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer-ui/core': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-ui/bounds@2.2.10':
+  '@leafer-ui/interaction@2.3.2':
     dependencies:
-      '@leafer/core': 2.2.10
+      '@leafer-ui/draw': 2.3.2
+      '@leafer-ui/event': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-ui/color@2.2.10':
+  '@leafer-ui/interface@2.3.2':
     dependencies:
-      '@leafer-ui/draw': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer/interface': 2.3.2
 
-  '@leafer-ui/core@2.2.10':
+  '@leafer-ui/paint@2.3.2':
     dependencies:
-      '@leafer-ui/app': 2.2.10
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/event': 2.2.10
-      '@leafer-ui/hit': 2.2.10
-      '@leafer-ui/interaction': 2.2.10
+      '@leafer-ui/draw': 2.3.2
+      '@leafer/core': 2.3.2
 
-  '@leafer-ui/data@2.2.10':
+  '@leafer-ui/partner@2.3.2':
     dependencies:
-      '@leafer-ui/external': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer-ui/color': 2.3.2
+      '@leafer-ui/draw': 2.3.2
+      '@leafer-ui/effect': 2.3.2
+      '@leafer-ui/paint': 2.3.2
+      '@leafer-ui/text': 2.3.2
 
-  '@leafer-ui/decorator@2.2.10':
+  '@leafer-ui/render@2.3.2':
     dependencies:
-      '@leafer/core': 2.2.10
+      '@leafer-ui/external': 2.3.2
 
-  '@leafer-ui/display-module@2.2.10':
+  '@leafer-ui/text@2.3.2':
     dependencies:
-      '@leafer-ui/bounds': 2.2.10
-      '@leafer-ui/data': 2.2.10
-      '@leafer-ui/render': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer-ui/display@2.2.10':
+  '@leafer-ui/web@2.3.2':
     dependencies:
-      '@leafer-ui/data': 2.2.10
-      '@leafer-ui/decorator': 2.2.10
-      '@leafer-ui/display-module': 2.2.10
-      '@leafer-ui/external': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer-in/interface': 2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2)
+      '@leafer-ui/core': 2.3.2
+      '@leafer-ui/draw': 2.3.2
+      '@leafer-ui/interaction-web': 2.3.2
+      '@leafer-ui/interface': 2.3.2
+      '@leafer-ui/partner': 2.3.2
+      '@leafer/interface': 2.3.2
+      '@leafer/partner': 2.3.2
+      '@leafer/web-core': 2.3.2
 
-  '@leafer-ui/draw@2.2.10':
+  '@leafer/canvas-web@2.3.2':
     dependencies:
-      '@leafer-ui/decorator': 2.2.10
-      '@leafer-ui/display': 2.2.10
-      '@leafer-ui/display-module': 2.2.10
-      '@leafer-ui/external': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer-ui/effect@2.2.10':
+  '@leafer/canvas@2.3.2':
     dependencies:
-      '@leafer-ui/draw': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/debug': 2.3.2
+      '@leafer/file': 2.3.2
+      '@leafer/list': 2.3.2
+      '@leafer/math': 2.3.2
+      '@leafer/path': 2.3.2
+      '@leafer/platform': 2.3.2
 
-  '@leafer-ui/event@2.2.10':
+  '@leafer/core@2.3.2':
     dependencies:
-      '@leafer/core': 2.2.10
+      '@leafer/canvas': 2.3.2
+      '@leafer/data': 2.3.2
+      '@leafer/debug': 2.3.2
+      '@leafer/decorator': 2.3.2
+      '@leafer/display': 2.3.2
+      '@leafer/display-module': 2.3.2
+      '@leafer/event': 2.3.2
+      '@leafer/file': 2.3.2
+      '@leafer/helper': 2.3.2
+      '@leafer/image': 2.3.2
+      '@leafer/layout': 2.3.2
+      '@leafer/list': 2.3.2
+      '@leafer/math': 2.3.2
+      '@leafer/path': 2.3.2
+      '@leafer/platform': 2.3.2
+      '@leafer/task': 2.3.2
 
-  '@leafer-ui/external@2.2.10':
+  '@leafer/data@2.3.2': {}
+
+  '@leafer/debug@2.3.2':
     dependencies:
-      '@leafer/core': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/math': 2.3.2
 
-  '@leafer-ui/hit@2.2.10':
+  '@leafer/decorator@2.3.2':
     dependencies:
-      '@leafer-ui/draw': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/debug': 2.3.2
+      '@leafer/platform': 2.3.2
 
-  '@leafer-ui/interaction-web@2.2.10':
+  '@leafer/display-module@2.3.2':
     dependencies:
-      '@leafer-ui/core': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/debug': 2.3.2
+      '@leafer/event': 2.3.2
+      '@leafer/helper': 2.3.2
+      '@leafer/math': 2.3.2
 
-  '@leafer-ui/interaction@2.2.10':
+  '@leafer/display@2.3.2':
     dependencies:
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/event': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/debug': 2.3.2
+      '@leafer/decorator': 2.3.2
+      '@leafer/display-module': 2.3.2
+      '@leafer/event': 2.3.2
+      '@leafer/helper': 2.3.2
+      '@leafer/image': 2.3.2
+      '@leafer/layout': 2.3.2
+      '@leafer/math': 2.3.2
+      '@leafer/platform': 2.3.2
 
-  '@leafer-ui/interface@2.2.10':
+  '@leafer/event@2.3.2':
     dependencies:
-      '@leafer/interface': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/decorator': 2.3.2
+      '@leafer/math': 2.3.2
+      '@leafer/platform': 2.3.2
 
-  '@leafer-ui/paint@2.2.10':
+  '@leafer/file@2.3.2':
     dependencies:
-      '@leafer-ui/draw': 2.2.10
-      '@leafer/core': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/debug': 2.3.2
+      '@leafer/platform': 2.3.2
+      '@leafer/task': 2.3.2
 
-  '@leafer-ui/partner@2.2.10':
+  '@leafer/helper@2.3.2':
     dependencies:
-      '@leafer-ui/color': 2.2.10
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/effect': 2.2.10
-      '@leafer-ui/paint': 2.2.10
-      '@leafer-ui/text': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/math': 2.3.2
+      '@leafer/platform': 2.3.2
 
-  '@leafer-ui/render@2.2.10':
+  '@leafer/image-web@2.3.2':
     dependencies:
-      '@leafer-ui/external': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer-ui/text@2.2.10':
+  '@leafer/image@2.3.2':
     dependencies:
-      '@leafer/core': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/file': 2.3.2
+      '@leafer/math': 2.3.2
+      '@leafer/platform': 2.3.2
+      '@leafer/task': 2.3.2
 
-  '@leafer-ui/web@2.2.10':
+  '@leafer/interface@2.3.2': {}
+
+  '@leafer/layout@2.3.2':
     dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/core': 2.2.10
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interaction-web': 2.2.10
-      '@leafer-ui/interface': 2.2.10
-      '@leafer-ui/partner': 2.2.10
-      '@leafer/interface': 2.2.10
-      '@leafer/partner': 2.2.10
-      '@leafer/web-core': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/helper': 2.3.2
+      '@leafer/math': 2.3.2
+      '@leafer/platform': 2.3.2
 
-  '@leafer/canvas-web@2.2.10':
+  '@leafer/layouter@2.3.2':
     dependencies:
-      '@leafer/core': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer/canvas@2.2.10':
+  '@leafer/list@2.3.2': {}
+
+  '@leafer/math@2.3.2': {}
+
+  '@leafer/partner@2.3.2':
     dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/debug': 2.2.10
-      '@leafer/file': 2.2.10
-      '@leafer/list': 2.2.10
-      '@leafer/math': 2.2.10
-      '@leafer/path': 2.2.10
-      '@leafer/platform': 2.2.10
+      '@leafer/core': 2.3.2
+      '@leafer/layouter': 2.3.2
+      '@leafer/renderer': 2.3.2
+      '@leafer/selector': 2.3.2
+      '@leafer/watcher': 2.3.2
 
-  '@leafer/core@2.2.10':
+  '@leafer/path@2.3.2':
     dependencies:
-      '@leafer/canvas': 2.2.10
-      '@leafer/data': 2.2.10
-      '@leafer/debug': 2.2.10
-      '@leafer/decorator': 2.2.10
-      '@leafer/display': 2.2.10
-      '@leafer/display-module': 2.2.10
-      '@leafer/event': 2.2.10
-      '@leafer/file': 2.2.10
-      '@leafer/helper': 2.2.10
-      '@leafer/image': 2.2.10
-      '@leafer/layout': 2.2.10
-      '@leafer/list': 2.2.10
-      '@leafer/math': 2.2.10
-      '@leafer/path': 2.2.10
-      '@leafer/platform': 2.2.10
-      '@leafer/task': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/debug': 2.3.2
+      '@leafer/math': 2.3.2
 
-  '@leafer/data@2.2.10': {}
-
-  '@leafer/debug@2.2.10':
+  '@leafer/platform@2.3.2':
     dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/math': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/debug': 2.3.2
 
-  '@leafer/decorator@2.2.10':
+  '@leafer/renderer@2.3.2':
     dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/debug': 2.2.10
-      '@leafer/platform': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer/display-module@2.2.10':
+  '@leafer/selector@2.3.2':
     dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/debug': 2.2.10
-      '@leafer/event': 2.2.10
-      '@leafer/helper': 2.2.10
-      '@leafer/math': 2.2.10
+      '@leafer/core': 2.3.2
 
-  '@leafer/display@2.2.10':
+  '@leafer/task@2.3.2':
     dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/debug': 2.2.10
-      '@leafer/decorator': 2.2.10
-      '@leafer/display-module': 2.2.10
-      '@leafer/event': 2.2.10
-      '@leafer/helper': 2.2.10
-      '@leafer/image': 2.2.10
-      '@leafer/layout': 2.2.10
-      '@leafer/math': 2.2.10
-      '@leafer/platform': 2.2.10
+      '@leafer/debug': 2.3.2
+      '@leafer/math': 2.3.2
 
-  '@leafer/event@2.2.10':
+  '@leafer/watcher@2.3.2':
     dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/decorator': 2.2.10
-      '@leafer/math': 2.2.10
-      '@leafer/platform': 2.2.10
+      '@leafer/data': 2.3.2
+      '@leafer/event': 2.3.2
+      '@leafer/list': 2.3.2
 
-  '@leafer/file@2.2.10':
+  '@leafer/web-core@2.3.2':
     dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/debug': 2.2.10
-      '@leafer/platform': 2.2.10
-      '@leafer/task': 2.2.10
-
-  '@leafer/helper@2.2.10':
-    dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/math': 2.2.10
-      '@leafer/platform': 2.2.10
-
-  '@leafer/image-web@2.2.10':
-    dependencies:
-      '@leafer/core': 2.2.10
-
-  '@leafer/image@2.2.10':
-    dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/file': 2.2.10
-      '@leafer/math': 2.2.10
-      '@leafer/platform': 2.2.10
-      '@leafer/task': 2.2.10
-
-  '@leafer/interface@2.2.10': {}
-
-  '@leafer/layout@2.2.10':
-    dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/helper': 2.2.10
-      '@leafer/math': 2.2.10
-      '@leafer/platform': 2.2.10
-
-  '@leafer/layouter@2.2.10':
-    dependencies:
-      '@leafer/core': 2.2.10
-
-  '@leafer/list@2.2.10': {}
-
-  '@leafer/math@2.2.10': {}
-
-  '@leafer/partner@2.2.10':
-    dependencies:
-      '@leafer/core': 2.2.10
-      '@leafer/layouter': 2.2.10
-      '@leafer/renderer': 2.2.10
-      '@leafer/selector': 2.2.10
-      '@leafer/watcher': 2.2.10
-
-  '@leafer/path@2.2.10':
-    dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/debug': 2.2.10
-      '@leafer/math': 2.2.10
-
-  '@leafer/platform@2.2.10':
-    dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/debug': 2.2.10
-
-  '@leafer/renderer@2.2.10':
-    dependencies:
-      '@leafer/core': 2.2.10
-
-  '@leafer/selector@2.2.10':
-    dependencies:
-      '@leafer/core': 2.2.10
-
-  '@leafer/task@2.2.10':
-    dependencies:
-      '@leafer/debug': 2.2.10
-      '@leafer/math': 2.2.10
-
-  '@leafer/watcher@2.2.10':
-    dependencies:
-      '@leafer/data': 2.2.10
-      '@leafer/event': 2.2.10
-      '@leafer/list': 2.2.10
-
-  '@leafer/web-core@2.2.10':
-    dependencies:
-      '@leafer/canvas-web': 2.2.10
-      '@leafer/core': 2.2.10
-      '@leafer/image-web': 2.2.10
-      '@leafer/interface': 2.2.10
-      '@leafer/partner': 2.2.10
+      '@leafer/canvas-web': 2.3.2
+      '@leafer/core': 2.3.2
+      '@leafer/image-web': 2.3.2
+      '@leafer/interface': 2.3.2
+      '@leafer/partner': 2.3.2
 
   '@microsoft/fast-element@3.0.3': {}
 
@@ -3862,41 +3672,18 @@ snapshots:
 
   knitwork@1.3.0: {}
 
-  leafer-editor@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10):
+  leafer-ui@2.3.2:
     dependencies:
-      '@leafer-editor/web': 2.2.10(@leafer-in/editor@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-in/arrow': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/color': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/editor': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/export': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/find': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/html': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-in/resize': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/scale-fixed': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/scroll': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/text-editor': 2.2.10(@leafer-in/editor@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-in/resize@2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10))(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/view': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/draw@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-in/viewport': 2.2.10(@leafer-in/interface@2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10))(@leafer-ui/core@2.2.10)(@leafer-ui/interface@2.2.10)
-      '@leafer-ui/core': 2.2.10
-      '@leafer-ui/draw': 2.2.10
-      leafer-ui: 2.2.10
-    transitivePeerDependencies:
-      - '@leafer-ui/interface'
-      - '@leafer/interface'
-
-  leafer-ui@2.2.10:
-    dependencies:
-      '@leafer-in/interface': 2.2.10(@leafer-ui/interface@2.2.10)(@leafer/interface@2.2.10)
-      '@leafer-ui/core': 2.2.10
-      '@leafer-ui/draw': 2.2.10
-      '@leafer-ui/interaction-web': 2.2.10
-      '@leafer-ui/interface': 2.2.10
-      '@leafer-ui/partner': 2.2.10
-      '@leafer-ui/web': 2.2.10
-      '@leafer/core': 2.2.10
-      '@leafer/interface': 2.2.10
-      '@leafer/partner': 2.2.10
+      '@leafer-in/interface': 2.3.2(@leafer-ui/interface@2.3.2)(@leafer/interface@2.3.2)
+      '@leafer-ui/core': 2.3.2
+      '@leafer-ui/draw': 2.3.2
+      '@leafer-ui/interaction-web': 2.3.2
+      '@leafer-ui/interface': 2.3.2
+      '@leafer-ui/partner': 2.3.2
+      '@leafer-ui/web': 2.3.2
+      '@leafer/core': 2.3.2
+      '@leafer/interface': 2.3.2
+      '@leafer/partner': 2.3.2
 
   lightningcss-android-arm64@1.33.0:
     optional: true
