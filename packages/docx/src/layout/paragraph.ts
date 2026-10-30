@@ -251,17 +251,20 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     if (!numReference) return [];
     const counters = ctx.listCounters.get(numReference) ?? [];
     ctx.listCounters.set(numReference, counters);
-    counters[numLevelIndex] = (counters[numLevelIndex] ?? 0) + 1;
+    counters[numLevelIndex] = (counters[numLevelIndex] ?? (level.start ?? 1) - 1) + 1;
     counters.length = numLevelIndex + 1;
     const marker = (level.text ?? "%1.").replace(/%([1-9])/g, (_, k: string) => {
       const idx = Number(k) - 1;
       const lvl = levels?.[idx];
       return formatListNumber(lvl?.format ?? level.format, counters[idx] ?? 1);
     });
-    return [
-      { kind: "text", text: marker, style: defaultTextStyle, synthetic: true },
-      { kind: "tab", toPx: 0 },
+    const suffix = level.suffix ?? "tab";
+    const markerText = suffix === "space" ? `${marker} ` : marker;
+    const markerInline: LayoutInline[] = [
+      { kind: "text", text: markerText, style: defaultTextStyle, synthetic: true },
     ];
+    if (suffix === "tab") markerInline.push({ kind: "tab", toPx: 0 });
+    return markerInline;
   })();
 
   const runs: readonly unknown[] = childRunsOf(p);

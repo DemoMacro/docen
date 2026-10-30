@@ -16,6 +16,8 @@ export interface NumberingLevel {
   text: string;
   leftTw?: number;
   hangingTw?: number;
+  start?: number;
+  suffix?: "nothing" | "space" | "tab";
 }
 
 /** reference → levels indexed by w:lvl/@w:ilvl. Bullet levels render today;
@@ -61,9 +63,49 @@ export function indexNumberings(numbering: unknown): NumberingIndex {
           text: typeof lvl.text === "string" ? lvl.text : "",
           leftTw: measureTwip(ind.left),
           hangingTw: measureTwip(ind.hanging),
+          start: num(lvl.start),
+          suffix: lvl.suffix === "nothing" || lvl.suffix === "space" ? lvl.suffix : "tab",
         };
       }
+      const overrideLevels: readonly unknown[] = Array.isArray(abs.overrideLevels)
+        ? abs.overrideLevels
+        : [];
+      for (const override of overrideLevels) {
+        if (!isRecord(override)) continue;
+        const levelIndex = num(override.num);
+        if (levelIndex == null) continue;
+        const replacement = isRecord(override.level) ? override.level : undefined;
+        const replacementIndent =
+          isRecord(replacement?.paragraph) && isRecord(replacement.paragraph.indent)
+            ? (replacement.paragraph.indent as Rec)
+            : {};
+        const previous = levels[levelIndex] ?? {};
+        const next: NumberingLevel = {
+          format:
+            typeof replacement?.format === "string"
+              ? replacement.format
+              : (previous.format ?? "bullet"),
+          text: typeof replacement?.text === "string" ? replacement.text : (previous.text ?? ""),
+          ...(replacement?.paragraph
+            ? {
+                leftTw: measureTwip(replacementIndent.left) ?? previous.leftTw,
+                hangingTw: measureTwip(replacementIndent.hanging) ?? previous.hangingTw,
+              }
+            : {}),
+          start: num(override.start) ?? num(replacement?.start) ?? previous.start,
+          suffix:
+            replacement?.suffix === "nothing" || replacement?.suffix === "space"
+              ? replacement.suffix
+              : (previous.suffix ?? "tab"),
+        };
+        levels[levelIndex] = next;
+      }
       index.set(reference, levels);
+      const aliases: readonly unknown[] = Array.isArray(abs.aliases) ? abs.aliases : [];
+      for (const alias of aliases) {
+        const aliasReference = str(alias);
+        if (aliasReference && !index.has(aliasReference)) index.set(aliasReference, levels);
+      }
     }
   }
   numberingIndexCache.set(numbering, index);

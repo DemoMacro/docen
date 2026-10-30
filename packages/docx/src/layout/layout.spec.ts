@@ -648,6 +648,36 @@ describe("projectDocument style cascade", () => {
     expect(p.spacing!.beforePx).toBeCloseTo(100 / 15, 5);
     expect(p.indent).toEqual({ leftPx: 48, rightPx: 24, firstLinePx: 32 });
   });
+
+  it("honors alias references, start overrides, and level suffixes", () => {
+    const numbered = (reference: string, level = 0): SectionChild => ({
+      paragraph: { numbering: { reference, level }, children: ["item"] },
+    });
+    const { blocks } = oneSection({
+      numbering: {
+        abstractNumberings: [
+          {
+            reference: "primary",
+            aliases: ["alias"],
+            levels: [{ level: 0, format: "decimal", text: "%1.", start: 4, suffix: "space" }],
+            overrideLevels: [{ num: 0, start: 10 }],
+          },
+        ],
+      },
+      sections: [{ children: [numbered("alias"), numbered("alias"), numbered("alias")] }],
+    });
+    const markers = blocks.map((block) => {
+      if (block?.kind !== "paragraph") throw new Error("expected paragraph");
+      const marker = block.inline[0];
+      const separator = block.inline[1];
+      return [marker?.kind === "text" ? marker.text : null, separator?.kind ?? null];
+    });
+    expect(markers).toEqual([
+      ["10. ", "text"],
+      ["11. ", "text"],
+      ["12. ", "text"],
+    ]);
+  });
 });
 
 describe("projectDocument blocks", () => {
