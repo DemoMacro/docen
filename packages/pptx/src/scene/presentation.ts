@@ -13,6 +13,7 @@ import type {
   FillOptions,
   GradientStopOptions,
   SolidFillOptions,
+  TextBodyOptions,
   TextListStyleOptions,
   TextStylesOptions,
 } from "@office-open/core/drawing";
@@ -279,16 +280,12 @@ function inheritPlaceholderGeometry(
   const owner = masters?.find((master) => master.name === slide.master) ?? masters?.[0];
   const layout = preferredLayoutOf(slide, owner) ?? owner?.layouts?.[0];
 
-  return children.map((child) => {
+  const projectChild = (child: SlideChild): SlideChild => {
     const shape = "shape" in child ? child.shape : undefined;
     const placeholderType = placeholderTypeOf(shape);
     if (!shape || placeholderType === undefined || placeholderType === true) return child;
 
-    const resolved = resolvePlaceholder(
-      placeholderType === "centerTitle" ? "title" : placeholderType,
-      layout,
-      owner,
-    );
+    const resolved = resolvePlaceholder(placeholderTypeTokenOf(placeholderType), layout, owner);
     const next: ShapeOptions = {
       ...shape,
       ...(resolved.hidden ? { hidden: true } : {}),
@@ -316,8 +313,22 @@ function inheritPlaceholderGeometry(
     if (shape.textBody) {
       const inheritedStyles = placeholderTextStylesOf(placeholderType, context);
       const templateBody = facets?.textBody;
+      const furniture =
+        placeholderType === "date" ||
+        placeholderType === "footer" ||
+        placeholderType === "slideNumber";
+      const inheritableTemplateText = placeholderTextOf(templateBody);
+      const inheritTemplateText =
+        furniture && placeholderTextOf(shape.textBody) == null
+          ? templateBody?.paragraphs?.length
+            ? templateBody
+            : inheritableTemplateText != null
+              ? { ...templateBody, paragraphs: [inheritableTemplateText] }
+              : undefined
+          : undefined;
       next.textBody = {
         ...shape.textBody,
+        ...inheritTemplateText,
         bodyProperties: shape.textBody.bodyProperties ?? templateBody?.bodyProperties,
         ...(shape.textBody.anchor == null && templateBody?.anchor != null
           ? { anchor: templateBody.anchor }
@@ -342,7 +353,84 @@ function inheritPlaceholderGeometry(
       return child;
     }
     return { ...child, shape: next };
-  });
+  };
+  const projected = children.map(projectChild);
+
+  const disabled: Array<"date" | "footer" | "slideNumber"> = [];
+  if (slide.headerFooter?.dateTime === false) disabled.push("date");
+  if (slide.headerFooter?.footer === false) disabled.push("footer");
+  if (slide.headerFooter?.slideNumber === false) disabled.push("slideNumber");
+  const owned = new Set<string>(
+    projected.flatMap((child) => {
+      const shape = "shape" in child ? child.shape : undefined;
+      const key = placeholderTypeOf(shape);
+      return key === "date" || key === "footer" || key === "slideNumber" ? [key] : [];
+    }),
+  );
+  const injected = headerFooterChildrenOf(slide).filter(({ key }) => !owned.has(key));
+
+  return [
+    ...projected.filter((child) => {
+      const shape = "shape" in child ? child.shape : undefined;
+      const key = placeholderTypeOf(shape);
+      return !disabled.includes(key as "date" | "footer" | "slideNumber");
+    }),
+    ...injected.map(projectChild),
+  ];
+}
+
+function headerFooterChildrenOf(slide: SlideOptions): Array<SlideChild & { key: string }> {
+  const hf = slide.headerFooter;
+  if (!hf) return [];
+  const shapes: Array<SlideChild & { key: string }> = [];
+  if (hf.dateTime) {
+    shapes.push({
+      key: "date",
+      shape: {
+        placeholder: "date",
+        placeholderIndex: 10,
+        placeholderSize: "half",
+        textBody: { paragraphs: [{ children: [{ type: "datetimeFigureOut", text: "" }] }] },
+      },
+    });
+  }
+  if (hf.footer) {
+    shapes.push({
+      key: "footer",
+      shape: {
+        placeholder: "footer",
+        placeholderIndex: 11,
+        placeholderSize: "quarter",
+        textBody: typeof hf.footer === "string" ? { text: hf.footer } : {},
+      },
+    });
+  }
+  if (hf.slideNumber) {
+    shapes.push({
+      key: "slideNumber",
+      shape: {
+        placeholder: "slideNumber",
+        placeholderIndex: 12,
+        placeholderSize: "quarter",
+        textBody: { paragraphs: [{ children: [{ type: "slidenum", text: "" }] }] },
+      },
+    });
+  }
+  return shapes;
+}
+
+function placeholderTextOf(body: TextBodyOptions | undefined): string | undefined {
+  const paragraphs = body?.paragraphs;
+  if (body?.text != null && body.text !== "") return body.text;
+  return paragraphs?.flatMap((paragraph) => {
+    const value = typeof paragraph === "string" ? paragraph : undefined;
+    if (value != null && value !== "") return [value];
+    return (typeof paragraph === "object" ? (paragraph.children ?? []) : []).flatMap((child) => {
+      if (typeof child === "string") return child === "" ? [] : [child];
+      if ("text" in child && child.text != null && child.text !== "") return [child.text];
+      return "type" in child && child.text != null && child.text !== "" ? [child.text] : [];
+    });
+  })[0];
 }
 
 function preferredLayoutOf(
@@ -368,6 +456,25 @@ function preferredLayoutOf(
 
 function placeholderTypeOf(shape: ShapeOptions | undefined) {
   return shape?.placeholder ?? (shape?.placeholderIndex != null ? "object" : undefined);
+}
+
+function placeholderTypeTokenOf(placeholderType: string) {
+  switch (placeholderType) {
+    case "centerTitle":
+      return "ctrTitle";
+    case "date":
+      return "dt";
+    case "footer":
+      return "ftr";
+    case "header":
+      return "hdr";
+    case "slideNumber":
+      return "sldNum";
+    case "slideImage":
+      return "sldImg";
+    default:
+      return placeholderType;
+  }
 }
 
 function placeholderTextStylesOf(

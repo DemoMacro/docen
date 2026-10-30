@@ -756,6 +756,72 @@ describe("shapes", () => {
     expect(slides[0]!.members).toMatchObject([{ x: 100, y: 100, width: 500, height: 200 }]);
   });
 
+  it("inherits cached furniture text and injects header-footer fields", () => {
+    const { slides } = project({
+      firstSlideNum: 5,
+      masters: [
+        {
+          name: "test",
+          layouts: [
+            {
+              layoutId: 1,
+              placeholders: {
+                footer: {
+                  x: 952500,
+                  y: 6286500,
+                  width: 2857500,
+                  height: 365125,
+                  textBody: { text: "Master footer" },
+                },
+                slideNumber: { x: 6286500, y: 6286500, width: 1905000, height: 365125 },
+              },
+            },
+          ],
+          children: [
+            {
+              shape: {
+                placeholder: "footer",
+                x: 952500,
+                y: 6286500,
+                width: 2857500,
+                height: 365125,
+                textBody: { text: "Master footer" },
+              },
+            },
+          ],
+        },
+      ],
+      slides: [
+        {
+          master: "test",
+          layout: "layout:1",
+          headerFooter: { slideNumber: true },
+          children: [
+            {
+              shape: {
+                placeholder: "footer",
+                textBody: { paragraphs: [{ children: [{ text: "" }] }] },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const textOf = (index: number) => {
+      const member = slides[0]!.members[index];
+      if (member?.kind !== "textBox") return "";
+      return member.blocks
+        .flatMap((block) =>
+          block.kind === "paragraph"
+            ? block.inline.filter((item) => item.kind === "text").map((item) => item.text)
+            : [],
+        )
+        .join("");
+    };
+    expect(textOf(0)).toBe("Master footer");
+    expect(textOf(1)).toBe("5");
+  });
+
   it("supplies a styleless outline width from the theme line style", () => {
     const { slides } = project({
       masters: [
