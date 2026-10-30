@@ -102,7 +102,17 @@ function pushLine(output, page, left, top, width, height, text) {
   output.lines.push({ page, left, top, width, height, text: clean });
 }
 
-function collectLaidStack(stack, output, page, width, height, originX, originY, fields) {
+function collectLaidStack(
+  stack,
+  output,
+  page,
+  width,
+  height,
+  originX,
+  originY,
+  fields,
+  measurer,
+) {
   for (const item of stack) {
     collectLaidBlock(
       item.block,
@@ -113,11 +123,22 @@ function collectLaidStack(stack, output, page, width, height, originX, originY, 
       originX + (item.xPx ?? 0),
       originY + item.yPx,
       fields,
+      measurer,
     );
   }
 }
 
-function collectLaidBlock(block, output, page, width, height, originX, originY, fields) {
+function collectLaidBlock(
+  block,
+  output,
+  page,
+  width,
+  height,
+  originX,
+  originY,
+  fields,
+  measurer,
+) {
   if (block.kind === "paragraph") {
     for (const line of block.lines) {
       const indent = (block.indent?.leftPx ?? 0) +
@@ -146,6 +167,9 @@ function collectLaidBlock(block, output, page, width, height, originX, originY, 
             : item.text).join(" "),
       );
     }
+    for (const drawing of block.drawings ?? []) {
+      collectDrawingText(drawing, output, page, width, height, originX, originY, fields, measurer);
+    }
     return;
   }
   if (block.kind === "table") {
@@ -164,14 +188,75 @@ function collectLaidBlock(block, output, page, width, height, originX, originY, 
         const cellX = originX + colX[col] + (cell.insets?.left ?? 0);
         const cellY = originY + rowY[rowIndex] + (cell.insets?.top ?? 0) +
           (cell.contentOffsetYPx ?? 0);
-        collectLaidStack(cell.stack, output, page, width, height, cellX, cellY, fields);
+        collectLaidStack(
+          cell.stack,
+          output,
+          page,
+          width,
+          height,
+          cellX,
+          cellY,
+          fields,
+          measurer,
+        );
         col += cell.colspan;
       }
     });
     return;
   }
   if (block.kind === "group") {
-    collectLaidStack(block.children, output, page, width, height, originX, originY, fields);
+    collectLaidStack(
+      block.children,
+      output,
+      page,
+      width,
+      height,
+      originX,
+      originY,
+      fields,
+      measurer,
+    );
+  }
+}
+
+function collectDrawingText(
+  drawing,
+  output,
+  page,
+  width,
+  height,
+  originX,
+  originY,
+  fields,
+  measurer,
+) {
+  const left = drawing.pinned?.x ?? originX + (drawing.anchor.horizontal.offsetPx ?? 0);
+  const top = drawing.pinned?.y ?? originY + (drawing.anchor.vertical.offsetPx ?? 0);
+
+  for (const member of drawing.members) {
+    if (member.kind !== "textBox") continue;
+    const boxLeft = left + (member.insets?.left ?? 0);
+    const boxTop = top + (member.insets?.top ?? 0);
+    const contentWidth = member.width -
+      (member.insets?.left ?? 0) -
+      (member.insets?.right ?? 0);
+    const stack = globalThis.__DOCEN_LAYOUT__.stackBlocks(
+      member.blocks,
+      contentWidth,
+      undefined,
+      measurer,
+    );
+    collectLaidStack(
+      stack.stack,
+      output,
+      page,
+      width,
+      height,
+      boxLeft,
+      boxTop,
+      fields,
+      measurer,
+    );
   }
 }
 
@@ -240,7 +325,16 @@ function furnitureInsets(section, laid) {
   return slots.default || slots.first || slots.even ? slots : undefined;
 }
 
-function collectFurniture(output, page, section, laid, width, height, pageNumber) {
+function collectFurniture(
+  output,
+  page,
+  section,
+  laid,
+  width,
+  height,
+  pageNumber,
+  measurer,
+) {
   if (!section.furniture || !laid) return;
   const slot = furnitureSlot(page, section.furniture);
   const flow = section.flow;
@@ -255,6 +349,7 @@ function collectFurniture(output, page, section, laid, width, height, pageNumber
       flow.contentLeftPx,
       section.furniture.headerDistancePx ?? 48,
       pageNumber,
+      measurer,
     );
   }
   const footer = laid.footer[slot] ?? laid.footer[0];
@@ -268,6 +363,7 @@ function collectFurniture(output, page, section, laid, width, height, pageNumber
       flow.contentLeftPx,
       height - (section.furniture.footerDistancePx ?? 48) - footer.heightPx,
       pageNumber,
+      measurer,
     );
   }
 }
@@ -293,6 +389,7 @@ async function docxFeatures(bytes) {
   const parser = await import("@office-open/docx");
   const layout = await import("@docen/layout");
   const docx = await import("@docen/docx/layout");
+  globalThis.__DOCEN_LAYOUT__ = layout;
   const parsed = await parser.parseDocument(bytes);
   const projected = docx.projectDocument(parsed);
   const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
@@ -326,9 +423,27 @@ async function docxFeatures(bytes) {
     const height = flow.pageHeightPx ?? 1123;
     output.pages.push({ page: index + 1, width, height });
     const pageNumber = formatNumber(section?.pageNumbering?.format, pageNumberValue(index + 1, pageOffsets[index]));
-    collectFurniture(output, index, section, laidFurniture[index], width, height, { pageNumber, pageCount: output.pageCount });
-    collectLaidStack(page.items, output, index + 1, width, height, flow.contentLeftPx ?? 0,
-      flow.contentTopPx ?? 0, { pageNumber, pageCount: output.pageCount });
+    collectFurniture(
+      output,
+      index,
+      section,
+      laidFurniture[index],
+      width,
+      height,
+      { pageNumber, pageCount: output.pageCount },
+      measurer,
+    );
+    collectLaidStack(
+      page.items,
+      output,
+      index + 1,
+      width,
+      height,
+      flow.contentLeftPx ?? 0,
+      flow.contentTopPx ?? 0,
+      { pageNumber, pageCount: output.pageCount },
+      measurer,
+    );
   });
   return output;
 }
