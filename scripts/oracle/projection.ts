@@ -295,7 +295,7 @@ function furnitureSlot(page, furniture) {
   return 0;
 }
 
-function collectChartTexts(corePaint, Group, Text, member, output, page, width, height) {
+function collectChartTexts(corePaint, Group, member, output, page, width, height) {
   const tree = new Group();
   corePaint.paintChartMember(tree, member);
   const visit = (node, depth = 0) => {
