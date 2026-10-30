@@ -346,6 +346,12 @@ function preferredLayoutOf(
   owner: MasterDefinition | undefined,
 ): LayoutDefinition | undefined {
   const layouts = owner?.layouts ?? [];
+  if (slide.layoutKey != null) {
+    const keyed = layouts.find(
+      (layout) => layout.layoutId != null && slide.layoutKey === `layout:${layout.layoutId}`,
+    );
+    if (keyed) return keyed;
+  }
   if (slide.layout == null) return undefined;
   return layouts.find(
     (layout) =>
@@ -357,7 +363,7 @@ function preferredLayoutOf(
 }
 
 function placeholderTypeOf(shape: ShapeOptions | undefined) {
-  return shape?.placeholder;
+  return shape?.placeholder ?? (shape?.placeholderIndex != null ? "body" : undefined);
 }
 
 function placeholderTextStylesOf(

@@ -696,6 +696,35 @@ describe("shapes", () => {
     expect(slides[0]!.members).toMatchObject([{ fill: "FF0000" }, { fill: "00FF00" }]);
   });
 
+  it("suppresses indexed layout placeholders that carry prompt text", () => {
+    const { slides } = project({
+      masters: [
+        {
+          name: "test",
+          layouts: [
+            {
+              layoutId: 1,
+              children: [
+                {
+                  shape: {
+                    placeholderIndex: 1,
+                    x: 0,
+                    y: 0,
+                    width: 952500,
+                    height: 952500,
+                    textBody: { paragraphs: [{ children: [{ text: "prompt" }] }] },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ] as never,
+      slides: [{ master: "test", layout: "layout:1" }],
+    });
+    expect(slides[0]!.members).toEqual([]);
+  });
+
   it("supplies a styleless outline width from the theme line style", () => {
     const { slides } = project({
       masters: [
