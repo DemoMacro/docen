@@ -725,6 +725,37 @@ describe("shapes", () => {
     expect(slides[0]!.members).toEqual([]);
   });
 
+  it("resolves centered title placeholders by public type", () => {
+    const { slides } = project({
+      masters: [
+        {
+          name: "test",
+          layouts: [
+            {
+              layoutId: 1,
+              placeholders: { title: { x: 952500, y: 952500, width: 4762500, height: 1905000 } },
+            },
+          ],
+        },
+      ] as never,
+      slides: [
+        {
+          master: "test",
+          layout: "layout:1",
+          children: [
+            {
+              shape: {
+                placeholder: "centerTitle",
+                textBody: { paragraphs: [{ children: [{ text: "Title" }] }] },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(slides[0]!.members).toMatchObject([{ x: 100, y: 100, width: 500, height: 200 }]);
+  });
+
   it("supplies a styleless outline width from the theme line style", () => {
     const { slides } = project({
       masters: [

@@ -284,7 +284,11 @@ function inheritPlaceholderGeometry(
     const placeholderType = placeholderTypeOf(shape);
     if (!shape || placeholderType === undefined || placeholderType === true) return child;
 
-    const resolved = resolvePlaceholder(placeholderType, layout, owner);
+    const resolved = resolvePlaceholder(
+      placeholderType === "centerTitle" ? "title" : placeholderType,
+      layout,
+      owner,
+    );
     const next: ShapeOptions = {
       ...shape,
       ...(resolved.hidden ? { hidden: true } : {}),
@@ -363,7 +367,7 @@ function preferredLayoutOf(
 }
 
 function placeholderTypeOf(shape: ShapeOptions | undefined) {
-  return shape?.placeholder ?? (shape?.placeholderIndex != null ? "body" : undefined);
+  return shape?.placeholder ?? (shape?.placeholderIndex != null ? "object" : undefined);
 }
 
 function placeholderTextStylesOf(
