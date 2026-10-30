@@ -1512,6 +1512,39 @@ describe("shape fills", () => {
     expect(svg).toContain('d="M0 .5H8 M.5 0V8"');
   });
 
+  it("reads an outer shadow from the structured effect DAG", () => {
+    const { slides } = project({
+      slides: [
+        {
+          children: [
+            {
+              shape: {
+                x: 0,
+                y: 0,
+                width: 952500,
+                height: 952500,
+                properties: {
+                  geometry: "rect",
+                  effectDag: {
+                    outerShadow: {
+                      distance: 50800,
+                      direction: 45,
+                      color: { value: "000000", transforms: { alpha: 40 } },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    } as never);
+    const member = slides[0]!.members[0]!;
+    if (member.kind !== "shape") throw new Error("expected a shape");
+    expect(member.shadow).toMatchObject({ blur: 0, opacity: 0.4 });
+    expect(member.shadow?.color).toBe("000000");
+  });
+
   it("carries color alpha through shape and background paints", () => {
     const { slides } = project({
       masters: [{ theme: { colorScheme: { accent1: "FF0000" } } }] as never,
@@ -2049,6 +2082,23 @@ describe("media frame projection", () => {
       src: "data:image/png;base64,AQID",
       fileName: "clip.mp4",
     });
+  });
+
+  it("projects frame flips and rotation onto the media member", () => {
+    const video: SlideChild = {
+      video: {
+        x: 0,
+        y: 0,
+        width: 1905000,
+        height: 952500,
+        type: "mp4",
+        flipHorizontal: true,
+        flipVertical: true,
+        rotation: 30,
+      },
+    } as unknown as SlideChild;
+    const { slides } = project({ slides: [{ children: [video] }] });
+    expect(slides[0]!.members[0]).toMatchObject({ flipH: true, flipV: true, rotation: 30 });
   });
 
   it("projects BMP posters through the shared picture decoder mapping", () => {

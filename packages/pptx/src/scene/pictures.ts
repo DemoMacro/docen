@@ -6,6 +6,7 @@ import type { LayoutDrawingMember, LayoutPictureCrop } from "@docen/layout";
 import type { SourceRectangleOptions } from "@office-open/core/drawing";
 import type { PictureOptions } from "@office-open/pptx";
 
+import { effectPayloadOf } from "./effect-payload";
 import { emuOf, type Xform } from "./geometry";
 import { outlineLineOf } from "./shape-fill";
 import type { TextFieldContext } from "./text";
@@ -63,7 +64,7 @@ export function pictureMember(
   const width = t.sx * emuOf(pic.width);
   const height = t.sy * emuOf(pic.height);
   const line = outlineLineOf(pic.outline, width, height, context);
-  const shadow = outerShadowOf(pic.effects);
+  const shadow = outerShadowOf(effectPayloadOf(pic));
   const src = pictureSrcOf(pic.data, pic.type);
   return {
     kind: "picture",

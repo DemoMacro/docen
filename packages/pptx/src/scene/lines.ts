@@ -11,6 +11,7 @@ import type { LayoutDrawingMember } from "@docen/layout";
 import type { GeometryGuide } from "@office-open/core";
 import type { ConnectorOptions, LineShapeOptions } from "@office-open/pptx";
 
+import { effectPayloadOf } from "./effect-payload";
 import { STRAIGHT_PRESETS, emuOf, type Xform } from "./geometry";
 import { outlineLineOf, styleOutlineOf } from "./shape-fill";
 import type { TextFieldContext } from "./text";
@@ -33,7 +34,7 @@ export function endpointMembers(
   const outline = styleOutlineOf(o.properties?.outline, o.style?.lineReference, context);
   const line = outlineLineOf(outline, w, h, context);
   const fill = solidFillOf(o.properties?.fill);
-  const shadow = outerShadowOf(o.properties?.effects);
+  const shadow = outerShadowOf(effectPayloadOf(o.properties));
   const p = (v: number): string => String(Math.round(v * 100) / 100);
   // Endpoints carry the direction (parse resolved the xfrm flips into them):
   // the segment runs between the corners the endpoints sit on.

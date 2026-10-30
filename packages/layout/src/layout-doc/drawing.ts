@@ -223,8 +223,12 @@ export type LayoutDrawingMember =
       width: number;
       height: number;
       childPath?: readonly number[];
+      /** The frame's horizontal source flip (`a:xfrm @flipH`). */
+      flipH?: boolean;
+      /** The frame's vertical source flip (`a:xfrm @flipV`). */
+      flipV?: boolean;
       /** Clockwise spin about the member's center (a group ancestor's spin
-       *  folds into it; media frames carry no member spin). */
+       *  folds into it). */
       rotation?: number;
       /** The playable media family; the painter uses it for the fallback
        *  badge and playback affordance. */

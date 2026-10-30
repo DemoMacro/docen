@@ -1,5 +1,5 @@
 import type { LayoutDrawingMember } from "@docen/layout";
-import { Path as LeaferPath, Rect, Text, type IGroup } from "leafer-ui";
+import { Group, Path as LeaferPath, Rect, Text, type IGroup } from "leafer-ui";
 
 import type { PaintContext } from "./context";
 import { addCroppedImage, addDecodedImage } from "./image";
@@ -103,6 +103,17 @@ function fileNameLabel(tree: IGroup, member: MediaMember): void {
 }
 
 export function paintMediaFrame(tree: IGroup, member: MediaMember, ctx: PaintContext): void {
+  if (member.flipH || member.flipV) {
+    const mirror = new Group({
+      x: member.flipH ? member.x + member.width : member.x,
+      y: member.flipV ? member.y + member.height : member.y,
+      ...(member.flipH ? { scaleX: -1 } : {}),
+      ...(member.flipV ? { scaleY: -1 } : {}),
+    });
+    paintMediaFrame(mirror, { ...member, flipH: false, flipV: false, x: 0, y: 0 }, ctx);
+    tree.add(mirror);
+    return;
+  }
   if (member.src) {
     if (member.crop)
       addCroppedImage(

@@ -22,6 +22,7 @@ import type { CustomGeometryOptions, TextBodyOptions } from "@office-open/core/d
 import type { ShapeOptions } from "@office-open/pptx";
 
 import { customGeometryOutlines } from "./custom-geometry";
+import { effectPayloadOf } from "./effect-payload";
 import { BOX_PRESETS, STRAIGHT_PRESETS, emuOf, geometryOf, type Xform } from "./geometry";
 import { outlineLineOf, shapeFillOf, styleOutlineOf } from "./shape-fill";
 import { textBlocks, type TextFieldContext } from "./text";
@@ -68,7 +69,7 @@ export function shapeMembers(
       context,
     ),
     line: outlineLineOf(outline, t.sx * emuOf(shape.width), t.sy * emuOf(shape.height), context),
-    shadow: outerShadowOf(shape.properties?.effects),
+    shadow: outerShadowOf(effectPayloadOf(shape.properties)),
     ...(shape.rotation ? { rotation: shape.rotation } : {}),
     ...(shape.flipHorizontal ? { flipH: true } : {}),
     ...(shape.flipVertical ? { flipV: true } : {}),
