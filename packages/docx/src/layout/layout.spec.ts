@@ -7,6 +7,7 @@ import type {
   SectionChild,
   SectionPropertiesOptions,
   StylesOptions,
+  TableCellOptions,
   VerticalPositionOptions,
 } from "@office-open/docx";
 import { describe, expect, it } from "vitest";
@@ -570,6 +571,23 @@ describe("projectDocument style cascade", () => {
     expect(none?.underline).toBe(false);
   });
 
+  it("excludes hidden runs from projected inline content", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [{ text: "shown" }, { text: "secret", vanish: true }],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline.map((inline) => (inline.kind === "text" ? inline.text : null))).toEqual([
+      "shown",
+    ]);
+  });
+
   it("numbers list markers in document order with per-format composition", () => {
     const numbered = (reference: string, level = 0): SectionChild => ({
       paragraph: { numbering: { reference, level }, children: ["x"] },
@@ -764,6 +782,27 @@ describe("projectDocument blocks", () => {
     const table = blocks[0];
     if (table?.kind !== "table") throw new Error("expected table");
     expect(table.indentPx).toBe(48); // 720 twips ÷ 15 = 48px
+  });
+
+  it("folds horizontal merge continuations into their restart cell", () => {
+    const cell = (text: string, horizontalMerge?: "restart" | "continue"): TableCellOptions => ({
+      ...(horizontalMerge ? { horizontalMerge } : {}),
+      children: text ? [{ paragraph: { children: [text] } }] : [],
+    });
+    const { blocks } = oneSection(
+      doc([
+        {
+          table: {
+            rows: [{ cells: [cell("wide", "restart"), cell("", "continue"), cell("end")] }],
+          },
+        },
+      ]),
+    );
+    const table = blocks[0];
+    if (table?.kind !== "table") throw new Error("expected table");
+    expect(table.rows[0]?.cells).toHaveLength(2);
+    expect(table.rows[0]?.cells[0]?.colspan).toBe(2);
+    expect(table.rows[0]?.cells[1]?.colspan).toBeUndefined();
   });
 
   it("keeps negative table indents and drops non-dxa ones", () => {

@@ -5,6 +5,8 @@ import type { LayoutDrawingLine, LayoutDrawingMember, LayoutDrawingShadow } from
 export interface LayoutTextStyle {
   family: string | FontSlots;
   sizePx: number;
+  /** Hidden text (w:vanish) — excluded from layout and paint. */
+  hidden?: boolean;
   bold?: boolean;
   italic?: boolean;
   /** Text color, hex RRGGBB (w:color; absent/auto → the renderer's ink). */

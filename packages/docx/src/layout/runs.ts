@@ -169,6 +169,7 @@ export function projectRuns(
         toFamily(own.font, fontAttr(chainRPr.font) ?? fontAttr(docRPr.font), ctx.themeFonts) ??
         defRun.family,
       sizePx: ptToPx(effectiveSizePt),
+      hidden: own.hidden ?? defRun.hidden,
       bold: own.bold ?? defRun.bold,
       italic: own.italic ?? defRun.italic,
       color: own.color ?? defRun.color,
@@ -189,6 +190,7 @@ export function projectRuns(
   };
   const pushText = (text: string, rPr: Rec): void => {
     if (!text) return;
+    if (textStyleOf(rPr).hidden) return;
     // Read per atom — openComments mutates as the walk opens/closes ranges.
     const commentIds =
       openComments && openComments.size > 0 ? [...openComments].sort((a, b) => a - b) : undefined;

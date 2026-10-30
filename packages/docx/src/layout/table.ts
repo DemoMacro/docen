@@ -125,7 +125,12 @@ function toTableBorders(
     : undefined;
 }
 
-function projectCell(c: TableCellOptions, ctx: ProjectContext, rowspan?: number): LayoutCell {
+function projectCell(
+  c: TableCellOptions,
+  ctx: ProjectContext,
+  rowspan?: number,
+  colspan?: number,
+): LayoutCell {
   const shd = isRecord(c.shading) ? c.shading : undefined;
   const fill =
     shd && shd.type !== "nil"
@@ -133,7 +138,7 @@ function projectCell(c: TableCellOptions, ctx: ProjectContext, rowspan?: number)
         (typeof shd.fill === "string" && shd.fill !== "auto" ? shd.fill : undefined))
       : undefined;
   return {
-    colspan: c.columnSpan,
+    colspan: colspan ?? c.columnSpan,
     rowspan: rowspan ?? 1,
     insets: toCellInsets(c.margins),
     borders: toBorders(c.borders, ctx.themeColors),
@@ -180,6 +185,34 @@ function collectRowSpans(rows: { cells: unknown[] }[]): Map<TableCellOptions, nu
   return spans;
 }
 
+/** Fold horizontal merge continuations into their restart cell. OOXML's
+ *  hMerge uses placeholders in the same row, unlike columnSpan's explicit
+ *  width; the restart's colspan must therefore absorb each continuation's
+ *  grid width. A continuation without a restart is a malformed placeholder. */
+function collectHorizontalSpans(rows: { cells: unknown[] }[]): Map<TableCellOptions, number> {
+  const spans = new Map<TableCellOptions, number>();
+  for (const row of rows) {
+    let owner: TableCellOptions | undefined;
+    let col = 0;
+    for (const raw of row.cells) {
+      if (!isRecord(raw) || !("children" in raw)) continue;
+      const cell = raw as unknown as TableCellOptions;
+      const span = cell.columnSpan ?? 1;
+      if (cell.horizontalMerge === "restart") {
+        owner = cell;
+        spans.set(cell, span);
+      } else if (cell.horizontalMerge === "continue") {
+        if (owner) spans.set(owner, (spans.get(owner) ?? 1) + span);
+      } else {
+        owner = undefined;
+      }
+      col += span;
+    }
+    void col;
+  }
+  return spans;
+}
+
 export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable {
   // Only cell rows project; vMerge continuation cells fold into their restart.
   const cellRows = (t.rows ?? []).filter(
@@ -187,6 +220,7 @@ export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable 
       "cells" in row && Array.isArray(row.cells),
   );
   const rowSpans = collectRowSpans(cellRows);
+  const horizontalSpans = collectHorizontalSpans(cellRows);
   const rows: LayoutTable["rows"] = [];
   for (const row of cellRows) {
     const trHeight: Rec = isRecord(row.height) ? row.height : {};
@@ -202,7 +236,10 @@ export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable 
       cells: row.cells
         .filter((cell): cell is TableCellOptions => "children" in cell)
         .filter((cell) => cell.verticalMerge !== "continue")
-        .map((cell) => projectCell(cell, ctx, rowSpans.get(cell))),
+        .filter((cell) => cell.horizontalMerge !== "continue" || horizontalSpans.has(cell))
+        .map((cell) =>
+          projectCell(cell, ctx, rowSpans.get(cell), horizontalSpans.get(cell) ?? cell.columnSpan),
+        ),
       height,
       tableHeader: row.tableHeader || undefined,
       cantSplit: row.cantSplit || undefined,

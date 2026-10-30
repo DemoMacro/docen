@@ -91,6 +91,8 @@ export function toFamily(
 
 export interface RunStyle {
   sizePt?: number;
+  /** Hidden text (w:vanish) — excluded from layout and paint. */
+  hidden?: boolean;
   font?: FontAttr;
   characterSpacingTw?: number;
   bold?: boolean;
@@ -119,6 +121,7 @@ export function runStyleOf(rPr: Rec, themeColors?: ThemeColors): RunStyle {
   const tri = (v: unknown): boolean | undefined => (v === undefined ? undefined : v === true);
   return {
     sizePt: num(rPr.size),
+    hidden: tri(rPr.vanish),
     font: fontAttr(rPr.font),
     characterSpacingTw: measureTwip(rPr.characterSpacing),
     bold: tri(rPr.bold),
