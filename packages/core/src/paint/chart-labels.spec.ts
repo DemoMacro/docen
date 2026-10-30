@@ -36,6 +36,25 @@ function texts(tree: IGroup): string[] {
 }
 
 describe("chart data-label overrides", () => {
+  it("shows a parsed single-series legend", () => {
+    const tree = new Group();
+    paintChartMember(tree, {
+      kind: "chart",
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 180,
+      chart: {
+        type: "column",
+        categories: ["First"],
+        showLegend: true,
+        series: [{ name: "Revenue", values: [1] }],
+      },
+    } satisfies Extract<LayoutDrawingMember, { kind: "chart" }>);
+
+    expect(texts(tree)).toContain("Revenue");
+  });
+
   it("falls back to chart-level data labels", () => {
     const tree = new Group();
     paintChartMember(tree, {

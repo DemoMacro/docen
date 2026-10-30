@@ -256,10 +256,19 @@ function readModel(chart: Rec): ChartModel | undefined {
         count + (Array.isArray(group.series) ? group.series.filter(isRecord).length : 0),
       0,
     );
-  // A legend shows by default once the chart has more than one series to
-  // distinguish (Word's c:autoTitleDeleted-style default; c:legend's absence
-  // means the app default, not "off").
-  const legend = chart.showLegend === true || (chart.showLegend === undefined && legendSeries > 1);
+  // Office shows a legend when c:legend exists. A fresh hand-authored model
+  // without an explicit switch falls back to the editor default: more than one
+  // series needs identifying.
+  const legend =
+    chart.showLegend === undefined
+      ? legendSeries > 1
+      : chart.showLegend === true ||
+        chart.legendPosition !== undefined ||
+        chart.legendOverlay !== undefined ||
+        chart.legendShapeProperties !== undefined ||
+        chart.legendLayout !== undefined ||
+        chart.legendTextProperties !== undefined ||
+        chart.legendEntries !== undefined;
   return {
     type,
     categories,
@@ -1614,19 +1623,11 @@ export function paintChartMember(
     top += TITLE_PX + 8;
   }
   const pie = model.type === "pie" || model.type === "doughnut";
-  // A pie's legend (its categories) shows on the single series too — Word
-  // defaults every pie to a legend; varied bar charts do the same.
-  const secondarySeriesCount = model.secondaryGroups.reduce(
-    (count, group) => count + (Array.isArray(group.series) ? group.series : []).length,
-    0,
-  );
-  const legendSize =
-    model.legend &&
-    (pie || model.series.length > 1 || secondarySeriesCount > 0 || isVariedBarChart(model))
-      ? model.legendPosition === "right" || model.legendPosition === "left"
-        ? { w: legendWidthOf(model), h: 0 }
-        : { w: 0, h: 20 }
-      : { w: 0, h: 0 };
+  const legendSize = model.legend
+    ? model.legendPosition === "right" || model.legendPosition === "left"
+      ? { w: legendWidthOf(model), h: 0 }
+      : { w: 0, h: 20 }
+    : { w: 0, h: 0 };
   const legendBox: PlotBox | undefined =
     legendSize.w || legendSize.h
       ? {

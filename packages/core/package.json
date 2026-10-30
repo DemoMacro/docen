@@ -39,6 +39,10 @@
       "types": "./dist/paint/index.d.mts",
       "import": "./dist/paint/index.mjs"
     },
+    "./paint/chart": {
+      "types": "./dist/paint/chart.d.mts",
+      "import": "./dist/paint/chart.mjs"
+    },
     ".": {
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"

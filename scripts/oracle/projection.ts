@@ -51,6 +51,7 @@ const IMPORT_MAP = {
     "@docen/core": "/node_modules/@docen/core/dist/index.mjs",
     "@docen/core/geometry": "/node_modules/@docen/core/dist/geometry/index.mjs",
     "@docen/core/paint": "/node_modules/@docen/core/dist/paint/index.mjs",
+    "@docen/core/paint/chart": "/node_modules/@docen/core/dist/paint/chart.mjs",
     "@docen/docx/layout": "/node_modules/@docen/docx/dist/layout/index.mjs",
     "@docen/docx/core": "/node_modules/@docen/docx/dist/core.mjs",
     "@docen/layout": "/node_modules/@docen/layout/dist/index.mjs",
@@ -209,6 +210,27 @@ function furnitureSlot(page, furniture) {
   return 0;
 }
 
+function collectChartTexts(corePaint, Group, Text, member, output, page, width, height) {
+  const tree = new Group();
+  corePaint.paintChartMember(tree, member);
+  const visit = (node, depth = 0) => {
+    if (depth > 8 || !node) return;
+    if (typeof node.text === "string") {
+      const text = node.text;
+      const size = typeof node.fontSize === "number" ? node.fontSize : 12;
+      const measuredWidth =
+        typeof node.width === "number" && node.width > 0
+          ? node.width
+          : text.length * size * 0.62;
+      const left = (member.x + (node.x ?? 0)) / width;
+      const top = (member.y + (node.y ?? 0) + size * 0.82 - size) / height;
+      pushLine(output, page, left, top, measuredWidth / width, size / height, text);
+    }
+    for (const child of node.children ?? []) visit(child, depth + 1);
+  };
+  visit(tree);
+}
+
 function furnitureInsets(section, laid) {
   const furniture = section.furniture;
   if (!furniture) return undefined;
@@ -316,6 +338,8 @@ async function pptxFeatures(bytes) {
   const layout = await import("@docen/layout");
   const pptx = await import("@docen/pptx");
   const corePaint = await import("@docen/core/paint");
+  const coreChartPaint = await import("@docen/core/paint/chart");
+  const { Group } = await import("leafer-ui");
   const parsed = await parser.parsePresentation(bytes);
   const projected = pptx.projectPresentation(parsed);
   const output = { pageCount: projected.slides.length, pages: [], lines: [] };
@@ -338,6 +362,18 @@ async function pptxFeatures(bytes) {
           projected.heightPx,
           member.x,
           member.y,
+        );
+        continue;
+      }
+      if (member.kind === "chart") {
+        collectChartTexts(
+          coreChartPaint,
+          Group,
+          member,
+          output,
+          page,
+          projected.widthPx,
+          projected.heightPx,
         );
         continue;
       }
