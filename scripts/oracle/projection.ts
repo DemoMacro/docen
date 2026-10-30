@@ -72,6 +72,9 @@ const IMPORT_MAP = {
     "@office-open/docx": "/node_modules/@office-open/docx/dist/index.mjs",
     "@office-open/pptx": "/node_modules/@office-open/pptx/dist/index.mjs",
     "leafer-ui": "/node_modules/leafer-ui/dist/web.esm.min.js",
+    "@leafer/core": "/node_modules/@leafer/core/lib/core.esm.min.js",
+    "@leafer-ui/core": "/node_modules/@leafer-ui/core/lib/core.esm.min.js",
+    "@leafer-ui/draw": "/node_modules/@leafer-ui/draw/lib/draw.esm.min.js",
     "leafer-x-metafile": "/node_modules/leafer-x-metafile/dist/index.mjs",
   },
 };
@@ -165,6 +168,89 @@ function collectLaidBlock(block, output, page, width, height, originX, originY) 
   }
 }
 
+function layoutFurnitureSections(sections, layout, measurer) {
+  return sections.map((section) => {
+    const furniture = section.furniture;
+    if (!furniture) return undefined;
+    const lay = (blocks) => {
+      if (!blocks) return undefined;
+      const laid = layout.stackBlocks(blocks, section.flow.contentWidthPx, undefined, measurer);
+      return { stack: laid.stack, heightPx: laid.heightPx };
+    };
+    return {
+      header: [furniture.header, furniture.firstHeader, furniture.evenHeader].map(lay),
+      footer: [furniture.footer, furniture.firstFooter, furniture.evenFooter].map(lay),
+    };
+  });
+}
+
+function furnitureInset(flow, furniture, laid, slot) {
+  const topMargin = flow.contentTopPx;
+  const bottomMargin = flow.pageHeightPx - flow.contentTopPx - flow.contentHeightPx;
+  const headerDistance = furniture.headerDistancePx ?? 48;
+  const footerDistance = furniture.footerDistancePx ?? 48;
+  const height = (kind) => laid?.[kind][slot]?.heightPx;
+  const top = Math.max(0, headerDistance + (height("header") ?? 0) - topMargin);
+  const bottom = Math.max(0, footerDistance + (height("footer") ?? 0) - bottomMargin);
+  return top > 0 || bottom > 0
+    ? { topPx: Math.round(top), bottomPx: Math.round(bottom) }
+    : undefined;
+}
+
+function furnitureSlot(page, furniture) {
+  if (furniture.titlePage && page === 0) return 1;
+  if (furniture.evenAndOddHeaders && page % 2 === 1) return 2;
+  return 0;
+}
+
+function collectFurniture(output, page, section, laid, width, height, pageNumber) {
+  if (!section.furniture || !laid) return;
+  const slot = furnitureSlot(page, section.furniture);
+  const flow = section.flow;
+  const header = laid.header[slot] ?? laid.header[0];
+  if (header) {
+    collectLaidStack(
+      header.stack,
+      output,
+      page + 1,
+      width,
+      height,
+      flow.contentLeftPx,
+      section.furniture.headerDistancePx ?? 48,
+    );
+  }
+  const footer = laid.footer[slot] ?? laid.footer[0];
+  if (footer) {
+    collectLaidStack(
+      footer.stack,
+      output,
+      page + 1,
+      width,
+      height,
+      flow.contentLeftPx,
+      height - (section.furniture.footerDistancePx ?? 48) - footer.heightPx,
+    );
+  }
+  void pageNumber;
+}
+
+function collectSmartArt(member, output, page, width, height) {
+  const core = globalThis.__DOCEN_CORE_PAINT__;
+  const boxes = core?.smartArtBoxes?.(member)?.boxes ?? [];
+  for (const box of boxes) {
+    const size = Math.max(10, Math.min(15, box.width / 8, box.height / 3));
+    pushLine(
+      output,
+      page,
+      (member.x + box.x + 6) / width,
+      (member.y + box.y + 4 + size * 0.85 - size) / height,
+      Math.max(12, box.width - 12) / width,
+      size / height,
+      box.text,
+    );
+  }
+}
+
 async function docxFeatures(bytes) {
   const parser = await import("@office-open/docx");
   const layout = await import("@docen/layout");
@@ -172,10 +258,23 @@ async function docxFeatures(bytes) {
   const parsed = await parser.parseDocument(bytes);
   const projected = docx.projectDocument(parsed);
   const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
-  const flowSections = projected.sections.map((section) => ({
+  const laidFurniture = layoutFurnitureSections(projected.sections, layout, measurer);
+  const flowSections = projected.sections.map((section, index) => ({
     blocks: section.blocks,
     ...(section.type === "continuous" ? { type: section.type } : {}),
-    opts: { ...section.flow, columns: section.columns },
+    opts: {
+      ...section.flow,
+      columns: section.columns,
+      footnoteDefinitions: section.footnoteDefinitions,
+      endnoteDefinitions: section.endnoteDefinitions,
+      ...(furnitureInset(section.flow, section.furniture, laidFurniture[index], 0)
+        ? {
+            pageInsets: {
+              default: furnitureInset(section.flow, section.furniture, laidFurniture[index], 0),
+            },
+          }
+        : {}),
+    },
   }));
   const laid = layout.layoutFlowSections(flowSections, measurer);
   const output = { pageCount: laid.pages.length, pages: [], lines: [] };
@@ -185,6 +284,7 @@ async function docxFeatures(bytes) {
     const width = flow.pageWidthPx ?? 794;
     const height = flow.pageHeightPx ?? 1123;
     output.pages.push({ page: index + 1, width, height });
+    collectFurniture(output, index, section, laidFurniture[index], width, height);
     collectLaidStack(page.items, output, index + 1, width, height, flow.contentLeftPx ?? 0,
       flow.contentTopPx ?? 0);
   });
@@ -195,14 +295,32 @@ async function pptxFeatures(bytes) {
   const parser = await import("@office-open/pptx");
   const layout = await import("@docen/layout");
   const pptx = await import("@docen/pptx");
+  const corePaint = await import("@docen/core/paint");
   const parsed = await parser.parsePresentation(bytes);
   const projected = pptx.projectPresentation(parsed);
   const output = { pageCount: projected.slides.length, pages: [], lines: [] };
   const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
+    globalThis.__DOCEN_CORE_PAINT__ = corePaint;
   projected.slides.forEach((slide, index) => {
     const page = index + 1;
     output.pages.push({ page, width: projected.widthPx, height: projected.heightPx });
     for (const member of slide.members) {
+      if (member.kind === "smartArt") {
+        collectSmartArt(member, output, page, projected.widthPx, projected.heightPx);
+        continue;
+      }
+      if (member.kind === "table") {
+        collectLaidBlock(
+          member.table,
+          output,
+          page,
+          projected.widthPx,
+          projected.heightPx,
+          member.x,
+          member.y,
+        );
+        continue;
+      }
       if (member.kind !== "textBox") continue;
       const left = member.x + (member.insets?.left ?? 0);
       const top = member.y + (member.insets?.top ?? 0);

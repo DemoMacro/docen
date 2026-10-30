@@ -79,11 +79,12 @@ async function ensurePdf(
   force: boolean,
 ): Promise<OfficeEngineMetadata | undefined> {
   const metadataPath = `${outputPath}.json`;
+  if (!force && fs.existsSync(`${outputPath}.failed`)) return undefined;
   if (!force && fs.existsSync(outputPath) && fs.existsSync(metadataPath)) {
     return JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;
   }
   try {
-    const metadata = await exportOfficePdf(source.path, outputPath, engine);
+    const metadata = await exportOfficePdf(source.path, outputPath, engine, { timeoutMs: 60_000 });
     if (!isExpectedEngine(metadata, engine)) {
       process.stderr.write(
         `[oracle] ${source.id} ${engine} export resolved to ${metadata.name} at ${metadata.path}\n`,
