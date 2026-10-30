@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+
+import type { StructuredPdf } from "./pdf";
+import { coalesceVisualLines } from "./visual-lines";
+
+describe("oracle visual line coalescing", () => {
+  it("joins table fragments sharing a visual row", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 794, height: 1123 }],
+      lines: [
+        { page: 1, text: "00", left: 0.1, top: 0.1, width: 0.04, height: 0.02 },
+        { page: 1, text: "01", left: 0.3, top: 0.101, width: 0.04, height: 0.02 },
+        { page: 1, text: "next", left: 0.1, top: 0.15, width: 0.1, height: 0.02 },
+      ],
+    };
+
+    const [tableRow, paragraph] = coalesceVisualLines(input).lines;
+    expect(tableRow).toEqual({
+      page: 1,
+      left: 0.1,
+      top: 0.1,
+      width: expect.closeTo(0.24),
+      height: 0.02,
+      text: "00 01",
+    });
+    expect(paragraph).toEqual({
+      page: 1,
+      left: 0.1,
+      top: 0.15,
+      width: 0.1,
+      height: 0.02,
+      text: "next",
+    });
+  });
+
+  it("keeps adjacent paragraphs separate", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 794, height: 1123 }],
+      lines: [
+        { page: 1, text: "first", left: 0.1, top: 0.1, width: 0.1, height: 0.02 },
+        { page: 1, text: "second", left: 0.1, top: 0.13, width: 0.1, height: 0.02 },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["first", "second"]);
+  });
+});

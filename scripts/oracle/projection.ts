@@ -5,6 +5,7 @@ import { dirname, extname, join, normalize, resolve } from "node:path";
 import puppeteer, { type Browser } from "puppeteer-core";
 
 import type { StructuredPdf } from "./pdf";
+import { coalesceVisualLines } from "./visual-lines";
 
 export interface ProjectionInput {
   path: string;
@@ -100,7 +101,7 @@ function pushLine(output, page, left, top, width, height, text) {
   output.lines.push({ page, left, top, width, height, text: clean });
 }
 
-function collectLaidStack(stack, output, page, width, height, originX, originY) {
+function collectLaidStack(stack, output, page, width, height, originX, originY, fields) {
   for (const item of stack) {
     collectLaidBlock(
       item.block,
@@ -110,11 +111,12 @@ function collectLaidStack(stack, output, page, width, height, originX, originY) 
       height,
       originX + (item.xPx ?? 0),
       originY + item.yPx,
+      fields,
     );
   }
 }
 
-function collectLaidBlock(block, output, page, width, height, originX, originY) {
+function collectLaidBlock(block, output, page, width, height, originX, originY, fields) {
   if (block.kind === "paragraph") {
     for (const line of block.lines) {
       const indent = (block.indent?.leftPx ?? 0) +
@@ -136,7 +138,11 @@ function collectLaidBlock(block, output, page, width, height, originX, originY) 
         (originY + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) / height,
         (right - lineLeft) / width,
         size / height,
-        textItems.map((item) => item.text).join(" "),
+        textItems.map((item) => item.field === "page"
+          ? fields?.pageNumber ?? "0"
+          : item.field === "numPages"
+            ? fields?.pageCount ?? "0"
+            : item.text).join(" "),
       );
     }
     return;
@@ -157,14 +163,14 @@ function collectLaidBlock(block, output, page, width, height, originX, originY) 
         const cellX = originX + colX[col] + (cell.insets?.left ?? 0);
         const cellY = originY + rowY[rowIndex] + (cell.insets?.top ?? 0) +
           (cell.contentOffsetYPx ?? 0);
-        collectLaidStack(cell.stack, output, page, width, height, cellX, cellY);
+        collectLaidStack(cell.stack, output, page, width, height, cellX, cellY, fields);
         col += cell.colspan;
       }
     });
     return;
   }
   if (block.kind === "group") {
-    collectLaidStack(block.children, output, page, width, height, originX, originY);
+    collectLaidStack(block.children, output, page, width, height, originX, originY, fields);
   }
 }
 
@@ -203,6 +209,15 @@ function furnitureSlot(page, furniture) {
   return 0;
 }
 
+function furnitureInsets(section, laid) {
+  const furniture = section.furniture;
+  if (!furniture) return undefined;
+  const slots = { default: furnitureInset(section.flow, furniture, laid, 0) };
+  if (furniture.titlePage) slots.first = furnitureInset(section.flow, furniture, laid, 1);
+  if (furniture.evenAndOddHeaders) slots.even = furnitureInset(section.flow, furniture, laid, 2);
+  return slots.default || slots.first || slots.even ? slots : undefined;
+}
+
 function collectFurniture(output, page, section, laid, width, height, pageNumber) {
   if (!section.furniture || !laid) return;
   const slot = furnitureSlot(page, section.furniture);
@@ -217,6 +232,7 @@ function collectFurniture(output, page, section, laid, width, height, pageNumber
       height,
       flow.contentLeftPx,
       section.furniture.headerDistancePx ?? 48,
+      pageNumber,
     );
   }
   const footer = laid.footer[slot] ?? laid.footer[0];
@@ -229,9 +245,9 @@ function collectFurniture(output, page, section, laid, width, height, pageNumber
       height,
       flow.contentLeftPx,
       height - (section.furniture.footerDistancePx ?? 48) - footer.heightPx,
+      pageNumber,
     );
   }
-  void pageNumber;
 }
 
 function collectSmartArt(member, output, page, width, height) {
@@ -267,10 +283,10 @@ async function docxFeatures(bytes) {
       columns: section.columns,
       footnoteDefinitions: section.footnoteDefinitions,
       endnoteDefinitions: section.endnoteDefinitions,
-      ...(furnitureInset(section.flow, section.furniture, laidFurniture[index], 0)
+      ...(furnitureInsets(section, laidFurniture[index])
         ? {
             pageInsets: {
-              default: furnitureInset(section.flow, section.furniture, laidFurniture[index], 0),
+              ...furnitureInsets(section, laidFurniture[index]),
             },
           }
         : {}),
@@ -278,15 +294,19 @@ async function docxFeatures(bytes) {
   }));
   const laid = layout.layoutFlowSections(flowSections, measurer);
   const output = { pageCount: laid.pages.length, pages: [], lines: [] };
+  const pageOffsets = layout.computePageNumberOffsets(projected.sections, laid.sectionOfPage);
+  const formatNumber = layout.formatNumber;
+  const pageNumberValue = (page, offset) => page + (offset ?? 0);
   laid.pages.forEach((page, index) => {
     const section = projected.sections[laid.sectionOfPage[index] ?? 0];
     const flow = section?.flow ?? {};
     const width = flow.pageWidthPx ?? 794;
     const height = flow.pageHeightPx ?? 1123;
     output.pages.push({ page: index + 1, width, height });
-    collectFurniture(output, index, section, laidFurniture[index], width, height);
+    const pageNumber = formatNumber(section?.pageNumbering?.format, pageNumberValue(index + 1, pageOffsets[index]));
+    collectFurniture(output, index, section, laidFurniture[index], width, height, { pageNumber, pageCount: output.pageCount });
     collectLaidStack(page.items, output, index + 1, width, height, flow.contentLeftPx ?? 0,
-      flow.contentTopPx ?? 0);
+      flow.contentTopPx ?? 0, { pageNumber, pageCount: output.pageCount });
   });
   return output;
 }
@@ -349,7 +369,10 @@ async function pptxFeatures(bytes) {
               projected.heightPx,
             (right - lineLeft) / projected.widthPx,
             size / projected.heightPx,
-            textItems.map((text) => text.text).join(" "),
+            [...textItems]
+              .sort((left, right) => left.xPx - right.xPx)
+              .map((text) => text.text)
+              .join(" "),
           );
         }
       }
@@ -459,7 +482,7 @@ export async function readProjectionPdf(
     );
     const failure = await page.evaluate("window.__DOCEN_ERROR__");
     if (typeof failure === "string") throw new Error(failure);
-    return (await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf;
+    return coalesceVisualLines((await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf);
   } finally {
     await browser?.close();
     await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
