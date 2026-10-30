@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+
+import { compareStructuredPdf, reviewOraclePair } from "./compare";
+import type { StructuredPdf } from "./pdf";
+
+const page = { page: 1, width: 794, height: 1123 };
+
+const pdf = (top: number): StructuredPdf => ({
+  pageCount: 1,
+  pages: [page],
+  lines: [{ page: 1, text: "heading", left: 0.1, top, width: 0.3, height: 0.02 }],
+});
+
+describe("structured oracle comparison", () => {
+  it("compares page aspect ratio across projection and PDF units", () => {
+    const projection = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 794, height: 1123 }],
+      lines: [{ page: 1, text: "heading", left: 0.1, top: 0.1, width: 0.3, height: 0.02 }],
+    };
+    const oracle = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 595.3, height: 841.9 }],
+      lines: [{ page: 1, text: "heading", left: 0.1, top: 0.1, width: 0.25, height: 0.02 }],
+    };
+    expect(compareStructuredPdf(oracle, projection).pageGeometryRatio).toBe(1);
+  });
+
+  it("matches normalized text within page-relative tolerance", () => {
+    const report = compareStructuredPdf(pdf(0.1), pdf(0.11));
+    expect(report).toMatchObject({ pageCount: true, matchedLines: 1, expectedLines: 1 });
+  });
+
+  it("rejects position drift beyond the tolerance", () => {
+    const report = compareStructuredPdf(pdf(0.1), pdf(0.15));
+    expect(report.failures.join(" ")).toContain("structured text ratio");
+  });
+
+  it("requires both votes when Word and WPS agree", () => {
+    const word = pdf(0.1);
+    const wps = pdf(0.1);
+    expect(reviewOraclePair(word, wps, pdf(0.1)).decision).toBe("pass");
+    expect(reviewOraclePair(word, wps, pdf(0.14)).decision).toBe("fail");
+  });
+
+  it("treats an oracle split as pass only when projection matches one oracle", () => {
+    const word = pdf(0.1);
+    const wps = pdf(0.5);
+    expect(reviewOraclePair(word, wps, word).decision).toBe("oracle-split");
+    expect(reviewOraclePair(word, wps, pdf(0.15)).decision).toBe("fail");
+  });
+});

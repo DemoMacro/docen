@@ -1,0 +1,349 @@
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { dirname, extname, join, normalize, resolve } from "node:path";
+
+import puppeteer, { type Browser } from "puppeteer-core";
+
+import type { StructuredPdf } from "./pdf";
+
+export interface ProjectionInput {
+  path: string;
+  format: "docx" | "pptx";
+  bytes: Uint8Array;
+}
+
+declare global {
+  interface Window {
+    __DOCEN_INPUT__?: {
+      format: ProjectionInput["format"];
+      base64: string;
+    };
+    __DOCEN_FEATURES__?: StructuredPdf;
+    __DOCEN_ERROR__?: string;
+  }
+}
+
+const COMMON_CHROME_PATHS = [
+  process.env.DOCEN_CHROME,
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+].filter((path): path is string => typeof path === "string" && path !== "");
+
+const MIME_TYPES: Record<string, string> = {
+  ".css": "text/css",
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".json": "application/json",
+  ".mjs": "text/javascript",
+  ".svg": "image/svg+xml",
+  ".ttf": "font/ttf",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+
+const IMPORT_MAP = {
+  imports: {
+    "@noble/hashes/legacy.js": "/node_modules/@noble/hashes/legacy.js",
+    "@noble/hashes/sha2.js": "/node_modules/@noble/hashes/sha2.js",
+    "@noble/hashes/utils.js": "/node_modules/@noble/hashes/utils.js",
+    "@docen/core": "/node_modules/@docen/core/dist/index.mjs",
+    "@docen/core/geometry": "/node_modules/@docen/core/dist/geometry/index.mjs",
+    "@docen/core/paint": "/node_modules/@docen/core/dist/paint/index.mjs",
+    "@docen/docx/layout": "/node_modules/@docen/docx/dist/layout/index.mjs",
+    "@docen/docx/core": "/node_modules/@docen/docx/dist/core.mjs",
+    "@docen/layout": "/node_modules/@docen/layout/dist/index.mjs",
+    "@docen/pretext": "/node_modules/@docen/pretext/dist/layout.mjs",
+    "@docen/pretext/rich-inline": "/node_modules/@docen/pretext/dist/rich-inline.mjs",
+    "@docen/pptx": "/node_modules/@docen/pptx/dist/index.mjs",
+    "@office-open/core": "/node_modules/@office-open/core/dist/index.mjs",
+    "@office-open/core/cfb": "/node_modules/@office-open/core/dist/cfb/index.mjs",
+    "@office-open/core/chart": "/node_modules/@office-open/core/dist/chart/index.mjs",
+    "@office-open/core/descriptor": "/node_modules/@office-open/core/dist/descriptor/index.mjs",
+    "@office-open/core/drawing": "/node_modules/@office-open/core/dist/drawing/index.mjs",
+    "@office-open/core/opc": "/node_modules/@office-open/core/dist/opc/index.mjs",
+    "@office-open/core/patch": "/node_modules/@office-open/core/dist/patch/index.mjs",
+    "@office-open/core/smartart": "/node_modules/@office-open/core/dist/smartart/index.mjs",
+    "@office-open/core/vector": "/node_modules/@office-open/core/dist/vector/index.mjs",
+    "@office-open/core/theme": "/node_modules/@office-open/core/dist/theme/index.mjs",
+    "@office-open/core/util": "/node_modules/@office-open/core/dist/util/index.mjs",
+    "@office-open/xml": "/node_modules/@office-open/xml/dist/index.mjs",
+    fflate: "/node_modules/fflate/esm/browser.js",
+    "@office-open/docx": "/node_modules/@office-open/docx/dist/index.mjs",
+    "@office-open/pptx": "/node_modules/@office-open/pptx/dist/index.mjs",
+    "leafer-ui": "/node_modules/leafer-ui/dist/web.esm.min.js",
+    "leafer-x-metafile": "/node_modules/leafer-x-metafile/dist/index.mjs",
+  },
+};
+
+const HARNESS_HTML = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script type="importmap">${JSON.stringify(IMPORT_MAP)}</script>
+</head>
+<body>
+<script type="module">
+function bytesOf(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function pushLine(output, page, left, top, width, height, text) {
+  const clean = text.replace(/\\s+/g, " ").trim();
+  if (!clean || width <= 0 || height <= 0) return;
+  output.lines.push({ page, left, top, width, height, text: clean });
+}
+
+function collectLaidStack(stack, output, page, width, height, originX, originY) {
+  for (const item of stack) {
+    collectLaidBlock(
+      item.block,
+      output,
+      page,
+      width,
+      height,
+      originX + (item.xPx ?? 0),
+      originY + item.yPx,
+    );
+  }
+}
+
+function collectLaidBlock(block, output, page, width, height, originX, originY) {
+  if (block.kind === "paragraph") {
+    for (const line of block.lines) {
+      const indent = (block.indent?.leftPx ?? 0) +
+        (line.firstLineIndentPx ?? 0) +
+        (line.xOffsetPx ?? 0);
+      const textItems = line.items.filter((item) => item.kind === "text");
+      if (textItems.length === 0) continue;
+      const lineLeft = Math.min(...textItems.map((item) => originX + indent + item.xPx));
+      const right = Math.max(
+        ...textItems.map((item) => originX + indent + item.xPx + item.widthPx),
+      );
+      const size = Math.max(
+        ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
+      );
+      pushLine(
+        output,
+        page,
+        lineLeft / width,
+        (originY + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) / height,
+        (right - lineLeft) / width,
+        size / height,
+        textItems.map((item) => item.text).join(" "),
+      );
+    }
+    return;
+  }
+  if (block.kind === "table") {
+    const colX = [0];
+    const rowY = [0];
+    for (const value of block.columnWidthsPx) colX.push(colX.at(-1) + value);
+    for (const row of block.rows) rowY.push(rowY.at(-1) + row.heightPx);
+    const occupied = block.rows.map(() => []);
+    block.rows.forEach((row, rowIndex) => {
+      let col = 0;
+      for (const cell of row.cells) {
+        while (occupied[rowIndex][col]) col++;
+        for (let dy = 0; dy < (cell.rowspan ?? 1); dy++) {
+          for (let dx = 0; dx < cell.colspan; dx++) occupied[rowIndex + dy][col + dx] = true;
+        }
+        const cellX = originX + colX[col] + (cell.insets?.left ?? 0);
+        const cellY = originY + rowY[rowIndex] + (cell.insets?.top ?? 0) +
+          (cell.contentOffsetYPx ?? 0);
+        collectLaidStack(cell.stack, output, page, width, height, cellX, cellY);
+        col += cell.colspan;
+      }
+    });
+    return;
+  }
+  if (block.kind === "group") {
+    collectLaidStack(block.children, output, page, width, height, originX, originY);
+  }
+}
+
+async function docxFeatures(bytes) {
+  const parser = await import("@office-open/docx");
+  const layout = await import("@docen/layout");
+  const docx = await import("@docen/docx/layout");
+  const parsed = await parser.parseDocument(bytes);
+  const projected = docx.projectDocument(parsed);
+  const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
+  const flowSections = projected.sections.map((section) => ({
+    blocks: section.blocks,
+    ...(section.type === "continuous" ? { type: section.type } : {}),
+    opts: { ...section.flow, columns: section.columns },
+  }));
+  const laid = layout.layoutFlowSections(flowSections, measurer);
+  const output = { pageCount: laid.pages.length, pages: [], lines: [] };
+  laid.pages.forEach((page, index) => {
+    const section = projected.sections[laid.sectionOfPage[index] ?? 0];
+    const flow = section?.flow ?? {};
+    const width = flow.pageWidthPx ?? 794;
+    const height = flow.pageHeightPx ?? 1123;
+    output.pages.push({ page: index + 1, width, height });
+    collectLaidStack(page.items, output, index + 1, width, height, flow.contentLeftPx ?? 0,
+      flow.contentTopPx ?? 0);
+  });
+  return output;
+}
+
+async function pptxFeatures(bytes) {
+  const parser = await import("@office-open/pptx");
+  const layout = await import("@docen/layout");
+  const pptx = await import("@docen/pptx");
+  const parsed = await parser.parsePresentation(bytes);
+  const projected = pptx.projectPresentation(parsed);
+  const output = { pageCount: projected.slides.length, pages: [], lines: [] };
+  const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
+  projected.slides.forEach((slide, index) => {
+    const page = index + 1;
+    output.pages.push({ page, width: projected.widthPx, height: projected.heightPx });
+    for (const member of slide.members) {
+      if (member.kind !== "textBox") continue;
+      const left = member.x + (member.insets?.left ?? 0);
+      const top = member.y + (member.insets?.top ?? 0);
+      const width = member.width - (member.insets?.left ?? 0) - (member.insets?.right ?? 0);
+      const stack = layout.stackBlocks(member.blocks, width, undefined, measurer);
+      for (const item of stack.stack) {
+        const block = item.block;
+        if (block.kind !== "paragraph") continue;
+        for (const line of block.lines) {
+          const indent = (block.indent?.leftPx ?? 0) +
+            (line.firstLineIndentPx ?? 0) + (line.xOffsetPx ?? 0);
+          const textItems = line.items.filter((item) => item.kind === "text");
+          if (textItems.length === 0) continue;
+          const lineLeft = Math.min(...textItems.map((item) => left + indent + item.xPx));
+          const right = Math.max(
+            ...textItems.map((item) => left + indent + item.xPx + item.widthPx),
+          );
+          const size = Math.max(
+            ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
+          );
+          pushLine(
+            output,
+            page,
+            lineLeft / projected.widthPx,
+            (top + item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) /
+              projected.heightPx,
+            (right - lineLeft) / projected.widthPx,
+            size / projected.heightPx,
+            textItems.map((text) => text.text).join(" "),
+          );
+        }
+      }
+    }
+  });
+  return output;
+}
+
+const input = window.__DOCEN_INPUT__;
+const bytes = bytesOf(input.base64);
+try {
+  window.__DOCEN_FEATURES__ = await (input.format === "docx"
+    ? docxFeatures(bytes)
+    : pptxFeatures(bytes));
+} catch (error) {
+  window.__DOCEN_ERROR__ = error instanceof Error
+    ? error.stack ?? error.message
+    : String(error);
+}
+</script>
+</body>
+</html>`;
+
+function startStaticServer(
+  root: string,
+  harnessPath: string,
+): Promise<{ server: Server; port: number }> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const server = createServer((request, response) => {
+      const url = new URL(request.url ?? "/", "http://localhost");
+      const pathname = normalize(decodeURIComponent(url.pathname)).replaceAll("\\", "/");
+      const target = pathname === "/harness.html" ? harnessPath : join(root, pathname);
+      if (!resolve(target).startsWith(resolve(root))) {
+        response.writeHead(403).end();
+        return;
+      }
+      readFile(target)
+        .then((data) => {
+          response.writeHead(200, {
+            "content-type": MIME_TYPES[extname(target).toLowerCase()] ?? "application/octet-stream",
+          });
+          response.end(data);
+        })
+        .catch(() => response.writeHead(404).end());
+    });
+    server.once("error", rejectPromise);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        server.close();
+        rejectPromise(new Error("Oracle browser server has no port"));
+        return;
+      }
+      resolvePromise({ server, port: address.port });
+    });
+  });
+}
+
+export async function readProjectionPdf(
+  input: ProjectionInput,
+  repositoryRoot: string,
+): Promise<StructuredPdf> {
+  const executablePath = COMMON_CHROME_PATHS.find((path) => path !== "");
+  if (!executablePath) throw new Error("Chrome or Edge is required for projection capture");
+  const temporaryPath = join(repositoryRoot, ".temp", "oracle", "projection-harness.html");
+  await mkdir(dirname(temporaryPath), { recursive: true });
+  await writeFile(temporaryPath, HARNESS_HTML);
+  const { server, port } = await startStaticServer(repositoryRoot, temporaryPath);
+  let browser: Browser | undefined;
+  try {
+    browser = await puppeteer.launch({
+      executablePath,
+      headless: true,
+      args: ["--allow-file-access-from-files", "--disable-dev-shm-usage", "--no-first-run"],
+    });
+    const page = await browser.newPage();
+    page.on("console", (message) => {
+      const text = message.text();
+      if (message.type() === "error" && !text.startsWith("Access to script at 'node:")) {
+        process.stderr.write(`[oracle-browser] ${message.type()}: ${message.text()}\n`);
+      }
+    });
+    page.on("pageerror", (error) => {
+      process.stderr.write(
+        `[oracle-browser] pageerror: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+    });
+    page.on("requestfailed", (request) => {
+      if (request.url().startsWith("node:")) return;
+      process.stderr.write(
+        `[oracle-browser] request failed: ${request.url()} ${request.failure()?.errorText}\n`,
+      );
+    });
+    await page.evaluateOnNewDocument(
+      (value) => {
+        window.__DOCEN_INPUT__ = value;
+      },
+      {
+        format: input.format,
+        base64: Buffer.from(input.bytes).toString("base64"),
+      },
+    );
+    await page.goto(`http://127.0.0.1:${port}/harness.html`);
+    await page.waitForFunction(
+      "window.__DOCEN_FEATURES__ != null || window.__DOCEN_ERROR__ != null",
+      { timeout: 60_000 },
+    );
+    const failure = await page.evaluate("window.__DOCEN_ERROR__");
+    if (typeof failure === "string") throw new Error(failure);
+    return (await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf;
+  } finally {
+    await browser?.close();
+    await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+  }
+}
