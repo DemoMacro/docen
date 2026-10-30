@@ -200,6 +200,7 @@ export function shapeMembers(
     ...(o.stroke && line ? { line } : {}),
     ...(shadow ? { shadow } : {}),
     ...(rotation ? { rotation } : {}),
+    ...(flipH || flipV ? { flipH, flipV } : {}),
     ...(cp ? { childPath: cp } : {}),
   }));
 }

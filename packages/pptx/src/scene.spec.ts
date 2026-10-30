@@ -2271,6 +2271,24 @@ describe("live field projection", () => {
     expect(textOf(1)).toMatchObject({ text: "2" });
   });
 
+  it("starts live slide numbers at the presentation's first slide number", () => {
+    const shape: SlideChild = {
+      shape: {
+        x: 0,
+        y: 0,
+        width: 952500,
+        height: 952500,
+        textBody: { paragraphs: [{ children: [{ type: "slidenum", text: "7" }] }] },
+      },
+    } as never;
+    const { slides } = project({ firstSlideNum: 5, slides: [{ children: [shape] }] });
+    const box = slides[0]!.members[0]!;
+    if (box.kind !== "textBox") throw new Error("expected a text box");
+    const paragraph = box.blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected a paragraph");
+    expect(paragraph.inline[0]).toMatchObject({ text: "5" });
+  });
+
   it("formats the current date and keeps unknown field caches", () => {
     const date = textBlocks(fieldBody("datetimeFigureOut", "cached"), {
       now: new Date(2026, 8, 27),

@@ -107,7 +107,14 @@ export function projectPresentation(pres: PresentationOptions): ProjectedPresent
     widthPx,
     heightPx,
     slides: (pres.slides ?? []).map((slide, index) =>
-      projectSlide(pres, slide, index + 1, pres.slides?.length, pres.masters, size),
+      projectSlide(
+        pres,
+        slide,
+        (pres.firstSlideNum ?? 1) + index,
+        pres.slides?.length,
+        pres.masters,
+        size,
+      ),
     ),
   };
 }
