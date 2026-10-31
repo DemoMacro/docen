@@ -103,7 +103,20 @@ describe("oracle visual line coalescing", () => {
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["A B C"]);
   });
 
-  it("uses extractor baseline buckets when supplied", () => {
+  it("keeps different-sized disconnected labels separate", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        { page: 1, text: "small", left: 0.1, top: 0.2, width: 0.05, height: 0.02, bucketKey: 30 },
+        { page: 1, text: "large", left: 0.3, top: 0.2, width: 0.12, height: 0.03, bucketKey: 40 },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["small", "large"]);
+  });
+
+  it("prefers the shared visual row when extractor buckets differ", () => {
     const input: StructuredPdf = {
       pageCount: 1,
       pages: [{ page: 1, width: 1280, height: 720 }],
@@ -138,9 +151,6 @@ describe("oracle visual line coalescing", () => {
       ],
     };
 
-    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual([
-      "left right",
-      "next",
-    ]);
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["left right next"]);
   });
 });

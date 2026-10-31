@@ -38,7 +38,7 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
     const buckets = new Map<
       number,
       {
-        text: string[];
+        text: { text: string; left: number }[];
         left: number;
         right: number;
         top: number;
@@ -56,14 +56,14 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
       const key = Math.round(top / Math.max(2, height * 0.6));
       const bucket = buckets.get(key);
       if (bucket) {
-        bucket.text.push(item.str);
+        bucket.text.push({ text: item.str, left });
         bucket.left = Math.min(bucket.left, left);
         bucket.right = Math.max(bucket.right, right);
         bucket.top = Math.min(bucket.top, top);
         bucket.bottom = Math.max(bucket.bottom, bottom);
       } else {
         buckets.set(key, {
-          text: [item.str],
+          text: [{ text: item.str, left }],
           left,
           right,
           top,
@@ -80,7 +80,12 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
     for (const bucket of [...buckets.values()].sort((left, right) => left.top - right.top)) {
       lines.push({
         page: pageNumber,
-        text: bucket.text.join(" ").replace(/\s+/g, " ").trim(),
+        text: bucket.text
+          .sort((left, right) => left.left - right.left)
+          .map((item) => item.text)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim(),
         left: bucket.left / viewport.width,
         top: bucket.top / viewport.height,
         width: (bucket.right - bucket.left) / viewport.width,

@@ -53,12 +53,6 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
       const center = line.top + line.height / 2;
       const group = groups.find((candidate) => {
         if (candidate.script || line.script || candidate.marker || line.marker) return false;
-        if (
-          candidate.bucketKey != null &&
-          line.bucketKey != null &&
-          candidate.bucketKey !== line.bucketKey
-        )
-          return false;
         const gap =
           candidate.source === "table" && line.source === "table"
             ? Math.max(0.002, line.height * 4.3)
@@ -68,7 +62,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
           Math.abs(candidate.top - line.top) <= Math.min(candidate.height, line.height) * 0.55;
         const connected =
           candidate.right >= line.left - gap && line.left + line.width >= candidate.left - gap;
-        const sameBucket = candidate.bucketKey != null && candidate.bucketKey === line.bucketKey;
+
         if (candidate.source === "table" && line.source === "table") {
           return (
             sameVisualRow &&
@@ -78,8 +72,11 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
           );
         }
         return (
-          (sameBucket ? !connected : connected) &&
+          connected &&
           sameVisualRow &&
+          ((candidate.right >= line.left && line.left + line.width >= candidate.left) ||
+            Math.max(candidate.height, line.height) / Math.min(candidate.height, line.height) <=
+              1.2) &&
           Math.min(candidate.bottom, line.top + line.height) - Math.max(candidate.top, line.top) >=
             Math.min(candidate.height, line.height) * 0.5
         );
