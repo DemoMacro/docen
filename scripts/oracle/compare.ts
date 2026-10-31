@@ -51,7 +51,7 @@ function equivalentText(left: string, right: string): boolean {
 }
 
 function comparableLines(lines: readonly StructuredTextLine[]): StructuredTextLine[] {
-  return lines.filter((line) => semanticText(line.text) !== "");
+  return lines.filter((line) => !line.marker && semanticText(line.text) !== "");
 }
 
 function pageRatio(left: StructuredPdf, right: StructuredPdf): number {

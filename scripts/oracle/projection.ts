@@ -216,7 +216,7 @@ function collectLaidBlock(
   source,
 ) {
   if (block.kind === "pageBreak") {
-    pushLine(
+    pushMarker(
       output,
       page,
       originX / width,

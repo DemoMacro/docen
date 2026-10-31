@@ -79,6 +79,24 @@ describe("structured oracle comparison", () => {
     expect(compareStructuredPdf(oracle, projection).expectedLines).toBe(1);
   });
 
+  it("ignores projection-only break markers", () => {
+    const oracle = pdf(0.1);
+    const projection = pdf(0.1);
+    projection.lines.push({
+      page: 1,
+      text: "page break",
+      left: 0.1,
+      top: 0.5,
+      width: 0.12,
+      height: 0.02,
+      marker: true,
+    });
+    const report = compareStructuredPdf(oracle, projection);
+    expect(report.expectedLines).toBe(1);
+    expect(report.actualLines).toBe(1);
+    expect(report.failures).toEqual([]);
+  });
+
   it("rejects position drift beyond the tolerance", () => {
     const report = compareStructuredPdf(pdf(0.1), pdf(0.15));
     expect(report.failures.join(" ")).toContain("structured text ratio");
