@@ -150,6 +150,7 @@ function collectLaidStack(
   fields,
   measurer,
   source,
+  bucketKey,
 ) {
   for (const item of stack) {
     collectLaidBlock(
@@ -163,6 +164,7 @@ function collectLaidStack(
       fields,
       measurer,
       source,
+      bucketKey,
     );
   }
 }
@@ -214,6 +216,7 @@ function collectLaidBlock(
   fields,
   measurer,
   source,
+  bucketKey,
 ) {
   if (block.kind === "pageBreak") {
     pushMarker(
@@ -302,7 +305,7 @@ function collectLaidBlock(
               : item.text).join(" "),
           source,
           script !== undefined,
-          Math.round(
+          bucketKey ?? Math.round(
             (originY + line.yPx + (line.baselinePadPx ?? size * 0.85)) * 4,
           ),
         );
@@ -351,6 +354,7 @@ function collectLaidBlock(
           fields,
           measurer,
           "table",
+          Math.round((cellX * 8 + cellY) * 4),
         );
         col += cell.colspan;
       }
