@@ -20,6 +20,7 @@ import { isRecord, measureEmu, num, str, unescapeXml, type Rec } from "./guards"
 import { metafileMembers, pictureSrc } from "./media";
 import { romanNumeral } from "./numbering";
 import { fontAttr, toFamily, runStyleOf } from "./styles";
+import { vmlTexts } from "./vml";
 
 /** Word display presets merged UNDER a container's runs (explicit run props
  *  win per field): tracked insertions underline and tracked deletions strike
@@ -129,23 +130,6 @@ function combineOf(rPr: Rec, text: string): LayoutCombine | undefined {
 function evenSplit(text: string): [string, string] {
   const half = Math.ceil(text.length / 2);
   return [text.slice(0, half), text.slice(half)];
-}
-
-/** Legacy VML text content: office-open preserves the `w:txbxContent` XML
- * verbatim inside `v:textbox`; the projection reads its visible text so old
- * callouts and grouped shapes do not disappear while retaining their VML model. */
-function vmlTexts(value: unknown, found: string[] = []): string[] {
-  if (!isRecord(value)) return found;
-  const textbox = isRecord(value.textbox) ? value.textbox : undefined;
-  const content = typeof textbox?.txbxContent === "string" ? textbox.txbxContent : undefined;
-  if (content) {
-    const text = [...content.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
-      .map((match) => unescapeXml(match[1] ?? ""))
-      .join("");
-    if (text) found.push(text);
-  }
-  for (const child of Object.values(value)) vmlTexts(child, found);
-  return found;
 }
 
 /** A legacy OLE preview's CSS point size (`9.75pt`) in px. */
@@ -463,7 +447,7 @@ export function projectRuns(
         });
       }
       if (isRecord(child.picture)) pushPicture(child.picture);
-      if (isRecord(child.pict)) {
+      if (isRecord(child.pict) && !Array.isArray(child.pict.children)) {
         const texts = vmlTexts(child.pict);
         texts.forEach((text, index) => {
           pushText(text, rPr);

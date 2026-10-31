@@ -461,7 +461,9 @@ function collectDrawingText(
     }
     const boxLeft = left + (member.x ?? 0) + (member.insets?.left ?? 0);
     const boxTop = top + (member.y ?? 0) + (member.insets?.top ?? 0);
-    const contentWidth = member.width -
+    const contentWidth = member.nowrap
+      ? Number.POSITIVE_INFINITY
+      : member.width -
       (member.insets?.left ?? 0) -
       (member.insets?.right ?? 0);
     const stack = globalThis.__DOCEN_LAYOUT__.stackBlocks(
@@ -797,7 +799,9 @@ async function pptxFeatures(bytes) {
         continue;
       }
       const left = member.x + (member.insets?.left ?? 0);
-      const width = member.width - (member.insets?.left ?? 0) - (member.insets?.right ?? 0);
+      const width = member.nowrap
+        ? Number.POSITIVE_INFINITY
+        : member.width - (member.insets?.left ?? 0) - (member.insets?.right ?? 0);
       const stack = layout.stackBlocks(member.blocks, width, undefined, measurer);
       let top = member.y + (member.insets?.top ?? 0);
       if (!member.textVertical && (member.anchor === "center" || member.anchor === "bottom")) {

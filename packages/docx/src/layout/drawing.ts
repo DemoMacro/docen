@@ -19,9 +19,11 @@ import { resolveChartColors } from "@docen/core/paint";
 export { outlineOf };
 import {
   emuToPx,
+  ptToPx,
   type LayoutDrawing,
   type LayoutDrawingAnchor,
   type LayoutDrawingMember,
+  type LayoutDrawingLine,
   type LayoutDrawingShadow,
   type LayoutParagraph,
 } from "@docen/layout";
@@ -33,6 +35,7 @@ import type { ProjectContext } from "./context";
 import { isRecord, measureEmu, num, str, type BodyParagraph, type Rec } from "./guards";
 import { metafileMembers, pictureSrc } from "./media";
 import { projectParagraph } from "./paragraph";
+import { vmlTexts } from "./vml";
 
 // ── floating drawings (wpg group runs) ──
 
@@ -915,7 +918,8 @@ function projectChartRun(chart: Rec, ctx: ProjectContext): LayoutDrawing | undef
 
 /** Collect the anchored drawing runs of one paragraph (top level and one
  *  nested run level — a drawing rides its own w:r): wpg groups, wps shapes,
- *  charts, and floating pictures. Non-floating pictures stay inline atoms. */
+ *  charts, floating pictures, and absolute VML groups. Non-floating pictures
+ *  stay inline atoms. */
 export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): LayoutDrawing[] {
   const out: LayoutDrawing[] = [];
   const each = (run: Rec): void => {
@@ -935,6 +939,10 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
       const d = projectFloatingPicture(run.picture);
       if (d) out.push(d);
     }
+    if (isRecord(run.pict)) {
+      const d = projectVmlGroup(run.pict, ctx);
+      if (d) out.push(d);
+    }
   };
   for (const run of runs) {
     if (!isRecord(run)) continue;
@@ -944,4 +952,104 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
     }
   }
   return out;
+}
+
+/** A VML CSS length in projection px; parsed group styles keep points as
+ *  strings, while child styles keep raw group-coordinate numbers. */
+function cssPt(value: unknown): number | undefined {
+  const match = /^(-?[\d.]+)pt$/.exec(typeof value === "string" ? value : "");
+  return match ? ptToPx(Number(match[1])) : undefined;
+}
+
+function commaPair(value: unknown): [number, number] | undefined {
+  if (typeof value !== "string") return undefined;
+  const [left, right] = value.split(",").map(Number);
+  return Number.isFinite(left) && Number.isFinite(right) ? [left, right] : undefined;
+}
+
+/** `v:pict > v:group` → one floating drawing. The group's CSS extent is the
+ *  drawing box; `coordorigin`/`coordsize` map every child style rectangle
+ *  into that box. Textboxes become real layout text boxes so legacy callout
+ *  content participates in projection instead of leaking into body flow. */
+function projectVmlGroup(pict: Rec, ctx: ProjectContext): LayoutDrawing | undefined {
+  const group = Array.isArray(pict.children)
+    ? pict.children.find((child) => isRecord(child) && isRecord(child.group))?.group
+    : undefined;
+  if (!isRecord(group)) return undefined;
+  const style = isRecord(group.style) ? group.style : {};
+  const width = cssPt(style.width);
+  const height = cssPt(style.height);
+  const origin = commaPair(group.coordorigin) ?? [0, 0];
+  const extent = commaPair(group.coordsize);
+  if (width == null || height == null || extent == null) return undefined;
+  const [originX, originY] = origin;
+  const [extentWidth, extentHeight] = extent;
+
+  const members: LayoutDrawingMember[] = [];
+  const textStyle = { family: {}, sizePx: ptToPx(11) };
+  for (const child of Array.isArray(group.children) ? group.children : []) {
+    if (!isRecord(child)) continue;
+    const childStyle = isRecord(child.shape)
+      ? child.shape.style
+      : isRecord(child.oval)
+        ? child.oval.style
+        : undefined;
+    const leaf = isRecord(child.shape)
+      ? child.shape
+      : isRecord(child.oval)
+        ? child.oval
+        : undefined;
+    if (!isRecord(leaf) || !isRecord(childStyle)) continue;
+    const position = commaPair(`${childStyle.left},${childStyle.top}`) ?? [0, 0];
+    const size = commaPair(`${childStyle.width},${childStyle.height}`);
+    if (!size) continue;
+    const [left, top] = position;
+    const [childWidth, childHeight] = size;
+    if (childWidth == null || childHeight == null) continue;
+    const x = ((left - originX) / extentWidth) * width;
+    const y = ((top - originY) / extentHeight) * height;
+    const common = {
+      x,
+      y,
+      width: (childWidth / extentWidth) * width,
+      height: (childHeight / extentHeight) * height,
+    };
+    const texts = vmlTexts(leaf);
+    if (texts.length > 0) {
+      members.push({
+        kind: "textBox",
+        ...common,
+        nowrap: true,
+        insets: {
+          left: ptToPx(7.2),
+          top: ptToPx(3.6),
+          right: ptToPx(7.2),
+          bottom: ptToPx(3.6),
+        },
+        blocks: texts.map((text) => ({
+          kind: "paragraph" as const,
+          inline: [{ kind: "text" as const, text, style: textStyle }],
+          align: "left" as const,
+        })),
+      });
+      continue;
+    }
+    const weight = Number(/^([\d.]+)pt$/.exec(str(leaf.strokeweight) ?? "")?.[1] ?? 1);
+    const line: LayoutDrawingLine = {
+      px: ptToPx(weight),
+      color: str(leaf.strokecolor)?.replace(/^#/, ""),
+    };
+    members.push({ kind: "shape", ...common, line });
+  }
+  if (members.length === 0) return undefined;
+  return {
+    anchor: {
+      horizontal: { relative: "column", offsetPx: cssPt(style.marginLeft) ?? 0 },
+      vertical: { relative: "paragraph", offsetPx: cssPt(style.marginTop) ?? 0 },
+    },
+    width,
+    height,
+    members,
+    ...(num(style.zIndex) == null ? {} : { zIndex: num(style.zIndex) }),
+  };
 }

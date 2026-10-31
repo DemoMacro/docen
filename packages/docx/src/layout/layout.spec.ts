@@ -460,7 +460,7 @@ describe("projectDocument style cascade", () => {
     });
   });
 
-  it("projects legacy VML text and an OLE object's preview image", () => {
+  it("projects an absolute legacy VML group without leaking its text into flow", () => {
     const { blocks } = oneSection(
       doc([
         {
@@ -471,20 +471,28 @@ describe("projectDocument style cascade", () => {
                   children: [
                     {
                       group: {
+                        coordorigin: "100,200",
+                        coordsize: "400,800",
+                        style: {
+                          marginLeft: "12pt",
+                          marginTop: "15pt",
+                          width: "60pt",
+                          height: "80pt",
+                        },
                         children: [
                           {
                             shape: {
+                              style: { left: 100, top: 200, width: 200, height: 400 },
                               textbox: {
                                 txbxContent: "<w:p><w:r><w:t>first</w:t></w:r></w:p>",
                               },
                             },
                           },
                           {
-                            shape: {
-                              textbox: {
-                                txbxContent:
-                                  '<w:p><w:r><w:t xml:space="preserve"> second</w:t></w:r></w:p>',
-                              },
+                            oval: {
+                              strokecolor: "#123456",
+                              strokeweight: "2pt",
+                              style: { left: 300, top: 600, width: 200, height: 400 },
                             },
                           },
                         ],
@@ -493,6 +501,45 @@ describe("projectDocument style cascade", () => {
                   ],
                 },
               },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline).toHaveLength(0);
+    const drawing = para.drawings?.[0];
+    if (!drawing) throw new Error("expected VML drawing");
+    expect(drawing.anchor).toEqual({
+      horizontal: { relative: "column", offsetPx: 16 },
+      vertical: { relative: "paragraph", offsetPx: 20 },
+    });
+    const [textBox, shape] = drawing.members;
+    expect(textBox).toMatchObject({
+      kind: "textBox",
+      nowrap: true,
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 53.33333333333333,
+    });
+    expect(shape).toMatchObject({
+      kind: "shape",
+      x: 40,
+      y: 53.33333333333333,
+      width: 40,
+      height: 53.33333333333333,
+      line: { px: 2.6666666666666665, color: "123456" },
+    });
+  });
+
+  it("projects an OLE object's preview image", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
               {
                 object: {
                   width: "9.75pt",
@@ -507,12 +554,8 @@ describe("projectDocument style cascade", () => {
     );
     const para = blocks[0];
     if (para?.kind !== "paragraph") throw new Error("expected paragraph");
-    expect(para.inline).toHaveLength(4);
-    expect(para.inline[0]).toMatchObject({ kind: "text", text: "first" });
-    expect(para.inline[1]).toEqual({ kind: "break" });
-    expect(para.inline[2]).toMatchObject({ kind: "text", text: " second" });
     // 9.75pt × 9pt converts to EMU, then to the projection's 96-dpi pixels.
-    expect(para.inline[3]).toEqual({
+    expect(para.inline[0]).toEqual({
       kind: "picture",
       widthPx: 13,
       heightPx: 12,
