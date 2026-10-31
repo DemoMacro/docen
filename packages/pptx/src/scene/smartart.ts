@@ -22,7 +22,13 @@ function dataModelTextOf(point: DataModelPointOptions): string {
   const body = point.textBody;
   if (body?.text) return body.text;
   return (body?.paragraphs ?? [])
-    .map((paragraph) => (typeof paragraph === "string" ? paragraph : (paragraph.text ?? "")))
+    .map((paragraph) =>
+      typeof paragraph === "string"
+        ? paragraph
+        : (paragraph.children ?? [])
+            .map((run) => (typeof run === "object" && "text" in run ? (run.text ?? "") : ""))
+            .join(""),
+    )
     .join("");
 }
 
@@ -58,7 +64,12 @@ function dataModelNodesOf(
     const parent = nodes.get(parents.get(id) ?? "");
     if (parent?.children) parent.children.push(node);
   }
-  return [...nodes].filter(([id]) => (parents.get(id) ?? "0") === "0").map(([, node]) => node);
+  return [...nodes]
+    .filter(([id]) => {
+      const parent = parents.get(id);
+      return !parent || !nodes.has(parent);
+    })
+    .map(([, node]) => node);
 }
 
 export function smartArtMember(
@@ -80,12 +91,15 @@ export function smartArtMember(
     height: t.sy * emuOf(smartArt.height),
     ...(layout ? { layout } : {}),
     ...(childPath ? { childPath } : {}),
-    nodes:
-      smartArt.nodes.length > 0
-        ? smartArt.nodes
-        : dataModelNodesOf(
-            dataModelPointsOf(smartArt.dataModel?.points ?? []),
-            smartArt.dataModel?.connections ?? [],
-          ),
+    // The complete data model preserves source order and nested text. The
+    // public `nodes` tree remains an authoring-compatible projection, but some
+    // parsed packages reverse it or flatten nested points, so it must not
+    // override a present model.
+    nodes: smartArt.dataModel?.points?.length
+      ? dataModelNodesOf(
+          dataModelPointsOf(smartArt.dataModel.points),
+          smartArt.dataModel.connections ?? [],
+        )
+      : smartArt.nodes,
   };
 }

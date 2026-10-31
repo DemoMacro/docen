@@ -22,6 +22,9 @@ const CHILD_FILL = "8FAADC";
 export const nodesOf = (nodes: readonly LayoutSmartArtNode[] | undefined): LayoutSmartArtNode[] =>
   Array.isArray(nodes) ? nodes : [];
 
+const flatNodesOf = (nodes: readonly LayoutSmartArtNode[]): LayoutSmartArtNode[] =>
+  nodes.flatMap((node) => [node, ...flatNodesOf(node.children ?? [])]);
+
 const textOf = (node: LayoutSmartArtNode, index: number): string =>
   node.text || `Item ${index + 1}`;
 
@@ -35,6 +38,7 @@ export function familyOf(
     return "cycle";
   if (family.includes("hierarchy") || family.includes("orgchart")) return "hierarchy";
   if (family.includes("list")) return "list";
+  if (family.endsWith("/default") || family === "default") return "list";
   return "grid";
 }
 
@@ -62,7 +66,7 @@ export function smartArtBoxes(member: SmartArtMember): {
   const family = familyOf(member.layout);
   const gap = Math.min(18, Math.max(8, member.width * 0.03));
 
-  if (family === "process" || (family === "list" && !member.layout?.startsWith("v"))) {
+  if (family === "process") {
     const width = Math.max(24, (member.width - gap * (nodes.length - 1)) / nodes.length);
     const height = Math.min(84, member.height * 0.48);
     const y = (member.height - height) / 2;
@@ -80,6 +84,7 @@ export function smartArtBoxes(member: SmartArtMember): {
   }
 
   if (family === "list") {
+    const nodes = flatNodesOf(nodesOf(member.nodes));
     const height = Math.max(24, (member.height - gap * (nodes.length - 1)) / nodes.length);
     const width = Math.min(520, member.width);
     const x = (member.width - width) / 2;
