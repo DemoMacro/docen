@@ -215,6 +215,15 @@ export type LayoutDrawingMember =
       /** The parsed SmartArt node tree — the fallback paints its labels and
        *  shape hierarchy, not the full PowerPoint layout engine. */
       nodes: readonly LayoutSmartArtNode[];
+      /** Authoritative rendered shape cache (dsp:drawing), when the source
+       *  package preserved it. Coordinates are SmartArt-frame-local px. */
+      drawingShapes?: readonly {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        text: string;
+      }[];
     }
   | {
       kind: "mediaFrame";

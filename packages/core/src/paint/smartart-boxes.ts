@@ -14,6 +14,12 @@ export interface SmartArtNodeBox {
   height: number;
   text: string;
   fill: string;
+  /** Paint/projection glyph size, px. Layout-specific families carry the
+   *  PowerPoint default; generic fallbacks keep the old box-derived size. */
+  fontSize?: number;
+  /** Layout-specific text anchoring; generic fallback boxes keep the old
+   *  inset-top-left projection. */
+  textAnchor?: "left" | "center";
 }
 
 const ACCENTS = ["4472C4", "ED7D31", "70AD47", "FFC000", "5B9BD5", "A5A5A5"];
@@ -66,6 +72,41 @@ export function smartArtBoxes(member: SmartArtMember): {
   const family = familyOf(member.layout);
   const gap = Math.min(18, Math.max(8, member.width * 0.03));
 
+  if (member.layout === "hProcess9") {
+    const center = member.height * 0.46;
+    const slot = member.width / (nodes.length + 1);
+    return {
+      boxes: nodes.map((node, index) => ({
+        x: (index + 1) * slot - member.width * 0.24,
+        y: center - member.height * 0.17,
+        width: member.width * 0.28,
+        height: member.height * 0.35,
+        text: textOf(node, index),
+        fill: ACCENTS[index % ACCENTS.length]!,
+        fontSize: member.height * 0.204,
+        textAnchor: "center",
+      })),
+      links: [],
+    };
+  }
+
+  if (member.layout === "pList2") {
+    const flat = flatNodesOf(nodes);
+    return {
+      boxes: flat.map((node, index) => ({
+        x: member.width * (index === 0 ? 0.077 : 0.085),
+        y: member.height * (index === 0 ? 0.51 : 0.765),
+        width: member.width * 0.84,
+        height: member.height * (index === 0 ? 0.15 : 0.12),
+        text: index === 0 ? textOf(node, index) : `• ${textOf(node, index)}`,
+        fill: ACCENTS[index % ACCENTS.length]!,
+        fontSize: member.height * (index === 0 ? 0.15 : 0.118),
+        textAnchor: "left",
+      })),
+      links: [],
+    };
+  }
+
   if (family === "process") {
     const width = Math.max(24, (member.width - gap * (nodes.length - 1)) / nodes.length);
     const height = Math.min(84, member.height * 0.48);
@@ -78,6 +119,7 @@ export function smartArtBoxes(member: SmartArtMember): {
         height,
         text: textOf(node, index),
         fill: ACCENTS[index % ACCENTS.length]!,
+        fontSize: Math.max(10, Math.min(15, width / 8, height / 3)),
       })),
       links: [],
     };
@@ -96,6 +138,7 @@ export function smartArtBoxes(member: SmartArtMember): {
         height,
         text: textOf(node, index),
         fill: ACCENTS[index % ACCENTS.length]!,
+        fontSize: Math.max(10, Math.min(15, width / 8, height / 3)),
       })),
       links: [],
     };
@@ -118,6 +161,7 @@ export function smartArtBoxes(member: SmartArtMember): {
           height,
           text: textOf(node, index),
           fill: ACCENTS[index % ACCENTS.length]!,
+          fontSize: Math.max(10, Math.min(15, width / 8, height / 3)),
         };
       }),
       links: [],
@@ -155,6 +199,7 @@ export function smartArtBoxes(member: SmartArtMember): {
         height,
         text: textOf(node, index),
         fill: children.length > 0 ? ACCENTS[0]! : CHILD_FILL,
+        fontSize: Math.max(10, Math.min(15, width / 8, height / 3)),
       });
       for (const childCenter of childCenters) {
         links.push({
@@ -193,6 +238,7 @@ export function smartArtBoxes(member: SmartArtMember): {
         height,
         text: textOf(node, index),
         fill: ACCENTS[index % ACCENTS.length]!,
+        fontSize: Math.max(10, Math.min(15, width / 8, height / 3)),
       };
     }),
     links: [],

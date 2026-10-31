@@ -21,6 +21,7 @@ import type { StyleMatrixReferenceOptions } from "@office-open/core/drawing";
 import type { ColorMappingOptions, ThemeOptions } from "@office-open/core/theme";
 import { DEFAULT_COLOR_MAPPING } from "@office-open/core/theme";
 import {
+  DEFAULT_TEXT_STYLES,
   resolvePlaceholder,
   type LayoutDefinition,
   type MasterDefinition,
@@ -166,7 +167,7 @@ function tableContextOf(
     backgroundFillStyles: master?.theme?.formatScheme?.backgroundFillStyles ?? [],
     lineStyles: master?.theme?.formatScheme?.lineStyles,
     colorMapping: { ...DEFAULT_COLOR_MAPPING, ...master?.colorMapping },
-    textStyles: master?.textStyles,
+    textStyles: master?.textStyles ?? DEFAULT_TEXT_STYLES,
   };
 }
 
@@ -335,8 +336,9 @@ function inheritPlaceholderGeometry(
         ...shape.textBody,
         ...inheritTemplateText,
         bodyProperties: shape.textBody.bodyProperties ?? templateBody?.bodyProperties,
-        ...(shape.textBody.anchor == null && templateBody?.anchor != null
-          ? { anchor: templateBody.anchor }
+        ...(shape.textBody.anchor == null &&
+        (templateBody?.anchor != null || placeholderType === "centerTitle")
+          ? { anchor: templateBody?.anchor ?? "center" }
           : {}),
         ...(shape.textBody.autoFit == null && templateBody?.autoFit != null
           ? { autoFit: templateBody.autoFit }
@@ -486,7 +488,16 @@ function placeholderTextStylesOf(
   key: string | undefined,
   context: ThemeContext,
 ): TextListStyleOptions | undefined {
-  if (key === "title" || key === "ctrTitle") return context.textStyles?.title;
+  if (key === "title" || key === "ctrTitle" || key === "centerTitle") {
+    const styles = context.textStyles?.title;
+    if (key !== "centerTitle") return styles;
+    return {
+      ...styles,
+      levels: styles?.levels?.map((level, index) =>
+        index === 0 ? { ...level, alignment: "center" } : level,
+      ),
+    };
+  }
   if (key === "body" || key === "subTitle") return context.textStyles?.body;
   return context.textStyles?.other;
 }

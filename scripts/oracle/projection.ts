@@ -637,15 +637,29 @@ function collectFurniture(
 
 function collectSmartArt(member, output, page, width, height) {
   const core = globalThis.__DOCEN_CORE_PAINT__;
-  const boxes = core?.smartArtBoxes?.(member)?.boxes ?? [];
+  const boxes = member.drawingShapes?.length
+    ? member.drawingShapes
+    : (core?.smartArtBoxes?.(member)?.boxes ?? []);
+  const measure = document.createElement("canvas").getContext("2d");
   for (const box of boxes) {
-    const size = Math.max(10, Math.min(15, box.width / 8, box.height / 3));
+    const size = box.fontSize ?? Math.max(10, Math.min(15, box.width / 8, box.height / 3));
+    if (measure) measure.font = size + "px Calibri, sans-serif";
+    const textWidth = measure ? measure.measureText(box.text).width : Math.max(12, box.width - 12);
+    const drawing = member.drawingShapes?.length > 0;
+    const textLeft = drawing || box.textAnchor === "center"
+      ? member.x + box.x + (box.width - textWidth) / 2
+      : member.x + box.x + 6;
+    const textTop = drawing
+      ? member.y + box.y + box.height / 2 - size * 0.72
+      : box.textAnchor != null
+        ? member.y + box.y + (box.height - size) / 2
+        : member.y + box.y + 4;
     pushLine(
       output,
       page,
-      (member.x + box.x + 6) / width,
-      (member.y + box.y + 4 + size * 0.85 - size) / height,
-      Math.max(12, box.width - 12) / width,
+      textLeft / width,
+      textTop / height,
+      textWidth / width,
       size / height,
       box.text,
     );
@@ -809,14 +823,14 @@ async function pptxFeatures(bytes) {
             .filter((item) => item.kind === "text")
             .map((item) => ({ ...item, style: block.inline?.[item.inlineIndex]?.style }));
           for (const marker of textItems.filter((item) => item.synthetic)) {
-            const markerSize = Math.max(8, (marker.style?.sizePx ?? line.textEmPx ?? 18) * 0.55);
+            const markerSize = marker.style?.sizePx ?? line.textEmPx ?? 18;
             pushMarker(
               output,
               page,
               (left + indent + marker.xPx) / projected.widthPx,
               (top + item.yPx + line.yPx + (line.baselinePadPx ?? markerSize * 0.85) -
                 markerSize) / projected.heightPx,
-              marker.widthPx / projected.widthPx,
+              marker.widthPx * 0.55 / projected.widthPx,
               markerSize / projected.heightPx,
               marker.text,
             );
@@ -833,6 +847,7 @@ async function pptxFeatures(bytes) {
               ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
             );
             for (const segment of inlineSegments(bodyTextItems, size)) {
+              const script = segment[0]?.style?.verticalAlign ? true : undefined;
               const segmentLeft = Math.min(...segment.map((text) => left + indent + text.xPx));
               const segmentRight = Math.max(
                 ...segment.map((text) => left + indent + text.xPx + text.widthPx),
@@ -844,11 +859,13 @@ async function pptxFeatures(bytes) {
                 (top + item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) /
                   projected.heightPx,
                 (segmentRight - segmentLeft) / projected.widthPx,
-                size / projected.heightPx,
+                (script ? size * 0.65 : size) / projected.heightPx,
                 [...segment]
                   .sort((left, right) => left.xPx - right.xPx)
                   .map((text) => text.text)
                   .join(" "),
+                undefined,
+                script,
               );
             }
           }

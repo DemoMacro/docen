@@ -73,7 +73,7 @@ export function paintSmartArt(tree: IGroup, member: SmartArtMember): void {
         width: Math.max(12, box.width - 12),
         height: Math.max(14, box.height - 8),
         text: box.text,
-        fontSize: Math.max(10, Math.min(15, box.width / 8, box.height / 3)),
+        fontSize: box.fontSize ?? Math.max(10, Math.min(15, box.width / 8, box.height / 3)),
         fill: "#FFFFFF",
         textAlign: "center",
         verticalAlign: "middle",

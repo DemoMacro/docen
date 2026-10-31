@@ -10,6 +10,8 @@ import type {
   TreeNode,
 } from "@office-open/core/smartart";
 import type { SmartArtOptions } from "@office-open/pptx";
+import { parse as parseXml } from "@office-open/xml";
+import type { Element } from "@office-open/xml";
 
 import { emuOf, type Xform } from "./geometry";
 
@@ -72,6 +74,76 @@ function dataModelNodesOf(
     .map(([, node]) => node);
 }
 
+/** Text of every a:t below an element, in document order. */
+function drawingTextOf(element: Element | undefined): string {
+  if (!element) return "";
+  return (element.elements ?? [])
+    .map((child) =>
+      child.name === "a:t"
+        ? (child.elements ?? []).map((node) => ("text" in node ? String(node.text) : "")).join("")
+        : drawingTextOf(child),
+    )
+    .join("");
+}
+
+interface SmartArtDrawingShape {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text: string;
+  fontSize?: number;
+}
+
+/** First explicit run size, converted from DrawingML hundredths of a point. */
+function drawingFontSizeOf(element: Element | undefined): number | undefined {
+  if (!element) return undefined;
+  const size = element.name === "a:rPr" ? Number(element.attributes?.sz) : Number.NaN;
+  if (Number.isFinite(size) && size > 0) return (size * 4) / 300;
+  return element.elements?.map(drawingFontSizeOf).find((value) => value != null);
+}
+
+const EMU_PER_PX = 9525;
+
+function childOf(element: Element | undefined, name: string): Element | undefined {
+  return element?.elements?.find((child) => child.name === name);
+}
+
+/** PowerPoint's dsp:drawing cache is the authoritative rendered SmartArt when
+ *  the source package carries it; ignore its empty shell. */
+function drawingShapesOf(raw: SmartArtOptions["raw"]): SmartArtDrawingShape[] {
+  const bytes = raw?.drawing;
+  if (!(bytes instanceof Uint8Array) || bytes.length === 0) return [];
+  const root = parseXml(new TextDecoder().decode(bytes));
+  const shapes: SmartArtDrawingShape[] = [];
+  const visit = (element: Element | undefined): void => {
+    if (element?.name === "dsp:sp") {
+      const xfrm = childOf(childOf(element, "dsp:spPr"), "a:xfrm");
+      const off = childOf(xfrm, "a:off");
+      const ext = childOf(xfrm, "a:ext");
+      const text = drawingTextOf(childOf(element, "dsp:txBody")).trim();
+      const x = Number(off?.attributes?.x);
+      const y = Number(off?.attributes?.y);
+      const width = Number(ext?.attributes?.cx);
+      const height = Number(ext?.attributes?.cy);
+      if (text && [x, y, width, height].every(Number.isFinite)) {
+        const fontSize = drawingFontSizeOf(childOf(element, "dsp:txBody"));
+        shapes.push({
+          x: x / EMU_PER_PX,
+          y: y / EMU_PER_PX,
+          width: width / EMU_PER_PX,
+          height: height / EMU_PER_PX,
+          text,
+          ...(fontSize == null ? {} : { fontSize }),
+        });
+      }
+    }
+    element?.elements?.forEach(visit);
+  };
+  visit(root);
+  return shapes;
+}
+
 export function smartArtMember(
   smartArt: SmartArtOptions,
   t: Xform,
@@ -101,5 +173,8 @@ export function smartArtMember(
           smartArt.dataModel.connections ?? [],
         )
       : smartArt.nodes,
+    ...(drawingShapesOf(smartArt.raw).length > 0
+      ? { drawingShapes: drawingShapesOf(smartArt.raw) }
+      : {}),
   };
 }

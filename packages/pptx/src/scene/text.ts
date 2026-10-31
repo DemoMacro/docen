@@ -105,16 +105,18 @@ export function textBlocks(
   context: TextFieldContext = {},
 ): LayoutParagraph[] {
   const paragraphs = body.paragraphs ?? (body.text != null ? [body.text] : []);
+  let previousSpaceAfterPx = 0;
   // Live autonumbering counters, keyed by scheme; a non-list paragraph
   // breaks every run (PowerPoint restarts the series after plain text).
   const counters = new Map<string, number>();
-  return paragraphs.map((p) => {
+  return paragraphs.map((p, paragraphIndex) => {
     const para = typeof p === "string" ? { text: p } : p;
     const explicit = para.properties;
     const props = mergeParagraphProperties(
       explicit,
       inheritedParagraphProperties(body, explicit?.indentLevel ?? 0),
     );
+    const spaceAfterPx = ptToPx(props.spaceAfter ?? 0);
     const inline: LayoutInline[] = [];
     const kids = para.children ?? (para.text != null ? [para.text] : []);
     for (const kid of kids) {
@@ -162,6 +164,7 @@ export function textBlocks(
     const listEmu = marker ? BULLET_MARL_EMU + level : null;
     const leftEmu = props.marginIndent ?? listEmu;
     const firstEmu = props.indent ?? (listEmu != null ? -listEmu : undefined);
+    previousSpaceAfterPx = spaceAfterPx;
     return {
       kind: "paragraph",
       inline,
@@ -173,8 +176,15 @@ export function textBlocks(
       inline.length > 0
         ? {
             spacing: {
-              beforePx: ptToPx(props.spaceBefore ?? 0),
-              afterPx: ptToPx(props.spaceAfter ?? 0),
+              // PowerPoint applies a:pPr/a:spcBef between paragraphs, not
+              // before a body's first line. Keeping the first value shifts
+              // the whole body downward.
+              // PowerPoint sums the preceding spaceAfter with this paragraph's
+              // spaceBefore; the layout engine collapses adjacent margins, so
+              // fold the previous value into before to keep the same visual gap.
+              beforePx:
+                paragraphIndex === 0 ? 0 : previousSpaceAfterPx + ptToPx(props.spaceBefore ?? 0),
+              afterPx: paragraphIndex === paragraphs.length - 1 ? spaceAfterPx : 0,
               ...(props.lineSpacingPoints != null
                 ? { lineHeight: { rule: "exact", px: ptToPx(props.lineSpacingPoints) } }
                 : {
@@ -322,7 +332,14 @@ function runStyle(
       ? { strikethrough: true }
       : {}),
     ...(color ? { color } : {}),
+    ...verticalAlignOf(rp?.baseline),
   };
+}
+
+function verticalAlignOf(baseline: number | `${number}%` | `-${number}%` | undefined) {
+  if (baseline == null) return {};
+  const value = typeof baseline === "string" ? Number.parseFloat(baseline) : baseline;
+  return { verticalAlign: value < 0 ? ("subscript" as const) : ("superscript" as const) };
 }
 
 /** A bare string sets latin + ea to the same face; the object form reads

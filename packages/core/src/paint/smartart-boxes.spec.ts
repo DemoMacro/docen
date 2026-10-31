@@ -28,7 +28,7 @@ describe("smartArtBoxes", () => {
 
   it("flattens nested list nodes into sibling boxes", () => {
     const { boxes } = smartArtBoxes(member("pList2", [node("Parent", [node("Child")])]));
-    expect(boxes.map((box) => box.text)).toEqual(["Parent", "Child"]);
+    expect(boxes.map((box) => box.text)).toEqual(["Parent", "• Child"]);
     expect(boxes[1]!.y).toBeGreaterThan(boxes[0]!.y);
   });
 });

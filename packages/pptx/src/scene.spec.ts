@@ -1,4 +1,4 @@
-import { EMU_PER_PX } from "@docen/layout";
+import { EMU_PER_PX, ptToPx } from "@docen/layout";
 import type { LayoutDrawingMember } from "@docen/layout";
 import { generatePresentation, parsePresentation, tableGridOf } from "@docen/pptx";
 import type { PresentationOptions, SlideChild } from "@office-open/pptx";
@@ -753,7 +753,16 @@ describe("shapes", () => {
         },
       ],
     });
-    expect(slides[0]!.members).toMatchObject([{ x: 100, y: 100, width: 500, height: 200 }]);
+    expect(slides[0]!.members).toMatchObject([
+      {
+        x: 100,
+        y: 100,
+        width: 500,
+        height: 200,
+        anchor: "center",
+        blocks: [{ align: "center", inline: [{ style: { sizePx: 58.666666666666664 } }] }],
+      },
+    ]);
   });
 
   it("inherits cached furniture text and injects header-footer fields", () => {
@@ -903,7 +912,7 @@ describe("shapes", () => {
     const para = tb.blocks[0]! as Extract<(typeof tb.blocks)[number], { kind: "paragraph" }>;
     expect(para.align).toBe("center");
     expect(para.spacing).toEqual({
-      beforePx: 8,
+      beforePx: 0,
       afterPx: 0,
       lineHeight: { rule: "exact", px: 38.4 },
     });
@@ -2169,6 +2178,28 @@ describe("text bullet projection", () => {
     );
     expect(blocks[0]!.spacing?.lineHeight).toEqual({ rule: "exact", px: 43.2 });
     expect(blocks[1]!.spacing?.lineHeight).toEqual({ rule: "exact", px: 32 });
+  });
+
+  it("applies spaceBefore between paragraphs but not before the first", () => {
+    const blocks = textBlocks(
+      bodyOf([
+        { properties: { spaceBefore: 35.04 }, children: ["a"] },
+        { properties: { spaceBefore: 6.41 }, children: ["b"] },
+      ]),
+    );
+    expect(blocks[0]!.spacing?.beforePx).toBe(0);
+    expect(blocks[1]!.spacing?.beforePx).toBeCloseTo(ptToPx(6.41));
+  });
+
+  it("projects baseline percentages as superscript and subscript", () => {
+    const blocks = textBlocks(
+      bodyOf([
+        { children: [{ text: "st", baseline: 30 }] },
+        { children: [{ text: "nd", baseline: -25 }] },
+      ]),
+    );
+    expect(blocks[0]!.inline[0]).toMatchObject({ style: { verticalAlign: "superscript" } });
+    expect(blocks[1]!.inline[0]).toMatchObject({ style: { verticalAlign: "subscript" } });
   });
 });
 
