@@ -2,6 +2,7 @@ import {
   anchorAxisPos,
   stackBlocks,
   TextMeasurer,
+  verticalAutoFitHeightPx,
   type LaidOutParagraph,
   type LayoutBlockContext,
   type LayoutDrawing,
@@ -67,6 +68,28 @@ function drawingBoxOf(
     boxX = Math.min(Math.max(boxX, hBox.left), hBox.left + Math.max(0, hBox.width - drawing.width));
   }
   return { x: boxX, y: boxY };
+}
+
+/** Vertical `spAutoFit` grows the stale box along its rotated flow axis so
+ *  the natural column is not forced to wrap into extra columns. */
+function effectiveDrawingMember(
+  member: LayoutDrawingMember,
+  ctx: PaintContext,
+  measurer: TextMeasurer,
+): LayoutDrawingMember {
+  if (member.kind !== "textBox" || !member.textVertical || member.autoFit !== true) return member;
+  const height = verticalAutoFitHeightPx(member.blocks, member.height, member.insets, measurer);
+  const laid = stackBlocks(
+    member.blocks,
+    Math.max(0, height - (member.insets?.top ?? 0) - (member.insets?.bottom ?? 0)),
+    undefined,
+    measurer,
+  );
+  return {
+    ...member,
+    height,
+    width: (member.insets?.left ?? 0) + laid.heightPx + (member.insets?.right ?? 0),
+  };
 }
 
 /** Record a drawing's hit box without painting it — the body pass catalogs
@@ -232,8 +255,9 @@ export function paintMembers(
   // paragraphs would hit paintParagraph's behind branch, which skips line
   // painting entirely, and the body pass never repainted the box.
   const mctx: PaintContext = ctx.layer === "behind" ? { ...ctx, layer: "body" } : ctx;
+  const measurer = new TextMeasurer(ctx.metrics);
   for (let i = 0; i < members.length; i++) {
-    const m = members[i];
+    const m = effectiveDrawingMember(members[i], ctx, measurer);
     const mx = boxX + m.x;
     const my = boxY + m.y;
     // A group member registers its own hit box (painted after the group's, so
@@ -416,7 +440,6 @@ export function paintMembers(
       // (a plain text box is white fill + an accent hairline, visible on a
       // white page).
       paintShapeBox(tree, { ...m, x: mx, y: my }, true);
-      const measurer = new TextMeasurer(ctx.metrics);
       const left = m.insets?.left ?? 0;
       // Metafile runs carry nowrap: GDI draws the string as-is, so the width
       // re-fit must not re-break it into phantom lines. A vertical body

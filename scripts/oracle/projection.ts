@@ -469,9 +469,41 @@ function collectDrawingText(
   for (const member of drawing.members) {
     if (member.kind !== "textBox") continue;
     if (member.textVertical) {
+      const verticalMember = member.autoFit
+        ? {
+            ...member,
+            height: globalThis.__DOCEN_LAYOUT__.verticalAutoFitHeightPx(
+              member.blocks,
+              member.height,
+              member.insets,
+              measurer,
+            ),
+          }
+        : member;
+      let projectedMember = verticalMember;
+      if (verticalMember !== member) {
+        const fitted = globalThis.__DOCEN_LAYOUT__.stackBlocks(
+          verticalMember.blocks,
+          Math.max(
+            0,
+            verticalMember.height -
+              (verticalMember.insets?.top ?? 0) -
+              (verticalMember.insets?.bottom ?? 0),
+          ),
+          undefined,
+          measurer,
+        );
+        projectedMember = {
+          ...verticalMember,
+          width:
+            (verticalMember.insets?.left ?? 0) +
+            fitted.heightPx +
+            (verticalMember.insets?.right ?? 0),
+        };
+      }
       collectVerticalTextBox(
         {
-          ...member,
+          ...projectedMember,
           x: left + (member.x ?? 0),
           y: top + (member.y ?? 0),
         },
@@ -480,19 +512,50 @@ function collectDrawingText(
         width,
         height,
         measurer,
-        source,
+          "drawing",
       );
       continue;
     }
     const boxLeft = left + (member.x ?? 0) + (member.insets?.left ?? 0);
     let boxTop = top + (member.y ?? 0) + (member.insets?.top ?? 0);
-    const contentWidth = member.nowrap
+    let effectiveMember = member.textVertical && member.autoFit
+      ? {
+          ...member,
+          height: globalThis.__DOCEN_LAYOUT__.verticalAutoFitHeightPx(
+            member.blocks,
+            member.height,
+            member.insets,
+            measurer,
+          ),
+        }
+      : member;
+    if (effectiveMember !== member) {
+      const fitted = globalThis.__DOCEN_LAYOUT__.stackBlocks(
+        effectiveMember.blocks,
+        Math.max(
+          0,
+          effectiveMember.height -
+            (effectiveMember.insets?.top ?? 0) -
+            (effectiveMember.insets?.bottom ?? 0),
+        ),
+        undefined,
+        measurer,
+      );
+      effectiveMember = {
+        ...effectiveMember,
+        width:
+          (effectiveMember.insets?.left ?? 0) +
+          fitted.heightPx +
+          (effectiveMember.insets?.right ?? 0),
+      };
+    }
+    const contentWidth = effectiveMember.nowrap
       ? Number.POSITIVE_INFINITY
-      : member.width -
+      : effectiveMember.height -
       (member.insets?.left ?? 0) -
       (member.insets?.right ?? 0);
     const stack = globalThis.__DOCEN_LAYOUT__.stackBlocks(
-      member.blocks,
+      effectiveMember.blocks,
       contentWidth,
       undefined,
       measurer,
@@ -511,11 +574,11 @@ function collectDrawingText(
       page,
       width,
       height,
-      boxLeft,
+      left + (effectiveMember.x ?? 0) + (effectiveMember.insets?.left ?? 0),
       boxTop,
       fields,
       measurer,
-      source,
+      "drawing",
     );
   }
 }

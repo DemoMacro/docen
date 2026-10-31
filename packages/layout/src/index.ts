@@ -10,4 +10,5 @@ export * from "./block/paragraph";
 export * from "./block/geometry";
 export * from "./block/table";
 export * from "./block/block";
+export * from "./block/vertical-autofit";
 export * from "./flow/flow";
