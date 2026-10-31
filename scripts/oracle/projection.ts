@@ -463,7 +463,7 @@ function collectDrawingText(
       continue;
     }
     const boxLeft = left + (member.x ?? 0) + (member.insets?.left ?? 0);
-    const boxTop = top + (member.y ?? 0) + (member.insets?.top ?? 0);
+    let boxTop = top + (member.y ?? 0) + (member.insets?.top ?? 0);
     const contentWidth = member.nowrap
       ? Number.POSITIVE_INFINITY
       : member.width -
@@ -475,6 +475,14 @@ function collectDrawingText(
       undefined,
       measurer,
     );
+    if (member.anchor === "center" || member.anchor === "bottom") {
+      const boxHeight = member.autoFit
+        ? (member.insets?.top ?? 0) + stack.heightPx + (member.insets?.bottom ?? 0)
+        : member.height;
+      const slack = Math.max(0, boxHeight -
+        (member.insets?.top ?? 0) - (member.insets?.bottom ?? 0) - stack.heightPx);
+      boxTop += member.anchor === "center" ? slack / 2 : slack;
+    }
     collectLaidStack(
       stack.stack,
       output,
@@ -882,6 +890,7 @@ async function pptxFeatures(bytes) {
                   .join(" "),
                 undefined,
                 script,
+                Math.round((item.yPx + line.yPx + baselineDepth) * 4),
               );
             }
           }
