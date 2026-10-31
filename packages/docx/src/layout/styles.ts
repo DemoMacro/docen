@@ -86,8 +86,10 @@ export function toFamily(
   const f = font ?? def;
   if (typeof f === "string") return f || undefined;
   if (!isRecord(f)) return undefined;
-  const { ascii, eastAsia } = resolveRFonts(f, "zh-CN", themeFonts)!;
-  const latin = ascii ?? str(f.hAnsi) ?? undefined;
+  const resolved = resolveRFonts(f, "zh-CN", themeFonts);
+  const inherited = font && def && def !== f ? resolveRFonts(def, "zh-CN", themeFonts) : null;
+  const latin = resolved?.ascii ?? str(f.hAnsi) ?? inherited?.ascii ?? undefined;
+  const eastAsia = resolved?.eastAsia ?? inherited?.eastAsia ?? undefined;
   return latin || eastAsia ? { latin, eastAsia: eastAsia ?? undefined } : undefined;
 }
 

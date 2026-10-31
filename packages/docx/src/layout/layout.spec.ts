@@ -218,6 +218,25 @@ describe("projectDocument style cascade", () => {
     });
   });
 
+  it("inherits one rFonts slot while keeping the other run's explicit slot", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [{ text: "x", font: { eastAsia: "Custom Han" } }],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    const text = para.inline.find((item) => item.kind === "text");
+    expect(text && text.kind === "text" ? text.style.family : undefined).toEqual({
+      latin: "Times",
+      eastAsia: "Custom Han",
+    });
+  });
+
   it("selects theme CJK faces with the document's eastAsia language", () => {
     const themedStyles: StylesOptions = {
       ...styles,
@@ -253,6 +272,7 @@ describe("projectDocument style cascade", () => {
     if (para?.kind !== "paragraph") return;
     const text = para.inline.find((item) => item.kind === "text");
     expect(text && text.kind === "text" ? text.style.family : undefined).toEqual({
+      latin: "Times",
       eastAsia: "Custom Jpan",
     });
   });
