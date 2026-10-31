@@ -47,15 +47,27 @@ export function getMeasureContext(): CanvasRenderingContext2D | OffscreenCanvasR
 
   if (typeof OffscreenCanvas !== "undefined") {
     measureContext = new OffscreenCanvas(1, 1).getContext("2d")!;
+    setWordKerningDefault(measureContext);
     return measureContext;
   }
 
   if (typeof document !== "undefined") {
     measureContext = document.createElement("canvas").getContext("2d")!;
+    setWordKerningDefault(measureContext);
     return measureContext;
   }
 
   throw new Error("Text measurement requires OffscreenCanvas or a DOM canvas context.");
+}
+
+/** Word applies kerning only through an explicit w:kern threshold; the canvas
+ *  measurement context must not let the browser's default kerning turn a line
+ *  that Word wraps into one that just fits. */
+function setWordKerningDefault(
+  context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+): void {
+  const kerning = context as CanvasRenderingContext2D & { fontKerning?: string };
+  kerning.fontKerning = "none";
 }
 
 export function getSegmentMetricCache(font: string): Map<string, SegmentMetrics> {
