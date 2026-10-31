@@ -761,7 +761,7 @@ describe("layoutTable autofit", () => {
     expect(out.widthPx).toBeCloseTo(100, 4); // 80px < the 100 grid — no growth
   });
 
-  it("spanning cells don't constrain the fit; absent layout stays fixed", () => {
+  it("spanning cells don't constrain the fit; absent layout defaults to autofit", () => {
     const span = fit({
       kind: "table",
       layout: "autofit",
@@ -769,13 +769,23 @@ describe("layoutTable autofit", () => {
       rows: [{ cells: [{ colspan: 2, blocks: [cellPara("a".repeat(50))] }] }],
     });
     expect(span.widthPx).toBe(200);
-    // Absent layout: the grid scales to the width, content never widens it.
-    const fixed = fit({
+    const autofit = fit({
       kind: "table",
       columnWidthsPx: [100, 100],
       rows: [{ cells: [{ blocks: [cellPara("a".repeat(20))] }, { blocks: [cellPara()] }] }],
     });
-    expect(fixed.widthPx).toBe(400); // fills the container (auto width)
-    expect(fixed.columnWidthsPx[0]).toBeCloseTo(200, 4);
+    expect(autofit.widthPx).toBeCloseTo(200, 4); // wrappable prose keeps its grid preference
+    expect(autofit.columnWidthsPx[0]).toBeCloseTo(100, 4);
+  });
+
+  it("derives an empty grid from cell content instead of collapsing it", () => {
+    const out = fit({
+      kind: "table",
+      columnWidthsPx: [],
+      rows: [{ cells: [{ blocks: [cellPara("A1")] }] }],
+    });
+    const block = out.rows[0]!.cells[0]!.stack[0]!.block;
+    if (block.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(block.lines).toHaveLength(1);
   });
 });

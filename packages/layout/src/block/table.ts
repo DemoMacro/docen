@@ -30,9 +30,10 @@ export function layoutTable(
   const widthPx = tableWidthOf(table, containerWidth);
   // w:tblLayout autofit re-fits the columns to their content (and, for an
   // auto-width table, the table to its columns) at every layout; the fixed
-  // path just scales the grid. Absent layout = fixed (see LayoutTable).
+  // path just scales the grid. OOXML omits the element for autofit; only an
+  // explicit `fixed` opts out.
   const { columnWidths, tableWidth } =
-    table.layout === "autofit"
+    table.layout !== "fixed"
       ? autofitColumns(table, containerWidth, measurer)
       : { columnWidths: tableColumnWidths(table, widthPx), tableWidth: widthPx };
 

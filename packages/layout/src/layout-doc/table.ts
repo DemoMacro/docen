@@ -58,8 +58,8 @@ export interface LayoutTable {
   width?: LayoutTableWidth;
   /** w:tblLayout — explicit "fixed" pins the grid; "autofit" re-fits the
    *  columns to their content every layout (Word's autofit algorithm).
-   *  Absent behaves as fixed: a parsed document's tblGrid already carries
-   *  Word's final layout, so re-fitting would drift from the reference. */
+   *  Absent is OOXML's autofit default; an empty tblGrid then derives its
+   *  column floors from cell content instead of collapsing cells. */
   layout?: "autofit" | "fixed";
   /** w:tblPr/w:jc — the table box's placement inside the flow column. A table
    *  wider than the column centers into the margins (negative offset). */
