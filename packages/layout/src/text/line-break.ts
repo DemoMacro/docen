@@ -21,6 +21,7 @@ import {
   measureRichInlineStats,
   prepareRichInline,
   type PreparedRichInline,
+  type RichInlineLineRange,
   type RichInlineCursor,
   type RichInlineItem,
 } from "@docen/pretext/rich-inline";
@@ -142,6 +143,11 @@ const CLOSING_PUNCT = new Set([
   "”",
   "’",
 ]);
+
+/** Word keeps ASCII closing punctuation with the preceding word even when the
+ * glyph overflows the line edge. PDF corpus confirms `word,` breaking before
+ * the next word rather than `, next-word`. */
+const LATIN_CLOSING_PUNCT = new Set([",", ".", ":", ";", "!", "?", ")", "]", "}"]);
 
 /** CJK text (ideographs, kana, fullwidth forms, CJK punctuation) — the only
  *  content the advance squeeze below may touch; Latin runs keep their
@@ -604,6 +610,29 @@ function overflowPunctAfter(
   return { leadPx: Math.max(0, probe.width - closerPx), closerPx };
 }
 
+/** Probe a break that would open the next line with ASCII closing punctuation.
+ * The closer is pulled onto the current line and hangs past the edge, matching
+ * Word's default punctuation overflow. */
+function leadingClosingPunctAfter(
+  group: FlowGroup,
+  range: { width: number; end: RichInlineCursor },
+): { closerPx: number; next: RichInlineLineRange } | undefined {
+  const probe = layoutNextRichInlineLineRange(group.prepared, 1, range.end);
+  if (!probe) return undefined;
+  const fragments = materializeRichInlineLineRange(group.prepared, probe).fragments;
+  const closer = fragments
+    .map((fragment) => fragment.text)
+    .join("")
+    .at(0);
+  if (closer == null || !LATIN_CLOSING_PUNCT.has(closer)) return undefined;
+  const source = group.items[fragments[0]!.itemIndex];
+  if (!source) return undefined;
+  return {
+    closerPx: advanceOfGrapheme(closer, source.font, source.letterSpacing),
+    next: probe,
+  };
+}
+
 /** Pack a paragraph's inline content into lines. Always returns at least one
  *  line when content exists; an empty inline array returns no lines (the
  *  paragraph module supplies the strut height for that case). */
@@ -613,6 +642,7 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
   const groups = buildGroups(inline, measurer, opts.width);
   const cursors: (RichInlineCursor | undefined)[] = groups.map(() => undefined);
   const done = groups.map(() => false);
+  const pendingLeadingWhitespace = groups.map(() => false);
 
   const lines: PackedLine[] = [];
   let lineIndex = 0;
@@ -651,6 +681,7 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
 
     for (let g = 0; g < groups.length; g++) {
       const group = groups[g];
+      let leadingCloserAppended = false;
       // Whether the group finished ON THIS LINE — the only time its closing
       // atom is consumed (a group finished on an earlier line must not jump
       // its tab or end the line again).
@@ -666,6 +697,16 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
         // narrow glyph after it could still sneak in, so the hang is kept
         // only when the re-queried line really ends with a closer.
         if (range && range.end.itemIndex < group.items.length) {
+          const leadingCloser = leadingClosingPunctAfter(group, range);
+          if (leadingCloser) {
+            range = {
+              fragments: [...range.fragments, ...leadingCloser.next.fragments],
+              width: range.width + leadingCloser.closerPx,
+              end: leadingCloser.next.end,
+            };
+            hangPx = leadingCloser.closerPx;
+            leadingCloserAppended = true;
+          }
           const hang = overflowPunctAfter(group, range);
           if (hang && hang.leadPx <= query - range.width + 0.01) {
             const re = layoutNextRichInlineLineRange(
@@ -718,6 +759,22 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
         }
         if (range) {
           const line = materializeRichInlineLineRange(group.prepared, range);
+          if (pendingLeadingWhitespace[g]) {
+            const firstFragment = line.fragments[0];
+            const firstSource =
+              firstFragment === undefined ? undefined : group.items[firstFragment.itemIndex];
+            if (firstFragment && firstSource) {
+              const text = firstFragment.text.replace(/^[ \t]+/, "");
+              const removed = firstFragment.text.length - text.length;
+              if (removed > 0) {
+                firstFragment.text = text;
+                firstFragment.occupiedWidth -=
+                  removed * advanceOfGrapheme(" ", firstSource.font, firstSource.letterSpacing);
+              }
+            }
+            pendingLeadingWhitespace[g] = false;
+          }
+          if (leadingCloserAppended) pendingLeadingWhitespace[g] = true;
           const xStart = xLine;
           let xFrag = xLine;
           for (const frag of line.fragments) {

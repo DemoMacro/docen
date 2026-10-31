@@ -72,6 +72,15 @@ describe("packLines", () => {
     expect(plain[0].hangPx).toBeUndefined();
   });
 
+  it("pulls Latin closing punctuation onto the preceding word", () => {
+    // Four latin glyphs fill 32px exactly. Without the Word rule, the next
+    // run opens a new line with its comma; Word keeps the comma hanging on
+    // line one and starts line two with the following word.
+    const lines = pack([text("abcd"), text(", ef")], 32);
+    expect(lines.map(textsOf).map((line) => line.trimEnd())).toEqual(["abcd,", "ef"]);
+    expect(lines[0].hangPx).toBeCloseTo(8, 5);
+  });
+
   it("squeezes a CJK line that misses fitting by a hair (compressPunctuation)", () => {
     // Corpus-verified (honor table): a 17-char run — 16 chars + a mid-run 、,
     // natural 272px against a 269px column — renders ONE line with advances
