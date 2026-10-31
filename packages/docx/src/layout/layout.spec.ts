@@ -792,6 +792,34 @@ describe("projectDocument style cascade", () => {
     expect(member.blocks[0]).toMatchObject({ inline: [{ kind: "text", text: "Hello frame" }] });
   });
 
+  it("maps aligned frames and notBeside wrap to top-and-bottom flow", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: ["Frame"],
+            frame: {
+              type: "mixed",
+              position: { y: 5461 },
+              alignment: { x: "center" },
+              anchor: { horizontal: "margin", vertical: "text" },
+              wrap: "notBeside",
+              space: { horizontal: 142, vertical: 0 },
+              width: 4060,
+              height: 2353,
+            } satisfies FrameOptions,
+          },
+        },
+      ]),
+    );
+    const drawing = blocks[0]?.kind === "paragraph" ? blocks[0].drawings?.[0] : undefined;
+    expect(drawing?.wrap).toBe("topAndBottom");
+    expect(drawing?.anchor).toEqual({
+      horizontal: { relative: "column", align: "center" },
+      vertical: { relative: "paragraph", offsetPx: 5461 / 15 },
+    });
+  });
+
   it("numbers list markers in document order with per-format composition", () => {
     const numbered = (reference: string, level = 0): SectionChild => ({
       paragraph: { numbering: { reference, level }, children: ["x"] },

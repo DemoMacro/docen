@@ -70,6 +70,21 @@ function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undef
   };
   const horizontal = str(anchor.horizontal);
   const vertical = str(anchor.vertical);
+  const alignment = isRecord(frame.alignment) ? frame.alignment : {};
+  const horizontalAlign = str(alignment.x);
+  const verticalAlign = str(alignment.y);
+  const toHorizontalAlign = (value: string | undefined): "left" | "center" | "right" | undefined =>
+    value === "left" || value === "center" || value === "right" || value === "inside"
+      ? value === "inside"
+        ? "left"
+        : value
+      : undefined;
+  const toVerticalAlign = (value: string | undefined): "top" | "center" | "bottom" | undefined =>
+    value === "top" || value === "center" || value === "bottom"
+      ? value
+      : value === "inline"
+        ? "top"
+        : undefined;
   const border =
     inner.borders?.bottom ?? inner.borders?.top ?? inner.borders?.left ?? inner.borders?.right;
   const line: LayoutDrawingLine | undefined =
@@ -97,17 +112,31 @@ function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undef
     anchor: {
       horizontal: {
         relative: horizontal === "page" ? "page" : "column",
-        offsetPx: px(measureTwip(position.x)),
+        ...(toHorizontalAlign(horizontalAlign)
+          ? { align: toHorizontalAlign(horizontalAlign) }
+          : { offsetPx: px(measureTwip(position.x)) }),
       },
       vertical: {
         relative: vertical === "page" ? "page" : vertical === "margin" ? "topMargin" : "paragraph",
-        offsetPx: px(measureTwip(position.y)),
+        ...(toVerticalAlign(verticalAlign)
+          ? { align: toVerticalAlign(verticalAlign) }
+          : { offsetPx: px(measureTwip(position.y)) }),
       },
     },
     width: twipToPx(widthTw),
     height: twipToPx(heightTw),
     members: [member],
-    wrap: frame.wrap === "around" ? "square" : undefined,
+    wrap:
+      frame.wrap === "notBeside"
+        ? "topAndBottom"
+        : frame.wrap === "none"
+          ? undefined
+          : frame.wrap === "around" ||
+              frame.wrap === "auto" ||
+              frame.wrap === "tight" ||
+              frame.wrap === "through"
+            ? "square"
+            : undefined,
     distances: {
       left: px(space("horizontal")),
       right: px(space("horizontal")),
