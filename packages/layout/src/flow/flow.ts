@@ -1057,22 +1057,17 @@ class Flow {
   }
 
   /** The depth a row that doesn't fit splits at (`depth` px from its top), or
-   *  undefined when it must move whole: Word only ever splits a row no page
-   *  could hold whole — one taller than `pageRoom` (the fresh-page body,
-   *  net of the repeated band's own height) force-splits mid-content
-   *  (progress beats clipping, cantSplit or not), while any pageable row
-   *  moves whole (COM-verified: wrapped 2/3/4-line single paragraphs, a cut
-   *  at a paragraph boundary, widowControl off, and a 40-paragraph row all
-   *  refuse the cut); exact heights never split (overflow clips); and the
-   *  cut needs content on BOTH sides in some cell — an empty-shell head or
-   *  tail moves the row instead. */
+   *  undefined when it must move whole. `w:cantSplit` opts the row out of a
+   *  mid-row cut; exact heights never split because overflow clips. The cut
+   *  needs content on BOTH sides in some cell — an empty-shell head or tail
+   *  moves the row instead. */
   private midRowDepth(
     row: LaidOutRow | undefined,
     depth: number,
     pageRoom: number,
   ): number | undefined {
     if (!row || depth <= 0 || depth >= row.heightPx) return undefined;
-    if (row.exactHeight || row.heightPx <= pageRoom) return undefined;
+    if (row.exactHeight || row.cantSplit) return undefined;
     let head = false;
     let tail = false;
     for (const cell of row.cells) {

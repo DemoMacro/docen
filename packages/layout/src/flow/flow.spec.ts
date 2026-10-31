@@ -444,12 +444,10 @@ describe("layoutFlow", () => {
       if (t.kind !== "table") throw new Error(`expected table, got ${t.kind}`);
       return t;
     });
-    // Plain split, no copies anywhere: every 40px row fits the 60px page
-    // whole, so each page holds one row and none ever splits mid-content
-    // (Word only force-splits rows no page could hold). Every tail row was
-    // stripped, so no later page re-derives a band from a mid-table marked
-    // row.
-    expect(tables.map((t) => t.rows.length)).toEqual([1, 1, 1, 1]);
+    // Plain split, no copies anywhere. The first two default rows can cross
+    // the page boundary; every tail row was stripped, so no later page
+    // re-derives a band from a mid-table marked row.
+    expect(tables.map((t) => t.rows.length)).toEqual([2, 2, 1]);
     expect(tables[0].rows[0].tableHeader).toBe(true);
     for (const t of tables.slice(1)) expect(t.rows.every((r) => !r.tableHeader)).toBe(true);
   });
@@ -493,7 +491,7 @@ describe("layoutFlow", () => {
     expect(tailCell.contentOffsetYPx).toBeUndefined();
   });
 
-  it("moves a pageable tall row whole — Word never splits it", () => {
+  it("splits a default pageable row at the page boundary", () => {
     const table: LayoutTable = {
       kind: "table",
       columnWidthsPx: [300],
@@ -504,9 +502,8 @@ describe("layoutFlow", () => {
         { cells: [{ blocks: [para(1)] }] },
       ],
     };
-    // 40px of paragraphs + 20 + 20 fills 80; the 80px row can't fit the last
-    // 20px, but a fresh page holds it whole — Word moves it (COM-verified:
-    // wrapped/multi-paragraph/pageable rows all refuse the mid cut).
+    // 40px of paragraphs + 20 + 20 fills 80; the 80px default row can't fit
+    // the last 20px and splits there because w:cantSplit is absent.
     const pages = flow([para(2), table], 100);
     expect(pages).toHaveLength(2);
     const [head, tail] = pages.map((p) => {
@@ -514,8 +511,14 @@ describe("layoutFlow", () => {
       if (t?.kind !== "table") throw new Error("expected table");
       return t;
     });
-    expect(head.rows.map((r) => r.heightPx)).toEqual([20, 20]);
-    expect(tail.rows.map((r) => r.heightPx)).toEqual([80, 20]);
+    expect(head.rows.map((r) => r.heightPx)).toEqual([20, 20, 20]);
+    const headPara = head.rows[2].cells[0].stack[0].block;
+    if (headPara.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(headPara.lines).toHaveLength(1);
+    expect(tail.rows.map((r) => r.heightPx)).toEqual([60, 20]);
+    const tailPara = tail.rows[0].cells[0].stack[0].block;
+    if (tailPara.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(tailPara.lines).toHaveLength(3);
   });
 
   it("moves a cantSplit row whole instead of splitting it mid-content", () => {
