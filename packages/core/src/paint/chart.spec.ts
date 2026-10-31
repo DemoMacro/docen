@@ -4,7 +4,7 @@ import type { IGroup } from "leafer-ui";
 import { describe, expect, it } from "vitest";
 
 type PaintedPath = { path?: string; stroke?: string };
-type PaintedText = { text?: unknown };
+type PaintedText = { text?: unknown; x?: number; y?: number; fontSize?: number };
 type PaintedPoint = { x?: number };
 
 Object.defineProperty(globalThis, "CanvasRenderingContext2D", {
@@ -41,8 +41,16 @@ function textOf(tree: IGroup): string[] {
     .filter((text): text is string => typeof text === "string");
 }
 
-function member(chart: unknown): Extract<LayoutDrawingMember, { kind: "chart" }> {
-  return { kind: "chart", x: 0, y: 0, width: 400, height: 200, chart };
+function textNodes(tree: IGroup): PaintedText[] {
+  return nodes(tree).filter((node): node is PaintedText => node instanceof Text);
+}
+
+function member(
+  chart: unknown,
+  width = 400,
+  height = 200,
+): Extract<LayoutDrawingMember, { kind: "chart" }> {
+  return { kind: "chart", x: 0, y: 0, width, height, chart };
 }
 
 describe("paintChartMember", () => {
@@ -96,6 +104,42 @@ describe("paintChartMember", () => {
     );
 
     expect(textOf(tree)).toContain("Third");
+  });
+
+  it("uses PowerPoint's chart furniture bounds and explicit rich-text sizes", () => {
+    const tree = new Group();
+    paintChartMember(
+      tree,
+      member(
+        {
+          sourcePath: "ppt/charts/chart1.xml",
+          type: "column",
+          categories: ["a", "b", "c", "d"],
+          series: [{ values: [1, 2, 3, 4] }],
+          title: {
+            text: {
+              paragraphs: [{ children: [{ text: "title" }] }],
+            },
+            textProperties: {
+              paragraphs: [{ properties: { defaultRunProperties: { size: 18.62 } } }],
+            },
+          },
+          showLegend: true,
+          legendPosition: "bottom",
+        },
+        1104,
+        457,
+      ),
+    );
+    const title = textNodes(tree).find((node) => node.text === "title")!;
+    const axis = textNodes(tree).find((node) => node.text === "4")!;
+    const category = textNodes(tree).find((node) => node.text === "a")!;
+    expect(title.x).toBeCloseTo(172 + (1104 - 315) / 2 - 35 / 2, 5);
+    expect(title.y).toBe(10);
+    expect(title.fontSize).toBeCloseTo((18.62 * 4) / 3, 5);
+    expect(axis.x).toBe(4);
+    expect(category.text).toBe("a");
+    expect(paths(tree).some((path) => path.path?.startsWith("M 172 "))).toBe(true);
   });
 
   it("honors an explicit value-axis range", () => {

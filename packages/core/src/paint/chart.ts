@@ -23,6 +23,8 @@ const num = (v: unknown): number | undefined => {
   return undefined;
 };
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const fieldOf = (value: unknown, key: string): unknown =>
+  isRecord(value) ? value[key] : undefined;
 
 /** A cached chart datum: scalar text, an explicit indexed point, or a blank
  *  slot that must keep its category position. */
@@ -54,6 +56,27 @@ function chartRichText(value: unknown): string | undefined {
     .filter(Boolean)
     .join("\n");
   return text || undefined;
+}
+
+/** A rich-text body's largest declared run size in px. OOXML stores points;
+ *  Leafer's fontSize is px at the renderer's 96-DPI coordinate space. */
+function richTextSizePx(value: unknown): number | undefined {
+  if (!isRecord(value) || !Array.isArray(value.paragraphs)) return undefined;
+  const sizes = value.paragraphs.flatMap((paragraph: unknown): number[] => {
+    if (!isRecord(paragraph)) return [];
+    const declared = num(fieldOf(fieldOf(paragraph.properties, "defaultRunProperties"), "size"));
+    const runs = Array.isArray(paragraph.children) ? paragraph.children : [];
+    return [
+      ...(declared == null ? [] : [declared]),
+      ...runs.flatMap((run) => {
+        const record = isRecord(run) ? run : undefined;
+        const size = num(record?.size);
+        return size == null ? [] : [size];
+      }),
+    ];
+  });
+  const points = Math.max(0, ...sizes);
+  return points > 0 ? (points * 4) / 3 : undefined;
 }
 
 /** Chart data slots in source order; a null/invalid datum stays `undefined`
@@ -226,6 +249,9 @@ interface ChartModel {
   secondaryGroups: Rec[];
   /** Chart-level c:dLbls; a series' own labels override missing flags. */
   dataLabels: Rec | undefined;
+  /** Explicit title/legend font size in px; undefined uses the host default. */
+  titleSizePx?: number;
+  legendSizePx?: number;
   /** The verbatim axis records; dual value axes resolve combo scales. */
   axes: Rec[];
 }
@@ -289,6 +315,9 @@ function readModel(chart: Rec): ChartModel | undefined {
         chart.legendLayout !== undefined ||
         chart.legendTextProperties !== undefined ||
         chart.legendEntries !== undefined;
+  const chartTitle = isRecord(chart.title) ? chart.title : undefined;
+  const titleSizePx = richTextSizePx(chartTitle?.textProperties);
+  const legendSizePx = richTextSizePx(chart.legendTextProperties);
   return {
     type,
     categories,
@@ -299,8 +328,10 @@ function readModel(chart: Rec): ChartModel | undefined {
       typeof chart.title === "string" && chart.title
         ? chart.title
         : chartRichText(isRecord(chart.title) ? chart.title.text : undefined),
+    ...(titleSizePx == null ? {} : { titleSizePx }),
     legend,
     legendPosition: str(chart.legendPosition) ?? "right",
+    ...(legendSizePx == null ? {} : { legendSizePx }),
     holeSize: num(chart.holeSize) ?? 50,
     firstSliceAngle: num(chart.firstSliceAngle) ?? 0,
     radarStyle: str(chart.radarStyle) ?? "standard",
@@ -378,8 +409,19 @@ function label(
   color: string = AXIS_TEXT,
 ): void {
   if (!text) return;
+  // A center-anchored label with no box would leave x at the glyph center.
+  // Convert it to the equivalent left-anchored box once, so painters and
+  // structured extractors see the same geometry instead of guessing twice.
+  const naturalWidth =
+    maxWidth == null && align === "center" ? measureLabelWidth(text, size) : undefined;
   const bx =
-    maxWidth == null || align === "left" ? x : align === "center" ? x - maxWidth / 2 : x - maxWidth;
+    maxWidth == null || align === "left"
+      ? naturalWidth == null
+        ? x
+        : x - naturalWidth / 2
+      : align === "center"
+        ? x - maxWidth / 2
+        : x - maxWidth;
   tree.add(
     new Text({
       x: bx,
@@ -390,7 +432,11 @@ function label(
       ...(color === AXIS_TEXT ? {} : { fill: color }),
       textAlign: align,
       verticalAlign: "middle",
-      ...(maxWidth != null ? { width: maxWidth, overflow: "ellipsis" } : {}),
+      ...(maxWidth == null
+        ? naturalWidth == null
+          ? {}
+          : { width: naturalWidth }
+        : { width: maxWidth, overflow: "ellipsis" }),
     }),
   );
 }
@@ -461,6 +507,10 @@ interface PlotBox {
   y: number;
   width: number;
   height: number;
+  /** PowerPoint reserves the full left chart margin for value labels; Word
+   *  keeps them beside the plot. The label anchor is therefore separate. */
+  axisLabelX?: number;
+  axisTickX?: number;
 }
 
 // ── value-axis charts (column / bar / line / area) ──
@@ -655,6 +705,8 @@ function paintValueChart(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: E
       axis.delete !== true &&
       (axis.position === "left" || axis.position === "bottom"),
   );
+  const valueLabelX = plot.axisLabelX ?? plot.x - 6;
+  const valueTickX = plot.axisTickX ?? plot.x - 4;
   let bounds: { min: number; max: number; step: number };
   if (stacked) {
     const totals: number[] = [];
@@ -700,7 +752,7 @@ function paintValueChart(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: E
       label(
         tree,
         formatChartValue(t, formatOf(primaryValueAxis?.numberFormat)),
-        plot.x - 6,
+        valueLabelX,
         p,
         LABEL_PX - 1,
         "right",
@@ -716,7 +768,7 @@ function paintValueChart(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: E
     if (horizontal) {
       segment(tree, p, plot.y + plot.height, p, plot.y + plot.height + 4, AXIS_LINE);
     } else {
-      segment(tree, plot.x - 4, p, plot.x, p, AXIS_LINE);
+      segment(tree, valueTickX, p, plot.x, p, AXIS_LINE);
     }
   }
   for (let c = 0; c < catCount; c++) {
@@ -1432,7 +1484,13 @@ function paintPlaceholder(tree: IGroup, model: ChartModel, plot: PlotBox): void 
 
 // ── legend / title ──
 
-function paintLegend(tree: IGroup, model: ChartModel, box: PlotBox, reg?: ElementReg): void {
+function paintLegend(
+  tree: IGroup,
+  model: ChartModel,
+  box: PlotBox,
+  reg?: ElementReg,
+  powerPoint = false,
+): void {
   const vertical = model.legendPosition === "right" || model.legendPosition === "left";
   // A pie's legend lists its categories (Word colors each point individually),
   // not the single series every pie has. A lone bar series does the same.
@@ -1518,7 +1576,7 @@ function paintLegend(tree: IGroup, model: ChartModel, box: PlotBox, reg?: Elemen
   // Word lays a horizontal legend as one row of entries at natural width —
   // swatch then label — centered as a whole in its band, never spread
   // edge-to-edge.
-  const y = model.legendPosition === "top" ? box.y : box.y + box.height - 18;
+  const y = model.legendPosition === "top" ? box.y : box.y + box.height - (powerPoint ? 42 : 18);
   const widths = entries.map((e) => 14 + measureLabelWidth(e.name, LABEL_PX - 1));
   const total =
     widths.reduce((sum, w) => sum + w, 0) + LEGEND_GAP * Math.max(0, entries.length - 1);
@@ -1594,6 +1652,8 @@ export function paintChartMember(
   }
   const chart = new Group({ x: m.x, y: m.y, width: m.width, height: m.height });
   tree.add(chart);
+  const chartData = isRecord(m.chart) ? m.chart : undefined;
+  const powerPointChart = str(chartData?.sourcePath)?.startsWith("ppt/") === true;
   const reg: ElementReg | undefined = hits
     ? (part, x, y, width, height) => {
         // The value-drag map reads page-local px but its affine coefficients
@@ -1639,8 +1699,10 @@ export function paintChartMember(
     // label's verticalAlign lift (~6px of ink above the y anchor) is budgeted
     // into the y so the glyphs clear the chart's top clip (inline charts paint
     // inside a clipped holder box — ink above y=0 is cut).
-    reg?.({ title: true }, 0, 0, m.width, TITLE_PX + 8);
-    top += TITLE_PX + 8;
+    const titlePx = model.titleSizePx ?? TITLE_PX;
+    const titleBand = powerPointChart ? 48 : Math.max(TITLE_PX + 8, titlePx + 8);
+    reg?.({ title: true }, 0, 0, m.width, titleBand);
+    top += titleBand;
   }
   const pie = model.type === "pie" || model.type === "doughnut";
   const legendSize = model.legend
@@ -1677,29 +1739,48 @@ export function paintChartMember(
           (legendBox && model.legendPosition === "top" ? legendSize.h : 0),
       }
     : {
-        x: (legendBox && model.legendPosition === "left" ? legendSize.w : 0) + 76,
-        y: top + (legendBox && model.legendPosition === "top" ? legendSize.h : 0) + 16,
+        x:
+          (legendBox && model.legendPosition === "left" ? legendSize.w : 0) +
+          (powerPointChart ? 172 : 76),
+        y:
+          top +
+          (legendBox && model.legendPosition === "top" ? legendSize.h : 0) +
+          (powerPointChart ? 0 : 16),
         width:
           m.width -
-          76 -
-          (model.secondaryGroups.length > 0
-            ? 46
-            : legendBox && model.legendPosition === "right"
-              ? 4
-              : 10) -
+          (powerPointChart ? 315 : 76) -
+          (powerPointChart
+            ? 0
+            : model.secondaryGroups.length > 0
+              ? 46
+              : legendBox && model.legendPosition === "right"
+                ? 4
+                : 10) -
           (legendBox && model.legendPosition === "right" ? legendSize.w : 0) -
           (legendBox && model.legendPosition === "left" ? legendSize.w : 0),
         height:
           m.height -
           top -
-          70 -
+          (powerPointChart ? 69 : 70) -
           (legendBox && model.legendPosition === "bottom" ? legendSize.h : 0) -
           (legendBox && model.legendPosition === "top" ? legendSize.h : 0),
       };
-  if (model.title) {
-    label(chart, model.title, plot.x + plot.width / 2, top + TITLE_PX / 2 + 2, TITLE_PX, "center");
+  if (powerPointChart) {
+    plot.axisLabelX = 4;
+    plot.axisTickX = 40;
   }
-  if (legendBox) paintLegend(chart, model, legendBox, reg);
+  if (model.title) {
+    const titlePx = model.titleSizePx ?? TITLE_PX;
+    label(
+      chart,
+      model.title,
+      plot.x + plot.width / 2,
+      powerPointChart ? 10 : top + titlePx / 2 + 2,
+      titlePx,
+      "center",
+    );
+  }
+  if (legendBox) paintLegend(chart, model, legendBox, reg, powerPointChart);
   switch (model.type) {
     case "column":
     case "bar":
