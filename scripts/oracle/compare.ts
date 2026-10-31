@@ -36,6 +36,11 @@ function normalizedText(value: string): string {
   );
 }
 
+function equivalentText(left: string, right: string): boolean {
+  if (normalizedText(left) === normalizedText(right)) return true;
+  return left.replace(/\s+/g, "") === right.replace(/\s+/g, "");
+}
+
 function pageRatio(left: StructuredPdf, right: StructuredPdf): number {
   const count = Math.min(left.pages.length, right.pages.length);
   if (count === 0) return 0;
@@ -61,7 +66,7 @@ function matchLines(
     let bestDistance = Number.POSITIVE_INFINITY;
     remaining.forEach((index) => {
       const candidate = actual[index]!;
-      if (normalizedText(line.text) !== normalizedText(candidate.text)) return;
+      if (!equivalentText(line.text, candidate.text)) return;
       const leftDelta = Math.abs(line.left - candidate.left);
       const topDelta = Math.abs(line.top - candidate.top);
       if (leftDelta > POSITION_TOLERANCE || topDelta > POSITION_TOLERANCE) return;

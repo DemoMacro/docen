@@ -56,6 +56,14 @@ describe("structured oracle comparison", () => {
     expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
   });
 
+  it("ignores extractor-inserted spaces inside a word", () => {
+    const oracle = pdf(0.1);
+    oracle.lines[0]!.text = "F ooter";
+    const projection = pdf(0.1);
+    projection.lines[0]!.text = "Footer";
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
+  });
+
   it("rejects position drift beyond the tolerance", () => {
     const report = compareStructuredPdf(pdf(0.1), pdf(0.15));
     expect(report.failures.join(" ")).toContain("structured text ratio");
