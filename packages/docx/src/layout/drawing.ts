@@ -241,6 +241,48 @@ interface GroupMirror {
   height: number;
 }
 
+/** Shape body children can be wrapped by block-level SDT/custom-XML containers.
+ * Word shows their content bare, so project those descendants transparently. */
+function shapeBlocksOf(children: readonly unknown[], ctx: ProjectContext): LayoutParagraph[] {
+  const blocks: LayoutParagraph[] = [];
+  let inlineRuns: unknown[] = [];
+  const pushInlineParagraph = (): void => {
+    if (inlineRuns.length === 0) return;
+    const block = projectParagraph({ children: inlineRuns } as BodyParagraph, ctx);
+    if (block) blocks.push(block);
+    inlineRuns = [];
+  };
+
+  for (const child of children) {
+    if (typeof child === "string" || (isRecord(child) && "text" in child)) {
+      inlineRuns.push(child);
+      continue;
+    }
+    pushInlineParagraph();
+    if (!isRecord(child)) continue;
+    if ("paragraph" in child) {
+      const block = projectParagraph(child.paragraph as BodyParagraph, ctx);
+      if (block) blocks.push(block);
+      continue;
+    }
+    const sdt = isRecord(child.sdt) ? child.sdt : undefined;
+    if (Array.isArray(sdt?.children)) {
+      blocks.push(...shapeBlocksOf(sdt.children, ctx));
+      continue;
+    }
+    const customXml = isRecord(child.customXml) ? child.customXml : undefined;
+    if (Array.isArray(customXml?.children)) {
+      blocks.push(...shapeBlocksOf(customXml.children, ctx));
+      continue;
+    }
+    if (!Array.isArray(child.children)) continue;
+    const block = projectParagraph(child as BodyParagraph, ctx);
+    if (block) blocks.push(block);
+  }
+  pushInlineParagraph();
+  return blocks;
+}
+
 /** One wps shape (group child data or a standalone WpsShapeOptions run) → the
  *  drawing members at `x,y` sized `width×height` (a multi-path preset yields
  *  one member per spec path — a shape's fill-only and stroke-only layers paint
@@ -285,11 +327,7 @@ function wpsMemberOf(
       const emu = measureEmu(v);
       return emu != null ? emuToPx(emu) : emuToPx(fallback);
     };
-    const blocks: LayoutParagraph[] = [];
-    for (const p of children) {
-      const block = projectParagraph(p as BodyParagraph, ctx);
-      if (block) blocks.push(block);
-    }
+    const blocks = shapeBlocksOf(children, ctx);
     // A non-box preset paints its evaluated silhouette instead of the plain
     // rectangle (Word's prstGeom under the body). The fill layers merge into
     // one d (a donut's subpaths share the fill); with none, the stroke-only

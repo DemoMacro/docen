@@ -131,6 +131,29 @@ function evenSplit(text: string): [string, string] {
   return [text.slice(0, half), text.slice(half)];
 }
 
+/** Legacy VML text content: office-open preserves the `w:txbxContent` XML
+ * verbatim inside `v:textbox`; the projection reads its visible text so old
+ * callouts and grouped shapes do not disappear while retaining their VML model. */
+function vmlTexts(value: unknown, found: string[] = []): string[] {
+  if (!isRecord(value)) return found;
+  const textbox = isRecord(value.textbox) ? value.textbox : undefined;
+  const content = typeof textbox?.txbxContent === "string" ? textbox.txbxContent : undefined;
+  if (content) {
+    const text = [...content.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
+      .map((match) => unescapeXml(match[1] ?? ""))
+      .join("");
+    if (text) found.push(text);
+  }
+  for (const child of Object.values(value)) vmlTexts(child, found);
+  return found;
+}
+
+/** A legacy OLE preview's CSS point size (`9.75pt`) in px. */
+function previewSizePx(value: unknown): number | undefined {
+  const match = /^([\d.]+)pt$/.exec(typeof value === "string" ? value : "");
+  return match ? ptToPx(Number(match[1])) : undefined;
+}
+
 /** Inline content: text runs (rPr resolved over the paragraph default), hard
  *  breaks, pictures (paragraph-child or run-child slot), and the container
  *  children (hyperlink / insertion / deletion — their runs project with the
@@ -430,6 +453,30 @@ export function projectRuns(
         });
       }
       if (isRecord(child.picture)) pushPicture(child.picture);
+      if (isRecord(child.pict)) {
+        const texts = vmlTexts(child.pict);
+        texts.forEach((text, index) => {
+          pushText(text, rPr);
+          if (index < texts.length - 1) out.push({ kind: "break" });
+        });
+      }
+      if (isRecord(child.object)) {
+        const object = child.object;
+        const data = isRecord(object.iconImage) ? object.iconImage.data : undefined;
+        const width = previewSizePx(
+          object.width ?? (isRecord(object.style) ? object.style.width : undefined),
+        );
+        const height = previewSizePx(
+          object.height ?? (isRecord(object.style) ? object.style.height : undefined),
+        );
+        if (data instanceof Uint8Array && width != null && height != null) {
+          pushPicture({
+            type: "wmf",
+            data,
+            transformation: { width: width * 9525, height: height * 9525 },
+          });
+        }
+      }
       if (isRecord(child.chart)) {
         // An inline chart paints through the picture box's member replay
         // channel (same contract as a metafile replay): the box measures from

@@ -60,6 +60,19 @@ const WORD_DEFAULT_CELL_INSETS: LayoutCellInsets = {
 };
 
 type CellBorders = NonNullable<LayoutCell["borders"]>;
+type TableRow = Extract<NonNullable<TableOptions["rows"]>[number], { cells: unknown[] }>;
+
+/** Row-level SDT/custom-XML wrappers are semantic containers, not layout rows. */
+function flattenRows(values: readonly unknown[]): TableRow[] {
+  return values.flatMap((value): TableRow[] => {
+    if (!isRecord(value)) return [];
+    if ("cells" in value) return [value as unknown as TableRow];
+    const sdt = isRecord(value.sdt) ? value.sdt : undefined;
+    if (Array.isArray(sdt?.content)) return flattenRows(sdt.content);
+    const customXml = isRecord(value.customXml) ? value.customXml : undefined;
+    return Array.isArray(customXml?.children) ? flattenRows(customXml.children) : [];
+  });
+}
 
 /** One w:tcBorders/w:tblBorders edge → px + color (nil/none survive as declared
  *  zero-weight edges; the conflict resolver skips them). */
@@ -145,9 +158,11 @@ function projectCell(
     fill,
     verticalAlign:
       c.verticalAlign === "center" || c.verticalAlign === "bottom" ? c.verticalAlign : undefined,
-    blocks: c.children
-      .map((child) => projectChild(child, ctx))
-      .filter((b): b is LayoutBlock => b !== null),
+    blocks: c.children.flatMap((child) => {
+      const projected = projectChild(child, ctx);
+      if (projected == null) return [];
+      return Array.isArray(projected) ? projected : [projected];
+    }),
   };
 }
 
@@ -185,6 +200,19 @@ function collectRowSpans(rows: { cells: unknown[] }[]): Map<TableCellOptions, nu
   return spans;
 }
 
+/** A table cell may be wrapped by SDT/custom-XML containers; only the inner
+ * `w:tc` carries the projection's cell properties. */
+function flattenCells(values: readonly unknown[]): TableCellOptions[] {
+  return values.flatMap((value): TableCellOptions[] => {
+    if (!isRecord(value)) return [];
+    if ("children" in value) return [value as unknown as TableCellOptions];
+    const sdt = isRecord(value.sdt) ? value.sdt : undefined;
+    if (Array.isArray(sdt?.cells)) return flattenCells(sdt.cells);
+    const customXml = isRecord(value.customXml) ? value.customXml : undefined;
+    return Array.isArray(customXml?.children) ? flattenCells(customXml.children) : [];
+  });
+}
+
 /** Fold horizontal merge continuations into their restart cell. OOXML's
  *  hMerge uses placeholders in the same row, unlike columnSpan's explicit
  *  width; the restart's colspan must therefore absorb each continuation's
@@ -215,14 +243,12 @@ function collectHorizontalSpans(rows: { cells: unknown[] }[]): Map<TableCellOpti
 
 export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable {
   // Only cell rows project; vMerge continuation cells fold into their restart.
-  const cellRows = (t.rows ?? []).filter(
-    (row): row is Extract<(typeof t.rows)[number], { cells: unknown[] }> =>
-      "cells" in row && Array.isArray(row.cells),
-  );
-  const rowSpans = collectRowSpans(cellRows);
-  const horizontalSpans = collectHorizontalSpans(cellRows);
+  const cellRows = flattenRows(t.rows ?? []);
+  const expandedRows = cellRows.map((row) => ({ ...row, cells: flattenCells(row.cells) }));
+  const rowSpans = collectRowSpans(expandedRows);
+  const horizontalSpans = collectHorizontalSpans(expandedRows);
   const rows: LayoutTable["rows"] = [];
-  for (const row of cellRows) {
+  for (const row of expandedRows) {
     const trHeight: Rec = isRecord(row.height) ? row.height : {};
     const heightValue = measureTwip(trHeight.value);
     const height =
@@ -234,7 +260,6 @@ export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable 
         : undefined;
     rows.push({
       cells: row.cells
-        .filter((cell): cell is TableCellOptions => "children" in cell)
         .filter((cell) => cell.verticalMerge !== "continue")
         .filter((cell) => cell.horizontalMerge !== "continue" || horizontalSpans.has(cell))
         .map((cell) =>

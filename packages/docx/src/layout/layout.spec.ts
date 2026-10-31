@@ -430,7 +430,7 @@ describe("projectDocument style cascade", () => {
     });
   });
 
-  it("carries an inline picture's a:xfrm rotation into the projection", () => {
+  it("projects a picture's transformation rotation", () => {
     const { blocks } = oneSection(
       doc([
         {
@@ -456,6 +456,66 @@ describe("projectDocument style cascade", () => {
       heightPx: 48,
       src: "data:image/png;base64,x",
       rotation: 45,
+    });
+  });
+
+  it("projects legacy VML text and an OLE object's preview image", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      group: {
+                        children: [
+                          {
+                            shape: {
+                              textbox: {
+                                txbxContent: "<w:p><w:r><w:t>first</w:t></w:r></w:p>",
+                              },
+                            },
+                          },
+                          {
+                            shape: {
+                              textbox: {
+                                txbxContent:
+                                  '<w:p><w:r><w:t xml:space="preserve"> second</w:t></w:r></w:p>',
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+              {
+                object: {
+                  width: "9.75pt",
+                  height: "9pt",
+                  iconImage: { type: "wmf", data: new Uint8Array([1, 2, 3]) },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline).toHaveLength(4);
+    expect(para.inline[0]).toMatchObject({ kind: "text", text: "first" });
+    expect(para.inline[1]).toEqual({ kind: "break" });
+    expect(para.inline[2]).toMatchObject({ kind: "text", text: " second" });
+    // 9.75pt × 9pt converts to EMU, then to the projection's 96-dpi pixels.
+    expect(para.inline[3]).toEqual({
+      kind: "picture",
+      widthPx: 13,
+      heightPx: 12,
+      src: undefined,
     });
   });
 
@@ -678,6 +738,32 @@ describe("projectDocument style cascade", () => {
       ["12. ", "text"],
     ]);
   });
+
+  it("displays an unreached ancestor level at its start value", () => {
+    const child = (level: number): SectionChild => ({
+      paragraph: { numbering: { reference: "primary", level }, children: ["item"] },
+    });
+    const { blocks } = oneSection({
+      numbering: {
+        abstractNumberings: [
+          {
+            reference: "primary",
+            levels: [
+              { level: 0, format: "decimal", text: "%1.", start: 10, suffix: "space" },
+              { level: 1, format: "decimal", text: "%1.%2.", start: 1, suffix: "space" },
+            ],
+          },
+        ],
+      },
+      sections: [{ children: [child(1), child(1), child(0)] }],
+    });
+    const markers = blocks.map((block) => {
+      if (block?.kind !== "paragraph") throw new Error("expected paragraph");
+      const marker = block.inline[0];
+      return marker?.kind === "text" ? marker.text : null;
+    });
+    expect(markers).toEqual(["10.1. ", "10.2. ", "11. "]);
+  });
 });
 
 describe("projectDocument blocks", () => {
@@ -812,6 +898,48 @@ describe("projectDocument blocks", () => {
     const table = blocks[0];
     if (table?.kind !== "table") throw new Error("expected table");
     expect(table.indentPx).toBe(48); // 720 twips ÷ 15 = 48px
+  });
+
+  it("projects rows and cells wrapped by semantic SDT containers", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          table: {
+            columnWidths: [1500],
+            rows: [
+              {
+                sdt: {
+                  properties: { tag: "row-control" },
+                  content: [
+                    {
+                      cells: [
+                        {
+                          sdt: {
+                            properties: { tag: "cell-control" },
+                            cells: [
+                              {
+                                children: [{ paragraph: { children: ["controlled"] } }],
+                              },
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          } as never,
+        },
+      ]),
+    );
+    const table = blocks[0];
+    if (table?.kind !== "table") throw new Error("expected table");
+    expect(table.rows).toHaveLength(1);
+    expect(table.rows[0].cells).toHaveLength(1);
+    const paragraph = table.rows[0].cells[0].blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.inline[0]).toMatchObject({ kind: "text", text: "controlled" });
   });
 
   it("folds horizontal merge continuations into their restart cell", () => {
@@ -1395,6 +1523,34 @@ describe("projectDocument drawings", () => {
     if (inner?.kind !== "paragraph") throw new Error("expected projected paragraph");
     expect(inner.align).toBe("right");
     expect(inner.inline[0]).toMatchObject({ kind: "text", text: "XX项目" });
+  });
+
+  it("projects standalone wps shape inline children as an implicit paragraph", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                wpsShape: {
+                  children: ["Vertical text Down"],
+                  bodyProperties: { vertical: "vertical" },
+                  transformation: { width: 952500, height: 1905000 },
+                },
+              } as ParagraphChild,
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    const box = para.drawings?.[0]?.members[0];
+    if (box?.kind !== "textBox") throw new Error("expected textBox member");
+    expect(box.textVertical).toBe("vertical");
+    const inner = box.blocks[0];
+    if (inner?.kind !== "paragraph") throw new Error("expected projected paragraph");
+    expect(inner.inline[0]).toMatchObject({ kind: "text", text: "Vertical text Down" });
   });
 
   it("maps every relativeFrom axis and the align/percent position forms", () => {
