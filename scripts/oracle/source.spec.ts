@@ -44,19 +44,33 @@ describe("oracle corpus sources", () => {
       "test.potm",
       "test.xlsx",
     ]);
-    const sources = loadCorpusSources(root, [{ id: "sample", destination: "sample" }]);
+    const sources = loadCorpusSources(root, {
+      sources: [{ id: "sample", destination: "sample" }],
+    });
     expect(sources).toHaveLength(4);
     expect(sources.filter((source) => source.format === "docx")).toHaveLength(2);
     expect(sources.filter((source) => source.format === "pptx")).toHaveLength(2);
     expect(sources.every((source) => source.corpusPackage === "sample")).toBe(true);
   });
 
-  it("keeps local one-off directories usable for debugging", () => {
+  it("requires opt-in for local one-off directories", () => {
     const root = makeRoot();
     fs.mkdirSync(path.join(root, ".git"), { recursive: true });
     fs.writeFileSync(path.join(root, "one.pptx"), "pptx");
-    const sources = loadCorpusSources(root, [{ id: "missing", destination: "missing" }]);
+    const sources = loadCorpusSources(root, {
+      sources: [{ id: "missing", destination: "missing" }],
+      allowLocal: true,
+    });
     expect(sources).toHaveLength(1);
     expect(sources[0]).toMatchObject({ corpusPackage: "local", format: "pptx" });
+  });
+
+  it("fails when a pinned checkout is absent", () => {
+    const root = makeRoot();
+    expect(() =>
+      loadCorpusSources(root, {
+        sources: [{ id: "missing", destination: "missing" }],
+      }),
+    ).toThrow("oracle corpus checkouts are missing: missing");
   });
 });

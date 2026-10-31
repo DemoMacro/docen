@@ -14,6 +14,11 @@ export interface OracleSource {
   id: string;
 }
 
+export interface CorpusSourceOptions {
+  sources?: readonly CorpusSourceDefinition[];
+  allowLocal?: boolean;
+}
+
 interface CorpusSourceDefinition {
   id: string;
   destination: string;
@@ -74,20 +79,24 @@ function isCheckoutReady(root: string, destination: string): boolean {
   }
 }
 
-export function loadCorpusSources(
-  root: string,
-  sources: readonly CorpusSourceDefinition[] = LOCKED_SOURCES,
-): OracleSource[] {
-  const available = sources.filter((source) => isCheckoutReady(root, source.destination));
-  if (available.length > 0) {
-    return available
-      .flatMap((source) => walkCorpusFiles(path.join(root, source.destination), source.id))
-      .sort(
-        (left, right) => left.id.localeCompare(right.id) || left.path.localeCompare(right.path),
-      );
+export function loadCorpusSources(root: string, options: CorpusSourceOptions = {}): OracleSource[] {
+  const sources = options.sources ?? LOCKED_SOURCES;
+  if (options.allowLocal) {
+    return walkCorpusFiles(root, "local").sort(
+      (left, right) => left.id.localeCompare(right.id) || left.path.localeCompare(right.path),
+    );
   }
 
-  return walkCorpusFiles(root, "local").sort(
-    (left, right) => left.id.localeCompare(right.id) || left.path.localeCompare(right.path),
-  );
+  const available = sources.filter((source) => isCheckoutReady(root, source.destination));
+  if (available.length < sources.length) {
+    const missing = sources
+      .filter((source) => !available.includes(source))
+      .map((source) => source.destination)
+      .join(", ");
+    throw new Error(`oracle corpus checkouts are missing: ${missing}. Run pnpm oracle:setup.`);
+  }
+
+  return available
+    .flatMap((source) => walkCorpusFiles(path.join(root, source.destination), source.id))
+    .sort((left, right) => left.id.localeCompare(right.id) || left.path.localeCompare(right.path));
 }

@@ -88,8 +88,9 @@ async function run(): Promise<void> {
   const force = args.includes("--force");
   const strict = args.includes("--strict");
   const retryFailed = args.includes("--retry-failed");
+  const local = args.includes("--local");
   const limit = numberArg(args, "--limit");
-  const all = loadCorpusSources(SOURCE_ROOT);
+  const all = loadCorpusSources(SOURCE_ROOT, { allowLocal: local });
   const selected = limit == null ? all : all.slice(0, Math.max(0, limit));
   const reports: FileReport[] = [];
 
