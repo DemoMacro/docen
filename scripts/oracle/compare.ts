@@ -38,9 +38,20 @@ function normalizedText(value: string): string {
   );
 }
 
+/** Private-use glyphs are rendered from symbol-font encodings; PDF extractors
+ *  recover different code points (and sometimes split them into extra runs).
+ *  Compare the surrounding text and treat PUA as glyph-only decoration. */
+function semanticText(value: string): string {
+  return normalizedText(value.replace(/[\uE000-\uF8FF]/g, " "));
+}
+
 function equivalentText(left: string, right: string): boolean {
-  if (normalizedText(left) === normalizedText(right)) return true;
+  if (semanticText(left) === semanticText(right)) return true;
   return left.replace(/\s+/g, "") === right.replace(/\s+/g, "");
+}
+
+function comparableLines(lines: readonly StructuredTextLine[]): StructuredTextLine[] {
+  return lines.filter((line) => semanticText(line.text) !== "");
 }
 
 function pageRatio(left: StructuredPdf, right: StructuredPdf): number {
@@ -94,14 +105,16 @@ export function compareStructuredPdf(
   const geometryRatio = pageRatio(expected, actual);
   let matchedLines = 0;
   let expectedLines = 0;
+  const expectedTextLines = comparableLines(expected.lines);
+  const actualLines = comparableLines(actual.lines);
   const actualByPage = new Map<number, StructuredTextLine[]>();
-  for (const line of actual.lines) {
+  for (const line of actualLines) {
     const lines = actualByPage.get(line.page) ?? [];
     lines.push(line);
     actualByPage.set(line.page, lines);
   }
   for (let page = 1; page <= expected.pageCount; page += 1) {
-    const lines = expected.lines.filter((line) => line.page === page);
+    const lines = expectedTextLines.filter((line) => line.page === page);
     expectedLines += lines.length;
     matchedLines += matchLines(lines, actualByPage.get(page) ?? []);
   }
@@ -124,7 +137,7 @@ export function compareStructuredPdf(
     pageCount,
     pageGeometryRatio: geometryRatio,
     expectedLines,
-    actualLines: actual.lines.length,
+    actualLines: actualLines.length,
     matchedLines,
     failures,
   };

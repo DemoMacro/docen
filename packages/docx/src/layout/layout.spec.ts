@@ -2614,6 +2614,34 @@ describe("projectDocument footnote references", () => {
     expect(textItems(blocks)).toEqual([{ text: "1", verticalAlign: "superscript" }]);
   });
 
+  it("renders custom marks without consuming automatic note numbering", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              { footnoteReference: { id: 8, customMarkFollows: true } },
+              { symbolRun: { char: "F0A7", symbolFont: "Symbol" } },
+              { text: "a" },
+              { footnoteReference: 2 },
+            ],
+          },
+        },
+      ]),
+    );
+    expect(textItems(blocks)).toEqual([
+      { text: "\uF0A7" },
+      { text: "a" },
+      { text: "1", verticalAlign: "superscript" },
+    ]);
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.inline[0]).toMatchObject({
+      noteRef: { kind: "footnote", id: 8 },
+      style: expect.objectContaining({ family: "Symbol" }),
+    });
+  });
+
   it("projects w:vertAlign runs at the raised/lowered style", () => {
     const { blocks } = oneSection(
       doc([
@@ -2677,6 +2705,22 @@ describe("projectDocument endnote references", () => {
     ]);
   });
 
+  it("suppresses endnote numbers for custom marks", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              { endnoteReference: { id: 4, customMarkFollows: true } },
+              { symbolRun: { char: "2022", symbolFont: "Symbol" } },
+            ],
+          },
+        },
+      ]),
+    );
+    expect(textItems(blocks)).toEqual([{ text: "•" }]);
+  });
+
   it("attaches noteRef to reference text items", () => {
     const { blocks } = oneSection(doc([{ paragraph: { children: [{ footnoteReference: 7 }] } }]));
     const para = blocks[0];
@@ -2728,7 +2772,7 @@ describe("projectDocument endnote references", () => {
     expect(notePara.inline[0]).toEqual({
       kind: "text",
       text: "1",
-      style: expect.objectContaining({ verticalAlign: "superscript" }),
+      style: expect.not.objectContaining({ verticalAlign: expect.anything() }),
     });
     expect(notePara.inline[1]).toEqual({
       kind: "text",

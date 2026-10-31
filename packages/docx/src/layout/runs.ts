@@ -31,6 +31,9 @@ import { vmlTexts } from "./vml";
 const INSERTION_DISPLAY = { underline: { type: "single" }, color: "FF0000" } as const;
 const DELETION_DISPLAY = { strike: true, color: "FF0000" } as const;
 
+/** The optional note metadata carried by a projected text atom. */
+type NoteRefMetadata = Extract<LayoutInline, { kind: "text" }>["noteRef"];
+
 /** One revision mark's effective view under the display state: a mark whose
  *  author sits outside the filter renders as accepted ("none") no matter the
  *  view; simple/no-markup share the accepted rendering. */
@@ -70,6 +73,11 @@ function noteRefId(child: Rec, key: "footnoteReference" | "endnoteReference"): n
   return undefined;
 }
 
+function customMarkFollows(child: Rec, key: "footnoteReference" | "endnoteReference"): boolean {
+  const ref = child[key];
+  return isRecord(ref) && ref.customMarkFollows === true;
+}
+
 /** The displayed ordinal for a note id — assign the next number on first
  *  reference, reuse it afterward (the Nth distinct note referenced shows N). */
 function noteOrdinal(ordinals: Map<number, number>, id: number): number {
@@ -79,6 +87,15 @@ function noteOrdinal(ordinals: Map<number, number>, id: number): number {
     ordinals.set(id, ordinal);
   }
   return ordinal;
+}
+
+/** `w:sym/@w:char` is a hex code point; Word paints it in the symbol font's
+ *  own encoding (Symbol F0A7 is the private-use glyph, not ASCII conversion). */
+function symbolCodePoint(symbol: Rec): number | undefined {
+  const raw = str(symbol.char);
+  if (!raw || !/^[0-9a-f]+$/i.test(raw)) return undefined;
+  const codePoint = Number.parseInt(raw, 16);
+  return Number.isSafeInteger(codePoint) && codePoint > 0 ? codePoint : undefined;
 }
 
 /** A short structural label for a formula placeholder box — the outermost
@@ -364,6 +381,7 @@ export function projectRuns(
    *  display fields (outermost first, an inner leg overrides) merged under
    *  each run's own rPr — explicit run props always win per field. */
   const pushRuns = (items: readonly unknown[], preset: Rec): void => {
+    let pendingNoteRef: NoteRefMetadata;
     for (const child of items) {
       if (typeof child === "string") {
         pushText(child, preset);
@@ -393,39 +411,73 @@ export function projectRuns(
       // reference run's own rPr still applies.
       const fnRefId = noteRefId(child, "footnoteReference");
       if (fnRefId != null) {
-        const ordinal = noteOrdinal(ctx.footnoteOrdinals, fnRefId);
-        out.push({
-          kind: "text",
-          text: String(ordinal),
-          style: { ...textStyleOf(rPr), verticalAlign: "superscript" },
-          noteRef: { kind: "footnote", id: fnRefId, ordinal },
-        });
+        // w:customMarkFollows suppresses Word's automatic number; the custom
+        // mark itself follows in the next atom and carries the reference.
+        if (customMarkFollows(child, "footnoteReference")) {
+          pendingNoteRef = {
+            kind: "footnote",
+            id: fnRefId,
+            ordinal: ctx.footnoteOrdinals.size + 1,
+          };
+        } else {
+          const ordinal = noteOrdinal(ctx.footnoteOrdinals, fnRefId);
+          out.push({
+            kind: "text",
+            text: String(ordinal),
+            style: { ...textStyleOf(rPr), verticalAlign: "superscript" },
+            noteRef: { kind: "footnote", id: fnRefId, ordinal },
+          });
+        }
       }
       const enRefId = noteRefId(child, "endnoteReference");
       if (enRefId != null) {
-        const ordinal = noteOrdinal(ctx.endnoteOrdinals, enRefId);
-        out.push({
-          kind: "text",
-          text: romanNumeral(ordinal, false),
-          style: { ...textStyleOf(rPr), verticalAlign: "superscript" },
-          noteRef: { kind: "endnote", id: enRefId, ordinal },
-        });
+        if (customMarkFollows(child, "endnoteReference")) {
+          pendingNoteRef = { kind: "endnote", id: enRefId, ordinal: ctx.endnoteOrdinals.size + 1 };
+        } else {
+          const ordinal = noteOrdinal(ctx.endnoteOrdinals, enRefId);
+          out.push({
+            kind: "text",
+            text: romanNumeral(ordinal, false),
+            style: { ...textStyleOf(rPr), verticalAlign: "superscript" },
+            noteRef: { kind: "endnote", id: enRefId, ordinal },
+          });
+        }
       }
       if (child.footnoteRef === true) {
         out.push({
           kind: "text",
           text: String(ctx.currentNoteOrdinal ?? 1),
-          style: { ...textStyleOf(rPr), verticalAlign: "superscript" },
+          style: textStyleOf(rPr),
         });
       }
       if (child.endnoteRef === true) {
         out.push({
           kind: "text",
           text: romanNumeral(ctx.currentNoteOrdinal ?? 1, false),
-          style: { ...textStyleOf(rPr), verticalAlign: "superscript" },
+          style: textStyleOf(rPr),
         });
       }
       if (typeof child.text === "string") pushText(child.text, rPr);
+      const symbol = isRecord(child.symbolRun) ? child.symbolRun : undefined;
+      const codePoint = symbol ? symbolCodePoint(symbol) : undefined;
+      if (symbol && codePoint != null) {
+        // The converter nests a round-tripped symbol's run properties under
+        // symbolRun; unwrap them so its character style sizes the glyph.
+        const symbolRPr = {
+          ...rPr,
+          ...(symbol.style == null ? {} : { style: symbol.style }),
+          ...(isRecord(symbol.style) ? symbol.style : {}),
+          ...(str(symbol.symbolFont) ? { font: symbol.symbolFont } : {}),
+        };
+        const item: LayoutInline = {
+          kind: "text",
+          text: String.fromCodePoint(codePoint),
+          style: textStyleOf(symbolRPr),
+        };
+        if (pendingNoteRef) item.noteRef = pendingNoteRef;
+        out.push(item);
+        pendingNoteRef = undefined;
+      }
       // A phonetic guide (w:ruby — Word's 拼音指南): the base text stays the
       // atom's own text (the guide rides as paint metadata); consumed here so
       // the children walk below does not re-emit the base runs verbatim.

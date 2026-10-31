@@ -64,6 +64,21 @@ describe("structured oracle comparison", () => {
     expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
   });
 
+  it("ignores extractor-specific private-use glyph decorations", () => {
+    const oracle = pdf(0.1);
+    oracle.lines[0]!.text = "label";
+    const projection = pdf(0.1);
+    projection.lines[0]!.text = "label \uF020";
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
+  });
+
+  it("ignores private-use-only extractor rows", () => {
+    const oracle = pdf(0.1);
+    oracle.lines.push({ ...oracle.lines[0]!, text: "\uF0A7", left: 0.12 });
+    const projection = pdf(0.1);
+    expect(compareStructuredPdf(oracle, projection).expectedLines).toBe(1);
+  });
+
   it("rejects position drift beyond the tolerance", () => {
     const report = compareStructuredPdf(pdf(0.1), pdf(0.15));
     expect(report.failures.join(" ")).toContain("structured text ratio");
