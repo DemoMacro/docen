@@ -839,6 +839,36 @@ describe("projectDocument style cascade", () => {
     expect(member.blocks[0]).toMatchObject({ inline: [{ kind: "text", text: "Hello frame" }] });
   });
 
+  it("derives drop-cap frame geometry when explicit dimensions are omitted", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [{ text: "T", size: 48 }],
+            frame: {
+              type: "mixed",
+              anchor: { horizontal: "margin", vertical: "text" },
+              dropCap: "margin",
+              lines: 3,
+              wrap: "around",
+            } satisfies FrameOptions,
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.inline).toHaveLength(0);
+    const drawing = paragraph.drawings?.[0];
+    expect(drawing?.width).toBeCloseTo(64 * 0.62, 5);
+    expect(drawing?.height).toBeCloseTo(64, 5);
+    const member = drawing?.members[0];
+    if (member?.kind !== "textBox") throw new Error("expected text box");
+    expect(member.width).toBeCloseTo(64 * 0.62, 5);
+    expect(member.height).toBeCloseTo(64, 5);
+    expect(member.blocks[0]).toMatchObject({ inline: [{ kind: "text", text: "T" }] });
+  });
+
   it("maps aligned frames and notBeside wrap to top-and-bottom flow", () => {
     const { blocks } = oneSection(
       doc([

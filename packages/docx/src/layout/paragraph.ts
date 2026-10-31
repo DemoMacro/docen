@@ -52,15 +52,48 @@ function toLineHeight(line: number | undefined, rule: unknown): LayoutLineHeight
   return { rule: "multiple", factor: line / 240 };
 }
 
+/** A drop cap's framePr omits w/w:h: Word derives them from the cap and the
+ *  number of body lines it spans. Approximate the cap run before measurement;
+ *  the following paragraph's normal 12pt line gives the canonical span. */
+function dropCapSize(
+  frame: Rec,
+  inner: LayoutParagraph,
+): { width: number; height: number } | undefined {
+  const lines = num(frame.lines) ?? (str(frame.dropCap) ? 1 : undefined);
+  if (!lines || lines <= 0) return undefined;
+  let units = 0;
+  for (const item of inner.inline) {
+    if (item.kind !== "text") continue;
+    for (const char of item.text) {
+      const code = char.codePointAt(0) ?? 0;
+      if (code >= 0x2e80) units += 1;
+      else if ("iIlj.,:;'|!".includes(char)) units += 0.33;
+      else if ("mMW".includes(char)) units += 0.95;
+      else if (char >= "A" && char <= "Z") units += 0.62;
+      else if (char === " ") units += 0.3;
+      else units += 0.52;
+    }
+  }
+  const capSize = inner.inline.find((item) => item.kind === "text")?.style.sizePx ?? ptToPx(12);
+  return {
+    width: units * capSize,
+    height: capSize,
+  };
+}
+
 /** A paragraph text frame (w:framePr) is an absolutely positioned box, not
  *  flow content. Reusing the drawing pipeline gives it page/margin anchoring,
  *  wrapping and the same text-box painter as DrawingML shapes. */
 function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undefined {
   const widthTw = measureTwip(frame.width);
   const heightTw = measureTwip(frame.height);
+  const dropCap = str(frame.dropCap);
+  const derived = dropCap ? dropCapSize(frame, inner) : undefined;
+  const widthPx = widthTw == null ? derived?.width : twipToPx(widthTw);
+  const heightPx = heightTw == null ? derived?.height : twipToPx(heightTw);
   const position = isRecord(frame.position) ? frame.position : {};
   const anchor = isRecord(frame.anchor) ? frame.anchor : {};
-  if (widthTw == null || heightTw == null) return undefined;
+  if (widthPx == null || heightPx == null) return undefined;
   const px = (tw: number | undefined): number | undefined =>
     tw == null ? undefined : twipToPx(tw);
   const space = (axis: "horizontal" | "vertical"): number | undefined => {
@@ -95,8 +128,8 @@ function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undef
     kind: "textBox",
     x: 0,
     y: 0,
-    width: twipToPx(widthTw),
-    height: twipToPx(heightTw),
+    width: widthPx,
+    height: heightPx,
     // framePr's width bounds the text area and side border spacing expands
     // outside it; vertical spacing remains inside the declared height.
     insets: {
@@ -123,8 +156,8 @@ function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undef
           : { offsetPx: px(measureTwip(position.y)) }),
       },
     },
-    width: twipToPx(widthTw),
-    height: twipToPx(heightTw),
+    width: widthPx,
+    height: heightPx,
     members: [member],
     wrap:
       frame.wrap === "notBeside"
