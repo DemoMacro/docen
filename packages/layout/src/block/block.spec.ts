@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fakeFontMetrics, installFakeCanvas } from "../../test/fake-canvas";
-import type { LayoutParagraph, LayoutTable } from "../layout-doc";
+import type { LayoutBlockContext, LayoutParagraph, LayoutTable } from "../layout-doc";
 import { TextMeasurer } from "../text/measure";
 import { layoutBlock, stackBlocks } from "./block";
 
@@ -561,6 +561,31 @@ describe("layoutTable", () => {
     const indented = layoutBlock({ ...table, indentPx: 35 }, 200, undefined, measurer);
     if (indented.kind !== "table") throw new Error("expected table");
     expect(indented.offsetXPx).toBe(35);
+  });
+
+  it("compresses an auto table that overflows the physical page", () => {
+    const wrapPage: NonNullable<LayoutBlockContext["wrapPage"]> = {
+      flowZeroPx: 0,
+      contentHeightPx: 600,
+      contentWidthPx: 400,
+      pageWidthPx: 500,
+      pageHeightPx: 700,
+      contentTopPx: 100,
+      contentLeftPx: 100,
+      columnLeftPx: 0,
+    };
+    const table: LayoutTable = {
+      kind: "table",
+      width: { type: "px", px: 1200 },
+      columnWidthsPx: [1200],
+      indentPx: -100,
+      rows: [{ cells: [{ blocks: [] }] }],
+    };
+    const out = layoutBlock(table, 400, { wrapPage }, measurer);
+    if (out.kind !== "table") throw new Error("expected table");
+    expect(out.widthPx).toBe(500);
+    expect(out.columnWidthsPx).toEqual([500]);
+    expect(out.offsetXPx).toBe(-100);
   });
 });
 

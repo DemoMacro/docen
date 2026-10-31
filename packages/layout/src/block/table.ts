@@ -36,6 +36,24 @@ export function layoutTable(
     table.layout !== "fixed"
       ? autofitColumns(table, containerWidth, measurer)
       : { columnWidths: tableColumnWidths(table, widthPx), tableWidth: widthPx };
+  const page = ctx?.wrapPage;
+  if (page && table.layout !== "fixed" && tableWidth > 0) {
+    const left = page.columnLeftPx + (table.indentPx ?? 0);
+    const availableWidth = page.pageWidthPx - page.contentLeftPx - left;
+    if (availableWidth > 0 && tableWidth > availableWidth) {
+      const scale = availableWidth / tableWidth;
+      return layoutTable(
+        {
+          ...table,
+          width: { type: "px", px: tableWidth * scale },
+          columnWidthsPx: (table.columnWidthsPx ?? []).map((width) => width * scale),
+        },
+        containerWidth,
+        ctx,
+        measurer,
+      );
+    }
+  }
 
   // Word honors w:tblHeader only as a contiguous prefix from the first row —
   // marks past the prefix are voided here so no later page can re-derive a
