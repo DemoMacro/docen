@@ -1147,7 +1147,7 @@ describe("layoutFlow columns", () => {
     const blocks: LayoutBlock[] = [para(1), { kind: "columnBreak" }, para(1)];
     const pages = colFlow(blocks, 100);
     expect(pages).toHaveLength(1);
-    expect(pages[0].items.map((i) => i.xPx)).toEqual([0, 160]);
+    expect(pages[0].items.map((i) => i.xPx)).toEqual([0, 0, 160]);
   });
 
   it("explicit widths keep their own boxes", () => {
@@ -1163,9 +1163,9 @@ describe("layoutFlow columns", () => {
       { contentWidthPx: 300, contentHeightPx: 100, columns: cols },
       measurer,
     );
-    // The break commits nothing — the paragraph is the only item, in column 2.
-    expect(pages[0].items).toHaveLength(1);
-    expect(pages[0].items[0].xPx).toBe(120);
+    // The break marker stays in column 1; the paragraph is column 2's item.
+    expect(pages[0].items).toHaveLength(2);
+    expect(pages[0].items[1].xPx).toBe(120);
   });
 
   it("single-column flows stay unstamped", () => {

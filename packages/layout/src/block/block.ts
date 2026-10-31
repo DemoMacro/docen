@@ -35,9 +35,9 @@ export function layoutBlock(
       // "····分页符····" row, whose height never depends on marks visibility.
       return { kind: "pageBreak", heightPx: ctx?.linePitchPx || 20 };
     case "columnBreak":
-      // Consumed by the flow (it closes the column, nothing commits); this
-      // zero-height stand-in only satisfies the switch.
-      return { kind: "pageBreak", heightPx: 0 };
+      // A zero-height marker is committed before the column closes so paint
+      // and projection can show Word's break row.
+      return { kind: "pageBreak", heightPx: 0, label: "columnBreak" };
   }
 }
 

@@ -697,9 +697,10 @@ class Flow {
       return;
     }
     if (block.kind === "columnBreak") {
-      // A column break closes the column committing nothing (Word paints no
-      // marker row); in a one-column flow newColumn closes the page instead.
+      // A column break leaves its marker in the old column, then closes it; in
+      // a one-column flow newColumn closes the page instead.
       this.pageOps.push({ raw: block });
+      this.commit(layoutBlock(block, this.col.widthPx, this.ctx, this.measurer), 0);
       this.newColumn();
       return;
     }

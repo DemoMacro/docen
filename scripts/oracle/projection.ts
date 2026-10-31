@@ -215,6 +215,18 @@ function collectLaidBlock(
   measurer,
   source,
 ) {
+  if (block.kind === "pageBreak") {
+    pushLine(
+      output,
+      page,
+      originX / width,
+      (originY + block.heightPx * 0.8) / height,
+      0.12,
+      20 / height,
+      block.label === "columnBreak" ? "column break" : "page break",
+    );
+    return;
+  }
   if (block.kind === "paragraph") {
     for (const line of block.lines) {
       const indent = (block.indent?.leftPx ?? 0) +
@@ -1027,7 +1039,8 @@ export async function readProjectionPdf(
     );
     const failure = await page.evaluate("window.__DOCEN_ERROR__");
     if (typeof failure === "string") throw new Error(failure);
-    return coalesceVisualLines((await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf);
+    const features = (await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf;
+    return process.env.DOCEN_ORACLE_RAW === "1" ? features : coalesceVisualLines(features);
   } finally {
     await browser?.close();
     await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));

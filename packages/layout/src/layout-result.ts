@@ -266,6 +266,8 @@ export interface LaidOutPageBreak {
   kind: "pageBreak";
   /** The break's own row height (a grid pitch, or a strut line without one). */
   heightPx: number;
+  /** Distinguishes a committed column-break marker from a page-break row. */
+  label?: "columnBreak";
 }
 
 export type LaidOutBlock =
