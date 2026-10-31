@@ -1,0 +1,55 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { loadCorpusSources } from "./source";
+
+const roots: string[] = [];
+
+function makeRoot(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "docen-oracle-"));
+  roots.push(root);
+  return root;
+}
+
+function writeCheckout(root: string, destination: string, files: string[]): void {
+  fs.mkdirSync(path.join(root, destination, ".git"), { recursive: true });
+  for (const file of files) {
+    const target = path.join(root, destination, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, file);
+  }
+}
+
+describe("oracle corpus sources", () => {
+  afterEach(() => {
+    for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("discovers document and presentation variants from pinned checkouts", () => {
+    const root = makeRoot();
+    writeCheckout(root, "sample", [
+      "test.docx",
+      "test.docm",
+      "test.pptx",
+      "test.potm",
+      "test.xlsx",
+    ]);
+    const sources = loadCorpusSources(root, [{ id: "sample", destination: "sample" }]);
+    expect(sources).toHaveLength(4);
+    expect(sources.filter((source) => source.format === "docx")).toHaveLength(2);
+    expect(sources.filter((source) => source.format === "pptx")).toHaveLength(2);
+    expect(sources.every((source) => source.corpusPackage === "sample")).toBe(true);
+  });
+
+  it("keeps local one-off directories usable for debugging", () => {
+    const root = makeRoot();
+    fs.mkdirSync(path.join(root, ".git"), { recursive: true });
+    fs.writeFileSync(path.join(root, "one.pptx"), "pptx");
+    const sources = loadCorpusSources(root, [{ id: "missing", destination: "missing" }]);
+    expect(sources).toHaveLength(1);
+    expect(sources[0]).toMatchObject({ corpusPackage: "local", format: "pptx" });
+  });
+});

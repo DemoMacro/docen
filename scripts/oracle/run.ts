@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,23 +7,19 @@ import { exportOfficePdf, type OfficeEngineMetadata } from "./office";
 import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
 import { readProjectionPdf } from "./projection";
-
-interface Source {
-  path: string;
-  format: "docx" | "pptx";
-  id: string;
-}
+import { loadCorpusSources, type OracleSource } from "./source";
 
 interface FileReport {
   id: string;
   source: string;
-  format: Source["format"];
+  format: OracleSource["format"];
   decision: "pass" | "oracle-split" | "fail" | "malformed";
   oracleAgreement: number;
   wordVote: boolean;
   wpsVote: boolean;
   wordFailures: string[];
   wpsFailures: string[];
+  corpusPackage: string;
   packageStatus?: Exclude<ReturnType<typeof reviewOraclePackage>["status"], "valid">;
   packageReason?: string;
 }
@@ -32,31 +27,10 @@ interface FileReport {
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SOURCE_ROOT = path.resolve(
   ROOT_DIR,
-  process.env.DOCEN_ORACLE_ROOT ?? path.join(".temp", "oracle-corpus"),
+  process.env.DOCEN_ORACLE_ROOT ?? path.join(".temp", "corpus"),
 );
 const OUTPUT_ROOT = path.resolve(ROOT_DIR, process.env.DOCEN_ORACLE_OUTPUT ?? ".temp/oracle");
 const REPORT_PATH = path.join(OUTPUT_ROOT, "report.json");
-
-function sources(root: string, out: Source[] = []): Source[] {
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const entry of entries) {
-    const item = path.join(root, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== ".git" && entry.name !== "node_modules") sources(item, out);
-      continue;
-    }
-    const extension = path.extname(entry.name).toLowerCase();
-    if (extension !== ".docx" && extension !== ".pptx") continue;
-    const id = createHash("sha256").update(fs.readFileSync(item)).digest("hex").slice(0, 16);
-    out.push({ path: item, format: extension.slice(1) as Source["format"], id });
-  }
-  return out;
-}
 
 function numberArg(args: readonly string[], name: string): number | undefined {
   const index = args.indexOf(name);
@@ -76,7 +50,7 @@ function isExpectedEngine(metadata: OfficeEngineMetadata, engine: "word" | "wps"
 }
 
 async function ensurePdf(
-  source: Source,
+  source: OracleSource,
   outputPath: string,
   engine: "word" | "wps",
   force: boolean,
@@ -112,7 +86,7 @@ async function run(): Promise<void> {
   const force = args.includes("--force");
   const strict = args.includes("--strict");
   const limit = numberArg(args, "--limit");
-  const all = sources(SOURCE_ROOT);
+  const all = loadCorpusSources(SOURCE_ROOT);
   const selected = limit == null ? all : all.slice(0, Math.max(0, limit));
   const reports: FileReport[] = [];
 
@@ -139,6 +113,7 @@ async function run(): Promise<void> {
         wpsVote: false,
         wordFailures: [],
         wpsFailures: [],
+        corpusPackage: source.corpusPackage,
         packageStatus: packageReview.status,
         packageReason: packageReview.reason,
       });
@@ -178,6 +153,7 @@ async function run(): Promise<void> {
       wpsVote: review.wpsVote,
       wordFailures: review.word.failures,
       wpsFailures: review.wps.failures,
+      corpusPackage: source.corpusPackage,
     });
   }
 

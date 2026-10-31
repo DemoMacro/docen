@@ -1,0 +1,84 @@
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import sourceManifest from "./sources.json";
+
+export type OracleFormat = "docx" | "pptx";
+
+export interface OracleSource {
+  path: string;
+  format: OracleFormat;
+  corpusPackage: string;
+  id: string;
+}
+
+interface CorpusSourceDefinition {
+  id: string;
+  destination: string;
+}
+
+const ARCHIVE_FAMILIES: Record<string, OracleFormat> = {
+  ".docx": "docx",
+  ".docm": "docx",
+  ".dotx": "docx",
+  ".dotm": "docx",
+  ".pptx": "pptx",
+  ".pptm": "pptx",
+  ".potx": "pptx",
+  ".potm": "pptx",
+};
+
+const LOCKED_SOURCES = sourceManifest.sources as CorpusSourceDefinition[];
+
+function sourceId(sourcePath: string): string {
+  return createHash("sha256").update(fs.readFileSync(sourcePath)).digest("hex").slice(0, 16);
+}
+
+function walkCorpusFiles(
+  root: string,
+  corpusPackage: string,
+  out: OracleSource[] = [],
+): OracleSource[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    const item = path.join(root, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== ".git" && entry.name !== "node_modules") {
+        walkCorpusFiles(item, corpusPackage, out);
+      }
+      continue;
+    }
+    const format = ARCHIVE_FAMILIES[path.extname(entry.name).toLowerCase()];
+    if (!format) continue;
+    out.push({ path: item, format, corpusPackage, id: sourceId(item) });
+  }
+  return out;
+}
+
+function isCheckoutReady(root: string, destination: string): boolean {
+  return fs.existsSync(path.join(root, destination, ".git"));
+}
+
+export function loadCorpusSources(
+  root: string,
+  sources: readonly CorpusSourceDefinition[] = LOCKED_SOURCES,
+): OracleSource[] {
+  const available = sources.filter((source) => isCheckoutReady(root, source.destination));
+  if (available.length > 0) {
+    return available
+      .flatMap((source) => walkCorpusFiles(path.join(root, source.destination), source.id))
+      .sort(
+        (left, right) => left.id.localeCompare(right.id) || left.path.localeCompare(right.path),
+      );
+  }
+
+  return walkCorpusFiles(root, "local").sort(
+    (left, right) => left.id.localeCompare(right.id) || left.path.localeCompare(right.path),
+  );
+}

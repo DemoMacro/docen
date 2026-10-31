@@ -1,0 +1,52 @@
+{
+  "sources": [
+    {
+      "id": "sdk",
+      "repository": "https://github.com/dotnet/Open-XML-SDK",
+      "destination": "Open-XML-SDK",
+      "commit": "431ab05cf160248cc3885a4a766026d4f8243792"
+    },
+    {
+      "id": "calamine",
+      "repository": "https://github.com/tafia/calamine.git",
+      "destination": "calamine",
+      "commit": "0af05f4f6030351e3b8a999ea0810c8618368776"
+    },
+    {
+      "id": "closedxml",
+      "repository": "https://github.com/ClosedXML/ClosedXML.git",
+      "destination": "ClosedXML",
+      "commit": "09f2f21a60e821ce7fb18ca3576b272e5dd6d921"
+    },
+    {
+      "id": "oletools",
+      "repository": "https://github.com/decalage2/oletools.git",
+      "destination": "oletools",
+      "commit": "ec10260989dbc48b9109e3d05d22beee19cf2333"
+    },
+    {
+      "id": "pandoc",
+      "repository": "https://github.com/jgm/pandoc.git",
+      "destination": "pandoc",
+      "commit": "0507289fce476dacbd165416a4a8ad56275c9f38"
+    },
+    {
+      "id": "python-pptx",
+      "repository": "https://github.com/scanny/python-pptx.git",
+      "destination": "python-pptx",
+      "commit": "278b47b1dedd5b46ee84c286e77cdfb0bf4594be"
+    },
+    {
+      "id": "apache-poi",
+      "repository": "https://github.com/apache/poi.git",
+      "destination": "apache-poi",
+      "commit": "62322b97f3f1bca39cdcd0b7705973833c74ad25"
+    },
+    {
+      "id": "libreoffice-core",
+      "repository": "https://github.com/LibreOffice/core.git",
+      "destination": "libreoffice-core",
+      "commit": "1fd35eecddee02f06dbd67b2d41f06dbf8e17e1a"
+    }
+  ]
+}

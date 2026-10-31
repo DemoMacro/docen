@@ -11,4 +11,4 @@ pnpm oracle:check
 
 When both desktop engines agree, the projection must match both votes. When their exports disagree, matching either engine is reported as `oracle-split`; use `--strict` to fail split decisions. The script records each export's application name, version, and executable path so a compatibility ProgId cannot masquerade as a second oracle.
 
-Inputs come from `DOCEN_ORACLE_ROOT` (default `.temp/oracle-corpus`); reports go to `DOCEN_ORACLE_OUTPUT` (default `.temp/oracle`). Set `DOCEN_CHROME` to choose the headless browser used for projection capture. Do not commit corpus files or generated reports.
+Inputs use the same pinned external repositories as office-open. Populate `.temp/corpus` with those checkouts (or point `DOCEN_ORACLE_ROOT` at their corpus root); reports go to `DOCEN_ORACLE_OUTPUT` (default `.temp/oracle`). A directory without pinned checkouts is treated as a local corpus for one-off debugging. Set `DOCEN_CHROME` to choose the headless browser used for projection capture. Do not commit corpus files or generated reports.
