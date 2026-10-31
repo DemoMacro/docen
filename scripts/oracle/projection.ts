@@ -551,7 +551,7 @@ function collectDrawingText(
     }
     const contentWidth = effectiveMember.nowrap
       ? Number.POSITIVE_INFINITY
-      : effectiveMember.height -
+      : effectiveMember.width -
       (member.insets?.left ?? 0) -
       (member.insets?.right ?? 0);
     const stack = globalThis.__DOCEN_LAYOUT__.stackBlocks(
