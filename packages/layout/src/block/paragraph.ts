@@ -181,6 +181,8 @@ export function layoutParagraph(
 
   return {
     kind: "paragraph",
+    styleId: para.styleId,
+    contextualSpacing: para.contextualSpacing,
     heightPx,
     beforePx: para.spacing?.beforePx ?? 0,
     afterPx: para.spacing?.afterPx ?? 0,

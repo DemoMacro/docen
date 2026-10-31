@@ -426,6 +426,8 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   return {
     kind: "paragraph",
     inline: markerInline.length ? markerInline.concat(inline) : inline,
+    styleId,
+    contextualSpacing: pick([pPr, chainPPr], "contextualSpacing") === true,
     drawings: drawings.length > 0 ? drawings : undefined,
     spacing,
     indent,

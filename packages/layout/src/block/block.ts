@@ -57,6 +57,7 @@ export function stackBlocks(
   const stack: LaidOutStackItem[] = [];
   let heightPx = 0;
   let prevAfter = 0;
+  let prevBlock: LayoutBlock | undefined;
   let first = true;
   // A table cell wraps its paragraphs beside cell-anchored floats (Word's
   // layoutInCell): zones accumulate cell-absolute as anchors commit, and each
@@ -78,13 +79,21 @@ export function stackBlocks(
     // model): edge margins count, middles collapse at the max — a paragraph's
     // w:spacing belongs to its box, so the first before and last after are
     // part of the height a table row must cover.
-    const gap = first ? before : Math.max(prevAfter, before);
+    const contextual =
+      !first &&
+      block.kind === "paragraph" &&
+      prevBlock?.kind === "paragraph" &&
+      block.contextualSpacing === true &&
+      prevBlock.contextualSpacing === true &&
+      block.styleId === prevBlock.styleId;
+    const gap = contextual ? 0 : first ? before : Math.max(prevAfter, before);
     heightPx += gap + out.heightPx;
     if (cellZones && out.kind === "paragraph" && out.drawings) {
       cellZones.push(...wrapEffectsOf(out.drawings, heightPx - out.heightPx, width, true).zones);
     }
     stack.push({ yPx: heightPx - out.heightPx, block: out });
     prevAfter = after;
+    prevBlock = block;
     first = false;
   }
   heightPx += prevAfter; // the last paragraph's after is contained too

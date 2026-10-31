@@ -56,6 +56,11 @@ export interface LayoutParagraphBorderEdge extends LayoutBorderEdge {
 export interface LayoutParagraph {
   kind: "paragraph";
   inline: LayoutInline[];
+  /** The paragraph's style identity (w:pStyle), used by contextual spacing. */
+  styleId?: string;
+  /** w:contextualSpacing: suppress before/after space against an adjacent
+   *  paragraph with the same style identity. */
+  contextualSpacing?: boolean;
   spacing?: LayoutSpacing;
   indent?: LayoutIndent;
   /** Explicit tab stops (w:tabs), px from the content-box left edge; tabs

@@ -338,6 +338,17 @@ describe("stackBlocks", () => {
     const expected = 10 + NATURAL + 6 + NATURAL + 8 + NATURAL + 5;
     expect(stacked.heightPx).toBeCloseTo(expected, 4);
   });
+
+  it("suppresses same-style margins for contextualSpacing", () => {
+    const contextual = (styleId: string): LayoutParagraph =>
+      para({
+        styleId,
+        contextualSpacing: true,
+        spacing: { beforePx: 8, afterPx: 12, lineHeight: { rule: "exact", px: 20 } },
+      });
+    const stacked = stackBlocks([contextual("list"), contextual("list")], 500, undefined, measurer);
+    expect(stacked.heightPx).toBeCloseTo(60, 4);
+  });
 });
 
 describe("layoutTable", () => {

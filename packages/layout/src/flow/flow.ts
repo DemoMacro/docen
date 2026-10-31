@@ -335,6 +335,7 @@ class Flow {
   private readonly items: FlowItem[] = [];
   private y = 0;
   private prevAfter = 0;
+  private prevContextualStyleId: string | undefined;
   private firstOnPage = true;
   /** The current page was opened by automatic pagination (overflow), not by
    *  an explicit break — Word never paints space-before on such a page's
@@ -672,7 +673,7 @@ class Flow {
    *  first block paints no space-before (Word's overflow-page behavior — see
    *  autoBreak). Manual breaks and section-start pages keep the margin. */
   private spacingBefore(laid: LaidOutBlock): number {
-    const m = marginBefore(laid, this.prevAfter, this.firstOnPage);
+    const m = marginBefore(laid, this.prevAfter, this.firstOnPage, this.prevContextualStyleId);
     return this.firstOnPage && this.autoBreak ? 0 : m;
   }
 
@@ -849,6 +850,8 @@ class Flow {
     this.items.push({ yPx, block: laid, xPx });
     this.y += before + laid.heightPx;
     this.prevAfter = laid.kind === "paragraph" ? laid.afterPx : 0;
+    this.prevContextualStyleId =
+      laid.kind === "paragraph" && laid.contextualSpacing === true ? laid.styleId : undefined;
     this.firstOnPage = false;
     this.registerFootnotes(laid);
     if (laid.kind === "paragraph") this.registerFloats(laid, yPx);
@@ -1041,12 +1044,17 @@ class Flow {
         let k = 0;
         let h = 0;
         let prevAfter = 0;
+        let prevContextualStyleId: string | undefined;
         while (k < laid.children.length) {
           const child = laid.children[k].block;
-          const m = marginBefore(child, prevAfter, k === 0);
+          const m = marginBefore(child, prevAfter, k === 0, prevContextualStyleId);
           if (h + m + child.heightPx > space) break;
           h += m + child.heightPx;
           prevAfter = child.kind === "paragraph" ? child.afterPx : 0;
+          prevContextualStyleId =
+            child.kind === "paragraph" && child.contextualSpacing === true
+              ? child.styleId
+              : undefined;
           k++;
         }
         return { k };
@@ -1096,9 +1104,21 @@ class Flow {
  *  except a table, which never inherits the preceding paragraph's space-after
  *  (Word drops space-before-a-table; corpus-verified on the honor table:
  *  ref row-0 top = heading bottom, its 4px after painted nowhere). */
-function marginBefore(laid: LaidOutBlock, prevAfter: number, firstInBox: boolean): number {
+function marginBefore(
+  laid: LaidOutBlock,
+  prevAfter: number,
+  firstInBox: boolean,
+  prevContextualStyleId?: string,
+): number {
   const before = laid.kind === "paragraph" ? laid.beforePx : 0;
   if (laid.kind === "table") return before;
+  if (
+    laid.kind === "paragraph" &&
+    laid.contextualSpacing === true &&
+    laid.styleId === prevContextualStyleId
+  ) {
+    return 0;
+  }
   return firstInBox ? before : Math.max(prevAfter, before);
 }
 
@@ -1360,11 +1380,19 @@ function fittingLines(block: LaidOutParagraph, height: number): number {
 function rebaseChildren(items: readonly LaidOutStackItem[]): LaidOutStackItem[] {
   let y = 0;
   let prevAfter = 0;
+  let prevBlock: LaidOutBlock | undefined;
   let first = true;
   return items.map(({ block }) => {
-    const m = marginBefore(block, prevAfter, first);
+    const contextual =
+      block.kind === "paragraph" &&
+      prevBlock?.kind === "paragraph" &&
+      block.contextualSpacing === true &&
+      prevBlock.contextualSpacing === true &&
+      block.styleId === prevBlock.styleId;
+    const m = contextual ? 0 : marginBefore(block, prevAfter, first);
     y += m + block.heightPx;
     prevAfter = block.kind === "paragraph" ? block.afterPx : 0;
+    prevBlock = block;
     first = false;
     return { yPx: y - block.heightPx, block };
   });

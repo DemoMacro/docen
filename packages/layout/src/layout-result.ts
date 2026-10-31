@@ -148,6 +148,10 @@ export interface LaidOutLine {
 export interface LaidOutParagraph {
   kind: "paragraph";
   heightPx: number;
+  /** Input style identity, mirrored for contextual-spacing collapse. */
+  styleId?: string;
+  /** Input contextual-spacing flag, mirrored for stacking callers. */
+  contextualSpacing?: boolean;
   /** Spacing margins for the stacking caller: `beforePx` above, `afterPx`
    *  below (collapse between siblings is the stacker's job). */
   beforePx: number;

@@ -99,6 +99,21 @@ describe("layoutFlow", () => {
     expect(second.yPx).toBe(60);
   });
 
+  it("suppresses spacing between contextual paragraphs of one style", () => {
+    const contextual = (styleId: string): LayoutParagraph =>
+      para(1, {
+        styleId,
+        contextualSpacing: true,
+        spacing: { ...exact20, beforePx: 8, afterPx: 12 },
+      });
+    const pages = flow(
+      [contextual("ListParagraph"), contextual("ListParagraph"), contextual("Other")],
+      300,
+    );
+    expect(pages[0].items[1]!.yPx).toBe(28);
+    expect(pages[0].items[2]!.yPx).toBe(60);
+  });
+
   it("keeps widows and orphans whole with widowControl on", () => {
     // Preceding block leaves 40px: a 3-line paragraph would split 2+1 (a
     // widow tail) → the whole paragraph moves to the next page instead.

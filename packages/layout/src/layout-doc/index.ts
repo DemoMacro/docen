@@ -6,8 +6,8 @@
 // - All geometry is px. Unit conversions happen once, in the adapter.
 // - Style cascades are resolved. `spacing`/`indent`/text styles arrive as the
 //   effective values (direct attrs → style chain → document defaults merged);
-//   the engine has no styles table and no `styleId` — re-resolving a cascade
-//   here would duplicate each format's semantics it must not know about.
+//   the engine has no styles table. `styleId` is only the resolved identity
+//   needed by contextual spacing — adapters still own cascade resolution.
 // - Only layout semantics keep their OOXML shape (a line rule, a grid pitch,
 //   a snap flag) — those are the rules this engine exists to implement.
 
