@@ -105,7 +105,6 @@ export function textBlocks(
   context: TextFieldContext = {},
 ): LayoutParagraph[] {
   const paragraphs = body.paragraphs ?? (body.text != null ? [body.text] : []);
-  let previousSpaceAfterPx = 0;
   // Live autonumbering counters, keyed by scheme; a non-list paragraph
   // breaks every run (PowerPoint restarts the series after plain text).
   const counters = new Map<string, number>();
@@ -116,7 +115,16 @@ export function textBlocks(
       explicit,
       inheritedParagraphProperties(body, explicit?.indentLevel ?? 0),
     );
+    const previousParagraph = paragraphIndex === 0 ? undefined : paragraphs[paragraphIndex - 1];
+    const previousProperties =
+      typeof previousParagraph === "string"
+        ? {}
+        : mergeParagraphProperties(
+            previousParagraph?.properties,
+            inheritedParagraphProperties(body, previousParagraph?.properties?.indentLevel ?? 0),
+          );
     const spaceAfterPx = ptToPx(props.spaceAfter ?? 0);
+    const previousSpaceAfterPx = ptToPx(previousProperties.spaceAfter ?? 0);
     const inline: LayoutInline[] = [];
     const kids = para.children ?? (para.text != null ? [para.text] : []);
     for (const kid of kids) {
@@ -164,7 +172,6 @@ export function textBlocks(
     const listEmu = marker ? BULLET_MARL_EMU + level : null;
     const leftEmu = props.marginIndent ?? listEmu;
     const firstEmu = props.indent ?? (listEmu != null ? -listEmu : undefined);
-    previousSpaceAfterPx = spaceAfterPx;
     return {
       kind: "paragraph",
       inline,
@@ -337,7 +344,7 @@ function runStyle(
 }
 
 function verticalAlignOf(baseline: number | `${number}%` | `-${number}%` | undefined) {
-  if (baseline == null) return {};
+  if (baseline == null || baseline === 0 || baseline === "0%") return {};
   const value = typeof baseline === "string" ? Number.parseFloat(baseline) : baseline;
   return { verticalAlign: value < 0 ? ("subscript" as const) : ("superscript" as const) };
 }

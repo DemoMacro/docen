@@ -2183,23 +2183,25 @@ describe("text bullet projection", () => {
   it("applies spaceBefore between paragraphs but not before the first", () => {
     const blocks = textBlocks(
       bodyOf([
-        { properties: { spaceBefore: 35.04 }, children: ["a"] },
+        { properties: { spaceAfter: 13.52, spaceBefore: 35.04 }, children: ["a"] },
         { properties: { spaceBefore: 6.41 }, children: ["b"] },
       ]),
     );
     expect(blocks[0]!.spacing?.beforePx).toBe(0);
-    expect(blocks[1]!.spacing?.beforePx).toBeCloseTo(ptToPx(6.41));
+    expect(blocks[1]!.spacing?.beforePx).toBeCloseTo(ptToPx(13.52 + 6.41));
   });
 
   it("projects baseline percentages as superscript and subscript", () => {
     const blocks = textBlocks(
       bodyOf([
+        { children: [{ text: "normal", baseline: 0 }] },
         { children: [{ text: "st", baseline: 30 }] },
         { children: [{ text: "nd", baseline: -25 }] },
       ]),
     );
-    expect(blocks[0]!.inline[0]).toMatchObject({ style: { verticalAlign: "superscript" } });
-    expect(blocks[1]!.inline[0]).toMatchObject({ style: { verticalAlign: "subscript" } });
+    expect(blocks[0]!.inline[0]).not.toHaveProperty("style.verticalAlign");
+    expect(blocks[1]!.inline[0]).toMatchObject({ style: { verticalAlign: "superscript" } });
+    expect(blocks[2]!.inline[0]).toMatchObject({ style: { verticalAlign: "subscript" } });
   });
 });
 

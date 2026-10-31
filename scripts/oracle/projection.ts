@@ -828,7 +828,7 @@ async function pptxFeatures(bytes) {
               output,
               page,
               (left + indent + marker.xPx) / projected.widthPx,
-              (top + item.yPx + line.yPx + (line.baselinePadPx ?? markerSize * 0.85) -
+              (top + item.yPx + line.yPx + (line.textEmPx ?? line.baselinePadPx ?? markerSize * 0.85) -
                 markerSize) / projected.heightPx,
               marker.widthPx * 0.55 / projected.widthPx,
               markerSize / projected.heightPx,
