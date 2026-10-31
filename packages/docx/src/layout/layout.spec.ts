@@ -1124,6 +1124,23 @@ describe("projectDocument blocks", () => {
     expect(blocks.map((b) => b.kind)).toEqual(["pageBreak"]);
   });
 
+  it("keeps the first-line indent only on the leg before a break", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            indent: { firstLine: 480 },
+            children: ["before", { pageBreak: true }, "after"],
+          },
+        },
+      ]),
+    );
+    expect(blocks.map((b) => b.kind)).toEqual(["paragraph", "pageBreak", "paragraph"]);
+    expect(blocks.map((b) => (b.kind === "paragraph" ? b.indent?.firstLinePx : undefined))).toEqual(
+      [32, undefined, 0],
+    );
+  });
+
   it("keeps a pageBreakBefore paragraph as one block", () => {
     const { blocks } = oneSection(doc([{ paragraph: { children: ["x"], pageBreakBefore: true } }]));
     expect(blocks).toHaveLength(1);

@@ -151,25 +151,34 @@ export function projectParagraphBlocks(
   }
   const out: LayoutBlock[] = [];
   let chunk: unknown[] = [];
-  const flush = (): void => {
+  let firstLineConsumed = false;
+  const flush = (resetFirstLine = false): void => {
     if (chunk.length === 0) return;
-    out.push(
-      projectParagraph({ ...(isRecord(p) ? p : {}), children: chunk } as BodyParagraph, ctx),
-    );
+    const paragraph = { ...(isRecord(p) ? p : {}), children: chunk } as BodyParagraph & {
+      indent?: { firstLine?: number };
+    };
+    if (resetFirstLine && isRecord(paragraph.indent)) {
+      paragraph.indent = { ...paragraph.indent, firstLine: 0 };
+    }
+    out.push(projectParagraph(paragraph, ctx));
     chunk = [];
   };
   for (const run of runs) {
     if (isRecord(run) && run.pageBreak === true) {
+      const hadContent = chunk.length > 0;
       flush();
+      if (hadContent) firstLineConsumed = true;
       out.push({ kind: "pageBreak" });
     } else if (isRecord(run) && run.columnBreak === true) {
+      const hadContent = chunk.length > 0;
       flush();
+      if (hadContent) firstLineConsumed = true;
       out.push({ kind: "columnBreak" });
     } else {
       chunk.push(run);
     }
   }
-  flush();
+  flush(firstLineConsumed);
   return out;
 }
 
