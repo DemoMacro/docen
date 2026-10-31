@@ -534,6 +534,53 @@ describe("projectDocument style cascade", () => {
     });
   });
 
+  it("projects an absolute standalone VML textbox at its paragraph anchor", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      roundrect: {
+                        style: {
+                          position: "absolute",
+                          marginLeft: "48.75pt",
+                          marginTop: "24.75pt",
+                          width: "138pt",
+                          height: "1in",
+                          zIndex: 251658240,
+                        },
+                        textbox: {
+                          txbxContent: "<w:p><w:r><w:t>legacy anchor</w:t></w:r></w:p>",
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.drawings).toHaveLength(1);
+    expect(paragraph.drawings?.[0]).toMatchObject({
+      anchor: {
+        horizontal: { relative: "column", offsetPx: 65 },
+        vertical: { relative: "paragraph", offsetPx: 33 },
+      },
+      width: 184,
+      height: 96,
+      members: [{ kind: "textBox", preset: "roundRect", blocks: [{}] }],
+    });
+    expect(paragraph.inline).toHaveLength(0);
+  });
+
   it("projects an OLE object's preview image", () => {
     const { blocks } = oneSection(
       doc([

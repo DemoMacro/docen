@@ -940,7 +940,7 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
       if (d) out.push(d);
     }
     if (isRecord(run.pict)) {
-      const d = projectVmlGroup(run.pict, ctx);
+      const d = projectVmlFloating(run.pict) ?? projectVmlGroup(run.pict, ctx);
       if (d) out.push(d);
     }
   };
@@ -956,9 +956,84 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
 
 /** A VML CSS length in projection px; parsed group styles keep points as
  *  strings, while child styles keep raw group-coordinate numbers. */
-function cssPt(value: unknown): number | undefined {
-  const match = /^(-?[\d.]+)pt$/.exec(typeof value === "string" ? value : "");
-  return match ? ptToPx(Number(match[1])) : undefined;
+function cssLength(value: unknown): number | undefined {
+  const match = /^(-?[\d.]+)(pt|in|cm|mm|px)$/.exec(typeof value === "string" ? value : "");
+  if (!match) return undefined;
+  const amount = Number(match[1] ?? 0);
+  const points =
+    match[2] === "in"
+      ? amount * 72
+      : match[2] === "cm"
+        ? amount / 0.3527777778
+        : match[2] === "mm"
+          ? amount / 3.527777778
+          : match[2] === "px"
+            ? amount * 0.75
+            : amount;
+  return ptToPx(points);
+}
+
+/** The VML shape behind a standalone text container, if one is present. */
+function vmlTextboxShape(value: unknown): Rec | undefined {
+  if (!isRecord(value)) return undefined;
+  for (const candidate of [value.shape, value.roundrect, value.oval]) {
+    if (isRecord(candidate) && isRecord(candidate.textbox)) return candidate;
+  }
+  return undefined;
+}
+
+/** A standalone absolute `v:shape`/`v:roundrect`/`v:oval` with a textbox.
+ *  Word anchors it to the hosting paragraph's column/text axes; the CSS
+ *  margins are the anchor offsets and the extent is the text container. */
+function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
+  const leaf = Array.isArray(pict.children)
+    ? pict.children
+        .map((child) => (isRecord(child) ? child : undefined))
+        .find((child) => child != null && vmlTextboxShape(child) != null)
+    : undefined;
+  if (leaf == null) return undefined;
+  const shape = vmlTextboxShape(leaf)!;
+  const style = isRecord(shape.style) ? shape.style : {};
+  const width = cssLength(style.width);
+  const height = cssLength(style.height);
+  const texts = vmlTexts(shape);
+  if (width == null || height == null || texts.length === 0) return undefined;
+  const preset = isRecord(leaf.oval) ? "ellipse" : isRecord(leaf.roundrect) ? "roundRect" : "rect";
+  const member: LayoutDrawingMember = {
+    kind: "textBox",
+    x: 0,
+    y: 0,
+    width,
+    height,
+    preset,
+    fill: str(shape.fillcolor)?.replace(/^#/, "") ?? "FFFFFF",
+    line: {
+      px: ptToPx(0.75),
+      color: str(shape.strokecolor)?.replace(/^#/, "") ?? "000000",
+    },
+    insets: {
+      left: ptToPx(7.2),
+      top: ptToPx(3.6),
+      right: ptToPx(7.2),
+      bottom: ptToPx(3.6),
+    },
+    blocks: texts.map((text) => ({
+      kind: "paragraph" as const,
+      inline: [{ kind: "text" as const, text, style: { family: {}, sizePx: ptToPx(11) } }],
+      align: "left" as const,
+    })),
+  };
+  const zIndex = num(style.zIndex);
+  return {
+    anchor: {
+      horizontal: { relative: "column", offsetPx: cssLength(style.marginLeft) ?? 0 },
+      vertical: { relative: "paragraph", offsetPx: cssLength(style.marginTop) ?? 0 },
+    },
+    width,
+    height,
+    members: [member],
+    ...(zIndex == null ? {} : { zIndex }),
+  };
 }
 
 function commaPair(value: unknown): [number, number] | undefined {
@@ -977,8 +1052,8 @@ function projectVmlGroup(pict: Rec, ctx: ProjectContext): LayoutDrawing | undefi
     : undefined;
   if (!isRecord(group)) return undefined;
   const style = isRecord(group.style) ? group.style : {};
-  const width = cssPt(style.width);
-  const height = cssPt(style.height);
+  const width = cssLength(style.width);
+  const height = cssLength(style.height);
   const origin = commaPair(group.coordorigin) ?? [0, 0];
   const extent = commaPair(group.coordsize);
   if (width == null || height == null || extent == null) return undefined;
@@ -1044,8 +1119,8 @@ function projectVmlGroup(pict: Rec, ctx: ProjectContext): LayoutDrawing | undefi
   if (members.length === 0) return undefined;
   return {
     anchor: {
-      horizontal: { relative: "column", offsetPx: cssPt(style.marginLeft) ?? 0 },
-      vertical: { relative: "paragraph", offsetPx: cssPt(style.marginTop) ?? 0 },
+      horizontal: { relative: "column", offsetPx: cssLength(style.marginLeft) ?? 0 },
+      vertical: { relative: "paragraph", offsetPx: cssLength(style.marginTop) ?? 0 },
     },
     width,
     height,
