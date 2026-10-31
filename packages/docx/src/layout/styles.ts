@@ -107,6 +107,8 @@ export interface RunStyle {
   underlineColor?: string;
   strikethrough?: boolean;
   verticalAlign?: "superscript" | "subscript";
+  allCaps?: boolean;
+  smallCaps?: boolean;
 }
 
 /** rPr (a run's own, or the ¶-mark/paragraph default) → resolved fields.
@@ -148,5 +150,7 @@ export function runStyleOf(rPr: Rec, themeColors?: ThemeColors): RunStyle {
       rPr.verticalAlign === "superscript" || rPr.verticalAlign === "subscript"
         ? rPr.verticalAlign
         : undefined,
+    allCaps: tri(rPr.allCaps),
+    smallCaps: tri(rPr.smallCaps),
   };
 }

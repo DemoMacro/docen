@@ -33,6 +33,11 @@ export interface LayoutTextStyle {
    *  Word's shading button paints on selected text. A highlight (same box,
    *  Word's palette) wins when both are present, per OOXML precedence. */
   shadingFill?: string;
+  /** Word displays every letter as uppercase (w:caps). Layout transforms the
+   *  projected text so measurement, PDF projection and paint share one source. */
+  allCaps?: boolean;
+  /** Word displays lowercase letters as small uppercase (w:smallCaps). */
+  smallCaps?: boolean;
 }
 
 /** a:srcRect crop as fractions of the image edge (0-1, each side inward);

@@ -1,6 +1,7 @@
 import type { LayoutBlock } from "@docen/layout";
 import type {
   DocumentOptions,
+  FrameOptions,
   HorizontalPositionOptions,
   ParagraphChild,
   ParagraphStyleOptions,
@@ -646,6 +647,78 @@ describe("projectDocument style cascade", () => {
     expect(para.inline.map((inline) => (inline.kind === "text" ? inline.text : null))).toEqual([
       "shown",
     ]);
+  });
+
+  it("projects all-caps runs as their displayed uppercase text", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              { text: "Word", allCaps: true },
+              { text: "word", allCaps: false },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline.map((inline) => (inline.kind === "text" ? inline.text : null))).toEqual([
+      "WORD",
+      "word",
+    ]);
+    expect(
+      para.inline.map((inline) => (inline.kind === "text" ? inline.style.allCaps : null)),
+    ).toEqual([true, false]);
+  });
+
+  it("projects paragraph frames as anchored text boxes", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: ["Hello frame"],
+            border: {
+              top: { style: "single", color: "auto", size: 12, space: 1 },
+              right: { style: "single", color: "auto", size: 12, space: 1 },
+              bottom: { style: "single", color: "auto", size: 12, space: 1 },
+              left: { style: "single", color: "auto", size: 12, space: 1 },
+            },
+            frame: {
+              wrap: "around",
+              type: "absolute",
+              position: { x: 3136, y: 348 },
+              anchor: { horizontal: "page", vertical: "text" },
+              space: { horizontal: 141, vertical: 0 },
+              width: 5101,
+              height: 2089,
+            } satisfies FrameOptions,
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline).toHaveLength(0);
+    expect(para.drawings).toHaveLength(1);
+    expect(para.drawings?.[0]?.width).toBeCloseTo(5101 / 15, 5);
+    expect(para.drawings?.[0]?.height).toBeCloseTo(2089 / 15, 5);
+    expect(para.drawings?.[0]?.wrap).toBe("square");
+    expect(para.drawings?.[0]?.anchor.horizontal).toEqual({
+      relative: "page",
+      offsetPx: 3136 / 15,
+    });
+    expect(para.drawings?.[0]?.anchor.vertical).toEqual({
+      relative: "paragraph",
+      offsetPx: 348 / 15,
+    });
+    const member = para.drawings?.[0]?.members[0];
+    expect(member).toMatchObject({ kind: "textBox" });
+    expect(member?.width).toBeCloseTo(5101 / 15, 5);
+    expect(member?.height).toBeCloseTo(2089 / 15, 5);
+    if (member?.kind !== "textBox") throw new Error("expected text box");
+    expect(member.blocks[0]).toMatchObject({ inline: [{ kind: "text", text: "Hello frame" }] });
   });
 
   it("numbers list markers in document order with per-format composition", () => {

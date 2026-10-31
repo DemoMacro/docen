@@ -6,6 +6,9 @@ import {
   ptToPx,
   twipToPx,
   type LayoutInline,
+  type LayoutDrawing,
+  type LayoutDrawingLine,
+  type LayoutDrawingMember,
   type LayoutLineHeight,
   type LayoutParagraph,
   type LayoutParagraphBorderEdge,
@@ -49,7 +52,83 @@ function toLineHeight(line: number | undefined, rule: unknown): LayoutLineHeight
   return { rule: "multiple", factor: line / 240 };
 }
 
+/** A paragraph text frame (w:framePr) is an absolutely positioned box, not
+ *  flow content. Reusing the drawing pipeline gives it page/margin anchoring,
+ *  wrapping and the same text-box painter as DrawingML shapes. */
+function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undefined {
+  const widthTw = measureTwip(frame.width);
+  const heightTw = measureTwip(frame.height);
+  const position = isRecord(frame.position) ? frame.position : {};
+  const anchor = isRecord(frame.anchor) ? frame.anchor : {};
+  if (widthTw == null || heightTw == null) return undefined;
+  const px = (tw: number | undefined): number | undefined =>
+    tw == null ? undefined : twipToPx(tw);
+  const space = (axis: "horizontal" | "vertical"): number | undefined => {
+    if (typeof frame.space === "number") return frame.space;
+    if (!isRecord(frame.space)) return undefined;
+    return measureTwip(frame.space[axis]);
+  };
+  const horizontal = str(anchor.horizontal);
+  const vertical = str(anchor.vertical);
+  const border =
+    inner.borders?.bottom ?? inner.borders?.top ?? inner.borders?.left ?? inner.borders?.right;
+  const line: LayoutDrawingLine | undefined =
+    border && border.style !== "nil" && border.style !== "none" && border.px
+      ? { px: border.px, color: border.color }
+      : undefined;
+  const member: LayoutDrawingMember = {
+    kind: "textBox",
+    x: 0,
+    y: 0,
+    width: twipToPx(widthTw),
+    height: twipToPx(heightTw),
+    insets: {
+      left: px(space("horizontal")),
+      right: px(space("horizontal")),
+      top: px(space("vertical")),
+      bottom: px(space("vertical")),
+    },
+    line,
+    blocks: [{ ...inner, borders: undefined }],
+  };
+  return {
+    anchor: {
+      horizontal: {
+        relative: horizontal === "page" ? "page" : "column",
+        offsetPx: px(measureTwip(position.x)),
+      },
+      vertical: {
+        relative: vertical === "page" ? "page" : vertical === "margin" ? "topMargin" : "paragraph",
+        offsetPx: px(measureTwip(position.y)),
+      },
+    },
+    width: twipToPx(widthTw),
+    height: twipToPx(heightTw),
+    members: [member],
+    wrap: frame.wrap === "around" ? "square" : undefined,
+    distances: {
+      left: px(space("horizontal")),
+      right: px(space("horizontal")),
+      top: px(space("vertical")),
+      bottom: px(space("vertical")),
+    },
+  };
+}
+
 export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutParagraph {
+  if (isRecord(p) && isRecord(p.frame)) {
+    const inner = projectParagraph({ ...p, frame: undefined }, ctx);
+    const drawing = frameDrawing(p.frame, inner);
+    if (drawing) {
+      return {
+        ...inner,
+        inline: [],
+        drawings: [drawing],
+        spacing: { beforePx: 0, afterPx: 0, lineHeight: { rule: "exact", px: 0 } },
+        borders: undefined,
+      };
+    }
+  }
   const pPr: Rec = isRecord(p) ? p : {};
   const styleId = str(pPr.style) ?? str(pPr.heading);
   const chain = styleChainOf(ctx.styles, styleId);

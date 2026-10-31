@@ -209,11 +209,21 @@ export function projectRuns(
       letterSpacingPx:
         own.characterSpacingTw != null ? twipToPx(own.characterSpacingTw) : defRun.letterSpacingPx,
       verticalAlign: own.verticalAlign ?? defRun.verticalAlign,
+      allCaps: own.allCaps ?? defRun.allCaps,
+      smallCaps: own.smallCaps ?? defRun.smallCaps,
     };
+  };
+  const displayedText = (style: LayoutTextStyle, text: string): string => {
+    // Word transforms the displayed glyphs, not the stored text. Transform
+    // here so wrapping, the PDF projection and paint all measure the display
+    // string without a painter-side transform.
+    return style.allCaps ? text.toUpperCase() : text;
   };
   const pushText = (text: string, rPr: Rec): void => {
     if (!text) return;
-    if (textStyleOf(rPr).hidden) return;
+    const style = textStyleOf(rPr);
+    if (style.hidden) return;
+    const displayed = displayedText(style, text);
     // Read per atom — openComments mutates as the walk opens/closes ranges.
     const commentIds =
       openComments && openComments.size > 0 ? [...openComments].sort((a, b) => a - b) : undefined;
@@ -223,8 +233,8 @@ export function projectRuns(
     const combine = combineOf(rPr, text);
     out.push({
       kind: "text",
-      text,
-      style: textStyleOf(rPr),
+      text: displayed,
+      style,
       commentIds,
       ...(combine ? { combine } : {}),
     });
@@ -248,7 +258,7 @@ export function projectRuns(
       : {};
     if (ctx.showFieldCodes && raw) {
       // Alt+F9: the instruction verbatim in place of every result.
-      out.push({ kind: "text", text: raw, style, ...descriptor });
+      out.push({ kind: "text", text: displayedText(style, raw), style, ...descriptor });
     } else if (
       instr.startsWith("PAGE") &&
       !instr.startsWith("PAGES") &&
@@ -270,7 +280,7 @@ export function projectRuns(
       // Emit the atom even for an empty cache: the render pass and the update
       // commands resolve the field from its descriptor, and Word keeps the
       // (empty) field mark too.
-      out.push({ kind: "text", text: cached ?? "", style, ...descriptor });
+      out.push({ kind: "text", text: displayedText(style, cached ?? ""), style, ...descriptor });
     } else if (cached) {
       pushText(cached, rPr);
     }
