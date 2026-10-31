@@ -775,10 +775,9 @@ function drawingAnchorOf(
     wrap,
     wrapSide,
     contour,
-    // Word 2013+ honors behindDoc for wrapNone anchors only: a wrapped box
-    // (square/tight/through/topAndBottom) always paints opaque in front of
-    // the text, regardless of the attribute.
-    behind: wrap == null ? f.behindDocument === true || undefined : undefined,
+    // behindDoc keeps a shape in the behind-text paint layer; Word/WPS do not
+    // additionally use that shape as a text exclusion when wrapping is set.
+    behind: f.behindDocument === true || undefined,
     zIndex: typeof f.zIndex === "number" ? f.zIndex : undefined,
     distances,
   };

@@ -816,6 +816,14 @@ describe("layoutFlow float wraps", () => {
     expect(paras(pages)[0][1].lines).toHaveLength(1);
   });
 
+  it("keeps a behind-text wrapping drawing out of the flow", () => {
+    const behind = drawing(0, 0, 200, 40, "square");
+    behind.behind = true;
+    const pages = flow([para(1, { drawings: [behind] }), wrapPara(24)], 300);
+    expect(pages[0].items[1].yPx).toBe(20);
+    expect(paras(pages)[0][1].lines).toHaveLength(1);
+  });
+
   it("pads a square zone by the anchor's wrap distances (distL/distR)", () => {
     // Without distances the 200px box leaves 100px (12 atoms per line); with
     // 10px pads each side the zone widens to 220px — 80px usable, 10 atoms,

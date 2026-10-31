@@ -2273,7 +2273,7 @@ describe("projectDocument drawings", () => {
     expect(drawing.distances).toEqual({ left: 12, right: 12 });
   });
 
-  it("honors behindDoc for wrapNone anchors only (Word 2013+ rule)", () => {
+  it("keeps behindDoc drawings behind wrapped text", () => {
     const behindOf = (wrapType: "square" | "topAndBottom" | undefined): boolean | undefined => {
       const { blocks } = oneSection(
         doc([
@@ -2308,10 +2308,8 @@ describe("projectDocument drawings", () => {
       if (para?.kind !== "paragraph") throw new Error("expected paragraph");
       return para.drawings?.[0]?.behind;
     };
-    // A wrapped box paints opaque in front regardless of the attribute.
-    expect(behindOf("square")).toBeUndefined();
-    expect(behindOf("topAndBottom")).toBeUndefined();
-    // Only wrapNone keeps the behind-text layer.
+    expect(behindOf("square")).toBe(true);
+    expect(behindOf("topAndBottom")).toBe(true);
     expect(behindOf(undefined)).toBe(true);
   });
 
