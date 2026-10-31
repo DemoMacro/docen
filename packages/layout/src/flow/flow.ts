@@ -865,14 +865,7 @@ class Flow {
     // The page replay queue: raws re-wrap, and push's overflow path records
     // the keepNext pulls it moves here as pre-laid ops.
     this.pageOps.push({ raw: block });
-    let laid = layoutBlock(block, this.col.widthPx, this.ctx, this.measurer);
-    if (
-      block.kind === "paragraph" &&
-      block.sectionEnd === "continuous" &&
-      laid.kind === "paragraph"
-    ) {
-      laid = { ...laid, heightPx: 0 };
-    }
+    const laid = layoutBlock(block, this.col.widthPx, this.ctx, this.measurer);
     if (this.tryPlace(laid)) return;
     // Blocked by a band rather than the page bottom: resume below the band.
     if (this.dodgeBands()) {

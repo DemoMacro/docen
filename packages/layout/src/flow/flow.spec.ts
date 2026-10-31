@@ -211,11 +211,11 @@ describe("layoutFlow", () => {
     expect(last!.yPx).toBe(80);
   });
 
-  it("lays a continuous section marker as a zero-height row", () => {
+  it("lays a continuous section marker with its paragraph-mark height", () => {
     const pages = flow([para(1), para(1, { sectionEnd: "continuous" })], 300);
     expect(pages).toHaveLength(1);
     const [, mark] = pages[0].items;
-    expect(mark!.block.heightPx).toBe(0);
+    expect(mark!.block.heightPx).toBe(20);
     expect(mark!.yPx).toBe(20);
   });
 
