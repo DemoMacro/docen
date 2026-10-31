@@ -55,8 +55,10 @@ export const pick = (layers: Rec[], key: string): unknown => {
 };
 
 /** The cascaded w:jc value → the engine's alignment (undefined → left). */
-export function alignOf(jc: unknown): LayoutParagraph["align"] {
+export function alignOf(jc: unknown, bidirectional = false): LayoutParagraph["align"] {
   if (typeof jc !== "string") return undefined;
+  if (jc === "start") return bidirectional ? "right" : "left";
+  if (jc === "end") return bidirectional ? "left" : "right";
   return jc in ALIGN_TO_LAYOUT ? ALIGN_TO_LAYOUT[jc as keyof typeof ALIGN_TO_LAYOUT] : undefined;
 }
 

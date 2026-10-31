@@ -279,6 +279,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   const rightPx =
     charsPx(dInd.rightChars ?? dInd.endChars) ??
     twipToPx(measureTwip(ind("right") ?? ind("end")) ?? 0);
+  const bidirectional = pick([pPr, chainPPr, docPPr], "bidirectional") === true;
   const indent = {
     leftPx: directLeftPx ?? levelLeftPx ?? styleLeftPx ?? undefined,
     rightPx: rightPx || undefined,
@@ -399,7 +400,9 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     markSizePx: markSize != null ? ptToPx(markSize) : undefined,
     defaultTextStyle,
     snapToGrid: typeof pPr.snapToGrid === "boolean" ? pPr.snapToGrid : null,
-    align: alignOf(pick([pPr, chainPPr, docPPr], "alignment")),
+    align:
+      alignOf(pick([pPr, chainPPr, docPPr], "alignment"), bidirectional) ??
+      (bidirectional ? "right" : undefined),
     keepLines: pPr.keepLines === true || chainPPr.keepLines === true,
     keepNext: pPr.keepNext === true || chainPPr.keepNext === true,
     widowControl: pick([pPr, chainPPr], "widowControl") !== false,

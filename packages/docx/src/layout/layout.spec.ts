@@ -998,6 +998,29 @@ describe("projectDocument style cascade", () => {
     expect(block.indent).toEqual({ leftPx: 24, firstLinePx: -24 });
   });
 
+  it("lays out bidirectional paragraphs from the logical start edge", () => {
+    const project = (alignment?: "start" | "end") =>
+      oneSection(
+        doc([
+          {
+            paragraph: {
+              bidirectional: true,
+              ...(alignment ? { alignment } : {}),
+              children: ["text"],
+            },
+          },
+        ]),
+      ).blocks[0];
+    const align = (alignment?: "start" | "end") => {
+      const block = project(alignment);
+      if (block?.kind !== "paragraph") throw new Error("expected paragraph");
+      return block.align;
+    };
+    expect(align()).toBe("right");
+    expect(align("start")).toBe("right");
+    expect(align("end")).toBe("left");
+  });
+
   it("displays an unreached ancestor level at its start value", () => {
     const child = (level: number): SectionChild => ({
       paragraph: { numbering: { reference: "primary", level }, children: ["item"] },
