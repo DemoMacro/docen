@@ -716,7 +716,8 @@ async function docxFeatures(bytes) {
   const formatNumber = layout.formatNumber;
   const pageNumberValue = (page, offset) => page + (offset ?? 0);
   laid.pages.forEach((page, index) => {
-    const section = projected.sections[laid.sectionOfPage[index] ?? 0];
+    const sectionIndex = laid.sectionOfPage[index] ?? 0;
+    const section = projected.sections[sectionIndex];
     const flow = section?.flow ?? {};
     const width = flow.pageWidthPx ?? 794;
     const height = flow.pageHeightPx ?? 1123;
@@ -726,7 +727,7 @@ async function docxFeatures(bytes) {
       output,
       index,
       section,
-      laidFurniture[index],
+      laidFurniture[sectionIndex],
       width,
       height,
       { pageNumber, pageCount: output.pageCount },

@@ -56,7 +56,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         const gap =
           candidate.source === "table" && line.source === "table"
             ? Math.max(0.002, line.height * 4.3)
-            : 0.35;
+            : 0.1;
         const sameVisualRow =
           Math.abs(candidate.center - center) <= height * 0.3 ||
           Math.abs(candidate.top - line.top) <= Math.min(candidate.height, line.height) * 0.55;
