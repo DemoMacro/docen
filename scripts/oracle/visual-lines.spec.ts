@@ -88,4 +88,18 @@ describe("oracle visual line coalescing", () => {
 
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["Title", "5"]);
   });
+
+  it("joins separated shape labels on one visual row", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        { page: 1, text: "A", left: 0.05, top: 0.2, width: 0.01, height: 0.03 },
+        { page: 1, text: "B", left: 0.2, top: 0.2, width: 0.01, height: 0.03 },
+        { page: 1, text: "C", left: 0.45, top: 0.2, width: 0.01, height: 0.03 },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["A B C"]);
+  });
 });
