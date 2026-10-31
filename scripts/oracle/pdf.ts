@@ -7,6 +7,7 @@ export interface StructuredTextLine {
   top: number;
   width: number;
   height: number;
+  source?: "table";
 }
 
 export interface StructuredPdf {

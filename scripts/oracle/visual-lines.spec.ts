@@ -9,8 +9,24 @@ describe("oracle visual line coalescing", () => {
       pageCount: 1,
       pages: [{ page: 1, width: 794, height: 1123 }],
       lines: [
-        { page: 1, text: "00", left: 0.1, top: 0.1, width: 0.04, height: 0.02 },
-        { page: 1, text: "01", left: 0.3, top: 0.101, width: 0.04, height: 0.02 },
+        {
+          page: 1,
+          text: "00",
+          left: 0.1,
+          top: 0.1,
+          width: 0.04,
+          height: 0.02,
+          source: "table",
+        },
+        {
+          page: 1,
+          text: "01",
+          left: 0.3,
+          top: 0.101,
+          width: 0.04,
+          height: 0.02,
+          source: "table",
+        },
         { page: 1, text: "next", left: 0.1, top: 0.15, width: 0.1, height: 0.02 },
       ],
     };
@@ -45,6 +61,19 @@ describe("oracle visual line coalescing", () => {
     };
 
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["first", "second"]);
+  });
+
+  it("drops duplicated shadow copies of the same text", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        { page: 1, text: "Label", left: 0.2, top: 0.2, width: 0.1, height: 0.03 },
+        { page: 1, text: "Label", left: 0.201, top: 0.201, width: 0.1, height: 0.03 },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines).toHaveLength(1);
   });
 
   it("keeps chart titles away from same-band axis ticks", () => {

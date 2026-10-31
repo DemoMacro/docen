@@ -8,6 +8,7 @@ interface LineGroup {
   center: number;
   height: number;
   text: string[];
+  source?: "table";
 }
 
 function extendGroup(group: LineGroup, line: StructuredTextLine): void {
@@ -18,6 +19,7 @@ function extendGroup(group: LineGroup, line: StructuredTextLine): void {
   group.height = Math.max(group.height, line.height);
   group.center = Math.max(group.center, line.top + line.height / 2);
   group.text.push(line.text);
+  group.source = line.source;
 }
 
 function emit(group: LineGroup, page: number): StructuredTextLine {
@@ -38,18 +40,43 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
     const pageLines = input.lines
       .filter((line) => line.page === pageInfo.page)
       .sort((left, right) => left.left - right.left);
+    const uniqueLines = pageLines.filter((line, index) => {
+      return !pageLines.slice(0, index).some((previous) => {
+        if (previous.text !== line.text) return false;
+        const overlapX =
+          Math.min(previous.left + previous.width, line.left + line.width) -
+          Math.max(previous.left, line.left);
+        const overlapY =
+          Math.min(previous.top + previous.height, line.top + line.height) -
+          Math.max(previous.top, line.top);
+        return (
+          overlapX >= Math.min(previous.width, line.width) * 0.5 &&
+          overlapY >= Math.min(previous.height, line.height) * 0.5
+        );
+      });
+    });
     const groups: LineGroup[] = [];
 
-    for (const line of pageLines) {
+    for (const line of uniqueLines) {
       const height = line.height * 0.6;
       const center = line.top + line.height / 2;
       const gap = Math.max(0.002, line.height * 1.5);
       const group = groups.find((candidate) => {
+        const sameVisualRow =
+          Math.abs(candidate.center - center) <= height * 0.3 ||
+          Math.abs(candidate.top - line.top) <= height * 0.3;
+        if (candidate.source === "table" && line.source === "table") {
+          return (
+            sameVisualRow &&
+            Math.min(candidate.bottom, line.top + line.height) -
+              Math.max(candidate.top, line.top) >=
+              Math.min(candidate.height, line.height) * 0.5
+          );
+        }
         return (
-          (Math.abs(candidate.center - center) <= height * 0.3 ||
-            (candidate.right >= line.left - gap &&
-              line.left + line.width >= candidate.left - gap &&
-              Math.abs(candidate.top - line.top) <= height * 0.3)) &&
+          candidate.right >= line.left - gap &&
+          line.left + line.width >= candidate.left - gap &&
+          sameVisualRow &&
           Math.min(candidate.bottom, line.top + line.height) - Math.max(candidate.top, line.top) >=
             Math.min(candidate.height, line.height) * 0.5
         );
@@ -66,6 +93,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         center,
         height: line.height,
         text: [line.text],
+        ...(line.source ? { source: line.source } : {}),
       });
     }
 

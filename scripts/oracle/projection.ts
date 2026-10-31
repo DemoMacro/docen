@@ -96,10 +96,37 @@ function bytesOf(base64) {
   return bytes;
 }
 
-function pushLine(output, page, left, top, width, height, text) {
+function pushLine(output, page, left, top, width, height, text, source) {
   const clean = text.replace(/\\s+/g, " ").trim();
   if (!clean || width <= 0 || height <= 0) return;
-  output.lines.push({ page, left, top, width, height, text: clean });
+  output.lines.push({
+    page,
+    left,
+    top,
+    width,
+    height,
+    text: clean,
+    ...(source ? { source } : {}),
+  });
+}
+
+function inlineSegments(items, size) {
+  const segments = [];
+  let current = [];
+  for (const item of items) {
+    const previous = current.at(-1);
+    if (previous) {
+      const gap = item.xPx - (previous.xPx + previous.widthPx);
+      const baseline = Math.abs((item.yPx ?? 0) - (previous.yPx ?? 0));
+      if (gap > size * 2.5 || baseline > size * 0.45) {
+        segments.push(current);
+        current = [];
+      }
+    }
+    current.push(item);
+  }
+  if (current.length) segments.push(current);
+  return segments;
 }
 
 function collectLaidStack(
@@ -112,6 +139,7 @@ function collectLaidStack(
   originY,
   fields,
   measurer,
+  source,
 ) {
   for (const item of stack) {
     collectLaidBlock(
@@ -124,6 +152,7 @@ function collectLaidStack(
       originY + item.yPx,
       fields,
       measurer,
+      source,
     );
   }
 }
@@ -138,6 +167,7 @@ function collectLaidBlock(
   originY,
   fields,
   measurer,
+  source,
 ) {
   if (block.kind === "paragraph") {
     for (const line of block.lines) {
@@ -153,22 +183,40 @@ function collectLaidBlock(
       const size = Math.max(
         ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
       );
-      pushLine(
-        output,
-        page,
-        lineLeft / width,
-        (originY + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) / height,
-        (right - lineLeft) / width,
-        size / height,
-        textItems.map((item) => item.field === "page"
-          ? fields?.pageNumber ?? "0"
-          : item.field === "numPages"
-            ? fields?.pageCount ?? "0"
-            : item.text).join(" "),
-      );
+      for (const segment of inlineSegments(textItems, size)) {
+        const segmentLeft = Math.min(...segment.map((item) => originX + indent + item.xPx));
+        const segmentRight = Math.max(
+          ...segment.map((item) => originX + indent + item.xPx + item.widthPx),
+        );
+        pushLine(
+          output,
+          page,
+          segmentLeft / width,
+          (originY + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) / height,
+          (segmentRight - segmentLeft) / width,
+          size / height,
+          segment.map((item) => item.field === "page"
+            ? fields?.pageNumber ?? "0"
+            : item.field === "numPages"
+              ? fields?.pageCount ?? "0"
+              : item.text).join(" "),
+          source,
+        );
+      }
     }
     for (const drawing of block.drawings ?? []) {
-      collectDrawingText(drawing, output, page, width, height, originX, originY, fields, measurer);
+      collectDrawingText(
+        drawing,
+        output,
+        page,
+        width,
+        height,
+        originX,
+        originY,
+        fields,
+        measurer,
+        source,
+      );
     }
     return;
   }
@@ -198,6 +246,7 @@ function collectLaidBlock(
           cellY,
           fields,
           measurer,
+          "table",
         );
         col += cell.colspan;
       }
@@ -215,6 +264,7 @@ function collectLaidBlock(
       originY,
       fields,
       measurer,
+      source,
     );
   }
 }
@@ -229,6 +279,7 @@ function collectDrawingText(
   originY,
   fields,
   measurer,
+  source,
 ) {
   const left = drawing.pinned?.x ?? originX + (drawing.anchor.horizontal.offsetPx ?? 0);
   const top = drawing.pinned?.y ?? originY + (drawing.anchor.vertical.offsetPx ?? 0);
@@ -256,6 +307,7 @@ function collectDrawingText(
       boxTop,
       fields,
       measurer,
+      source,
     );
   }
 }
@@ -444,6 +496,19 @@ async function docxFeatures(bytes) {
       { pageNumber, pageCount: output.pageCount },
       measurer,
     );
+    if (page.footnotes) {
+      collectLaidStack(
+        page.footnotes.items,
+        output,
+        index + 1,
+        width,
+        height,
+        flow.contentLeftPx ?? 0,
+        (flow.contentTopPx ?? 0) + page.footnotes.yPx,
+        { pageNumber, pageCount: output.pageCount },
+        measurer,
+      );
+    }
   });
   return output;
 }
@@ -470,13 +535,16 @@ async function pptxFeatures(bytes) {
       }
       if (member.kind === "table") {
         collectLaidBlock(
-          member.table,
+          layout.layoutTable(member.table, member.width, undefined, measurer),
           output,
           page,
           projected.widthPx,
           projected.heightPx,
           member.x,
           member.y,
+          undefined,
+          measurer,
+          "table",
         );
         continue;
       }
@@ -514,19 +582,25 @@ async function pptxFeatures(bytes) {
             const size = Math.max(
               ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
             );
-            pushLine(
-              output,
-              page,
-              lineLeft / projected.widthPx,
-              (top + item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) /
-                projected.heightPx,
-              (right - lineLeft) / projected.widthPx,
-              size / projected.heightPx,
-              [...textItems]
-                .sort((left, right) => left.xPx - right.xPx)
-                .map((text) => text.text)
-                .join(" "),
-            );
+            for (const segment of inlineSegments(textItems, size)) {
+              const segmentLeft = Math.min(...segment.map((text) => left + indent + text.xPx));
+              const segmentRight = Math.max(
+                ...segment.map((text) => left + indent + text.xPx + text.widthPx),
+              );
+              pushLine(
+                output,
+                page,
+                segmentLeft / projected.widthPx,
+                (top + item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) /
+                  projected.heightPx,
+                (segmentRight - segmentLeft) / projected.widthPx,
+                size / projected.heightPx,
+                [...segment]
+                  .sort((left, right) => left.xPx - right.xPx)
+                  .map((text) => text.text)
+                  .join(" "),
+              );
+            }
           }
           for (const formula of mathItems) {
             for (const part of formula.parts ?? []) {
