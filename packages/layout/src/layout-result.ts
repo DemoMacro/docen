@@ -12,6 +12,7 @@ import type {
   LayoutIndent,
   LayoutInline,
   LayoutLineHeight,
+  LayoutMathPart,
   LayoutParagraph,
   LayoutParagraphBorderEdge,
   LayoutRuby,
@@ -70,6 +71,7 @@ export interface LaidOutMathItem {
   widthPx: number;
   heightPx: number;
   label: string;
+  parts?: LayoutMathPart[];
 }
 
 export type LaidOutLineItem =

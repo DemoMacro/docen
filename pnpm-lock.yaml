@@ -192,6 +192,9 @@ importers:
       '@office-open/pptx':
         specifier: 0.15.1
         version: 0.15.1
+      '@office-open/xml':
+        specifier: 0.15.1
+        version: 0.15.1
 
   packages/pretext: {}
 

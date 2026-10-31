@@ -129,13 +129,13 @@ export type LayoutInline =
   | { kind: "break" }
   | { kind: "tab"; toPx?: number }
   | {
-      /** An OMML formula (m:oMath) the engine does not lay out yet: a fixed
-       *  unbreakable placeholder box carrying a short structural label (the
-       *  renderer draws it as a dashed slot, Word's empty-argument look). */
+      /** An OMML formula as an unbreakable box. Text parts carry explicit
+       *  offsets for simple fractions; absence keeps the placeholder slot. */
       kind: "math";
       label: string;
       widthPx: number;
       heightPx: number;
+      parts?: LayoutMathPart[];
     }
   | {
       kind: "picture";
@@ -167,6 +167,13 @@ export type LayoutInline =
       /** The picture's outline stroke (pic:spPr a:ln) — Word's picture border. */
       line?: LayoutDrawingLine;
     };
+
+export interface LayoutMathPart {
+  text: string;
+  xPx: number;
+  yPx: number;
+  fontSizePx: number;
+}
 
 /** A text atom's painted label — the shared field-display contract the
  *  projection, the render resolve pass and the painter all read: the render

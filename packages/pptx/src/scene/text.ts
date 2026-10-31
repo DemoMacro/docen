@@ -20,6 +20,7 @@ import type {
 } from "@office-open/core/drawing";
 import type { ColorMappingOptions } from "@office-open/core/theme";
 
+import { mathInline } from "./math";
 import { shapeFillOf } from "./shape-fill";
 import type { TableStyleRegions, ThemeColors } from "./table-style";
 
@@ -123,7 +124,10 @@ export function textBlocks(
           style: runStyle(kid.properties, context, props),
         });
       } else {
-        if ("content" in kid) continue;
+        if ("content" in kid) {
+          inline.push(mathInline(kid.content, runStyle(undefined, context, props)));
+          continue;
+        }
         inline.push({ kind: "text", text: kid.text ?? "", style: runStyle(kid, context, props) });
       }
     }

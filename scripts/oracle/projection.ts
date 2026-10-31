@@ -504,27 +504,44 @@ async function pptxFeatures(bytes) {
           const indent = (block.indent?.leftPx ?? 0) +
             (line.firstLineIndentPx ?? 0) + (line.xOffsetPx ?? 0);
           const textItems = line.items.filter((item) => item.kind === "text");
-          if (textItems.length === 0) continue;
+          const mathItems = line.items.filter((item) => item.kind === "math");
+          if (textItems.length === 0 && mathItems.length === 0) continue;
           const lineLeft = Math.min(...textItems.map((item) => left + indent + item.xPx));
           const right = Math.max(
             ...textItems.map((item) => left + indent + item.xPx + item.widthPx),
           );
-          const size = Math.max(
-            ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
-          );
-          pushLine(
-            output,
-            page,
-            lineLeft / projected.widthPx,
-            (top + item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) /
-              projected.heightPx,
-            (right - lineLeft) / projected.widthPx,
-            size / projected.heightPx,
-            [...textItems]
-              .sort((left, right) => left.xPx - right.xPx)
-              .map((text) => text.text)
-              .join(" "),
-          );
+          if (textItems.length > 0) {
+            const size = Math.max(
+              ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
+            );
+            pushLine(
+              output,
+              page,
+              lineLeft / projected.widthPx,
+              (top + item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) /
+                projected.heightPx,
+              (right - lineLeft) / projected.widthPx,
+              size / projected.heightPx,
+              [...textItems]
+                .sort((left, right) => left.xPx - right.xPx)
+                .map((text) => text.text)
+                .join(" "),
+            );
+          }
+          for (const formula of mathItems) {
+            for (const part of formula.parts ?? []) {
+              const formulaLeft = left + indent + formula.xPx + part.xPx;
+              pushLine(
+                output,
+                page,
+                formulaLeft / projected.widthPx,
+                (top + item.yPx + line.yPx + part.yPx) / projected.heightPx,
+                (part.text.length * part.fontSizePx * 0.56) / projected.widthPx,
+                part.fontSizePx / projected.heightPx,
+                part.text,
+              );
+            }
+          }
         }
       }
     }

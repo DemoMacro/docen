@@ -761,6 +761,7 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
                 widthPx: src.widthPx,
                 heightPx: src.heightPx,
                 label: src.label,
+                ...(src.parts ? { parts: src.parts } : {}),
               });
               if (src.heightPx > tallestPicturePx) tallestPicturePx = src.heightPx;
             }
