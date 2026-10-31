@@ -15,6 +15,7 @@ import { bltDibAt, bmpDataUrl } from "./dib";
 import { GDI_CELL_PER_EM } from "./emf-plus";
 import type { MetafileMember, SourceCrop } from "./member";
 import { colorRefHex, gdiAdvanceEm } from "./shared";
+import { wmfStream } from "./stream";
 
 const CREATE_PEN = 0x02fa;
 const CREATE_BRUSH = 0x02fc;
@@ -84,11 +85,9 @@ export function wmfMembers(
   boxH: number,
   crop?: SourceCrop,
 ): MetafileMember[] | undefined {
-  if (bytes.length < 22 + 18 + 6) return undefined;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x9ac6cdd7) return undefined;
-  // Placeable bbox (Left/Top/Right/Bottom @6/8/10/12) seeds the window; the
-  // stream's own SetWindowOrg/Ext records override it afterwards.
+  const stream = wmfStream(bytes);
+  if (!stream) return undefined;
+  const { view, recordsStart } = stream;
   const st: DcState = {
     pen: null,
     brush: null,
@@ -96,10 +95,13 @@ export function wmfMembers(
     textColor: 0,
     textAlign: 0,
     fillRule: "evenodd",
-    orgX: view.getInt16(6, true),
-    orgY: view.getInt16(8, true),
-    extX: view.getInt16(10, true) - view.getInt16(6, true),
-    extY: view.getInt16(12, true) - view.getInt16(8, true),
+    // Standard WMFs have no bbox and rely on SetWindowOrg/Ext. Zero extents
+    // are safe until those records arrive; every drawable record checks the
+    // normalized geometry it produces.
+    orgX: stream.recordsStart === 40 ? view.getInt16(6, true) : 0,
+    orgY: stream.recordsStart === 40 ? view.getInt16(8, true) : 0,
+    extX: stream.recordsStart === 40 ? view.getInt16(10, true) - view.getInt16(6, true) : 0,
+    extY: stream.recordsStart === 40 ? view.getInt16(12, true) - view.getInt16(8, true) : 0,
     curX: 0,
     curY: 0,
   };
@@ -152,7 +154,7 @@ export function wmfMembers(
     lineBuf = [];
   };
 
-  let off = 40; // placeable (22) + standard WMF header (18)
+  let off = recordsStart;
   while (off + 6 <= bytes.length) {
     const sizeWords = view.getUint32(off, true);
     if (sizeWords < 3) break;

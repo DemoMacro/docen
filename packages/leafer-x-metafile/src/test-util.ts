@@ -62,6 +62,14 @@ export function wmfWithRecords(
   return out;
 }
 
+/** Bare standard WMF: the 18-byte stream header followed by records. */
+export function standardWmfWithRecords(records: { fn: number; params: Uint8Array }[]): Uint8Array {
+  const body = wmfWithRecords(records).subarray(22);
+  const out = new Uint8Array(body.length);
+  out.set(body);
+  return out;
+}
+
 /** LOGFONT16 (50 bytes) for CreateFontIndirect: height/weight/italic +
  *  faceName GBK bytes at @18. */
 export function logfont(

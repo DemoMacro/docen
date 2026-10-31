@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { MetafileMember } from "./member";
-import { dib, decodedBmp, gbk, logfont, words, wmfWithRecords } from "./test-util";
+import {
+  dib,
+  decodedBmp,
+  gbk,
+  logfont,
+  standardWmfWithRecords,
+  words,
+  wmfWithRecords,
+} from "./test-util";
 import { wmfMembers } from "./wmf";
 
 // ── record builders (fn + raw params), in the order a GDI emitter pushes ──
@@ -339,5 +347,9 @@ describe("wmfMembers", () => {
     const view = new DataView(truncated.buffer);
     view.setUint32(40 + 6, 9999, true);
     expect(() => wmfMembers(truncated.subarray(0, 60), 100, 50)).not.toThrow();
+  });
+
+  it("rejects standard streams with no usable members", () => {
+    expect(wmfMembers(standardWmfWithRecords([]), 100, 50)).toBeUndefined();
   });
 });

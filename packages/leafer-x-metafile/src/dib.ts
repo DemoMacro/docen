@@ -6,15 +6,15 @@
 // metafile player. Vector overlays replay through wmf.ts when members are
 // wanted; this is the flat single-image path.
 
+import { wmfStream } from "./stream";
+
 /** Extract the largest blt-record DIB as a BMP data URL, or undefined when
  *  the bytes are not a placeable WMF or hold no usable DIB. */
 export function wmfDibFallback(bytes: Uint8Array): string | undefined {
-  if (bytes.length < 22 + 18 + 8) return undefined;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // Placeable header magic 0x9AC6CDD7 (the 22-byte aldus header before the
-  // standard WMF stream).
-  if (view.getUint32(0, true) !== 0x9ac6cdd7) return undefined;
-  let off = 22 + 18; // placeable + standard WMF header
+  const stream = wmfStream(bytes);
+  if (!stream) return undefined;
+  const { view, recordsStart } = stream;
+  let off = recordsStart;
   let best: { start: number; length: number } | undefined;
   while (off + 6 <= bytes.length) {
     const sizeWords = view.getUint32(off, true);
