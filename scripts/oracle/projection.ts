@@ -541,7 +541,12 @@ function collectChartTexts(corePaint, Group, member, output, page, width, height
         typeof node.width === "number" && node.width > 0
           ? node.width
           : text.length * size * 0.62;
-      const left = (member.x + (node.x ?? 0)) / width;
+      const align = node.textAlign;
+      const anchorLeft = align === "center" &&
+          !(typeof node.width === "number" && node.width > 0)
+        ? (node.x ?? 0) - measuredWidth / 2
+        : node.x ?? 0;
+      const left = (member.x + anchorLeft) / width;
       const top = (member.y + (node.y ?? 0) + size * 0.82 - size) / height;
       pushLine(output, page, left, top, measuredWidth / width, size / height, text);
     }
@@ -561,10 +566,14 @@ function collectPaintedTexts(tree, output, page, width, height, baseX = 0, baseY
       typeof tree.width === "number" && tree.width > 0
         ? tree.width
         : text.length * size * 0.62;
+    const anchorLeft = tree.textAlign === "center" &&
+        !(typeof tree.width === "number" && tree.width > 0)
+      ? left - measuredWidth / 2
+      : left;
     pushLine(
       output,
       page,
-      left / width,
+      anchorLeft / width,
       (top + size * 0.82 - size) / height,
       measuredWidth / width,
       size / height,
