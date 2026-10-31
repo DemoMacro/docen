@@ -123,11 +123,15 @@ function projectToc(toc: unknown, ctx: ProjectContext): LayoutBlock | LayoutBloc
   const blocks: LayoutBlock[] = [];
   for (const entry of toc.entries) {
     if (!isRecord(entry) || !isRecord(entry.paragraph)) continue;
-    blocks.push(projectParagraph(entry.paragraph as BodyParagraph, ctx));
+    blocks.push(...normalizeBlocks(projectParagraphBlocks(entry.paragraph as BodyParagraph, ctx)));
   }
   return blocks.length > 0
     ? blocks
     : { kind: "placeholder", heightPx: PLACEHOLDER_PX, label: "toc" };
+}
+
+function normalizeBlocks(projected: LayoutBlock | LayoutBlock[]): LayoutBlock[] {
+  return Array.isArray(projected) ? projected : [projected];
 }
 
 /** A run-level page break (w:br type=page) or column break (w:br

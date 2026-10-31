@@ -563,6 +563,28 @@ describe("projectDocument style cascade", () => {
     });
   });
 
+  it("reads a continuous section mark from the following section", () => {
+    const { sections } = projectDocument({
+      sections: [
+        {
+          children: [
+            { paragraph: { children: ["before"], spacing: { after: 240 } } },
+            { paragraph: { children: [], spacing: { after: 600 } } },
+          ],
+        },
+        { properties: { type: "continuous" }, children: [{ paragraph: { children: ["after"] } }] },
+      ],
+    });
+    const [markBefore, mark] = sections[0].blocks;
+    if (markBefore?.kind !== "paragraph" || mark?.kind !== "paragraph") {
+      throw new Error("expected paragraph blocks");
+    }
+    expect(mark.sectionEnd).toBe("continuous");
+    expect(markBefore.spacing?.afterPx).toBe(0);
+    expect(mark.spacing?.afterPx).toBe(0);
+    expect(sections[1].type).toBe("continuous");
+  });
+
   it("carries a picture's a:xfrm flips into the inline and anchored projections", () => {
     // positionH has no "paragraph" token (ST_RelFromH) — column is the
     // horizontal base Word's own conversion writes.
@@ -1245,13 +1267,28 @@ describe("projectDocument blocks", () => {
                   ],
                 },
               },
+              {
+                paragraph: {
+                  children: [
+                    { text: "二、范围" },
+                    { pageBreak: true },
+                    { text: "content after the cached TOC entry" },
+                  ],
+                },
+              },
               { paragraph: { children: ["二、范围"] } },
             ],
           },
         },
       ]),
     );
-    expect(blocks).toHaveLength(2);
+    expect(blocks.map((block) => block.kind)).toEqual([
+      "paragraph",
+      "paragraph",
+      "pageBreak",
+      "paragraph",
+      "paragraph",
+    ]);
     expect(blocks[0]).toMatchObject({ kind: "paragraph" });
     // The HYPERLINK field projects its cached result as static text.
     expect(JSON.stringify(blocks[0])).toContain("一、总则1");

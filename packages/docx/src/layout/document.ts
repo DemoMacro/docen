@@ -185,7 +185,26 @@ export function projectDocument(
     if (i < (doc.sections?.length ?? 0) - 1 && last?.kind === "paragraph") {
       // The mark row names the break type (Word: "分节符(连续)") — nextPage
       // collapses to true, the painter's default label.
-      const type = section.properties?.type;
+      const type = doc.sections?.[i + 1]?.properties?.type;
+      // A continuous break's empty mark row joins the following flow; its own
+      // spacing must not insert a band between the two sections.
+      const beforeMark = blocks[blocks.length - 2];
+      if (type === "continuous") {
+        if (beforeMark?.kind === "paragraph") {
+          beforeMark.spacing = {
+            ...(beforeMark.spacing?.lineHeight
+              ? { lineHeight: beforeMark.spacing.lineHeight }
+              : {}),
+            beforePx: beforeMark.spacing?.beforePx ?? 0,
+            afterPx: 0,
+          };
+        }
+        last.spacing = {
+          ...(last.spacing?.lineHeight ? { lineHeight: last.spacing.lineHeight } : {}),
+          beforePx: last.spacing?.beforePx ?? 0,
+          afterPx: 0,
+        };
+      }
       last.sectionEnd =
         type === "continuous" || type === "evenPage" || type === "oddPage" ? type : true;
     }
