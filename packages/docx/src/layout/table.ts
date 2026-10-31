@@ -13,7 +13,7 @@ import {
 import type { TableCellOptions, TableOptions } from "@office-open/docx";
 
 import { resolveThemedColor } from "../extensions/utils";
-import { indexTableStyles } from "../style-cascade";
+import { indexTableStyles, mergeTableStyleParagraph } from "../style-cascade";
 import type { ProjectContext } from "./context";
 import { eighthPtToPx, isRecord, measureTwip, num, type LayoutCell, type Rec } from "./guards";
 import { projectChild } from "./page";
@@ -242,6 +242,9 @@ function collectHorizontalSpans(rows: { cells: unknown[] }[]): Map<TableCellOpti
 }
 
 export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable {
+  const cellContext = t.style
+    ? { ...ctx, tableStyleParagraph: mergeTableStyleParagraph(ctx.styles?.tableStyles, t.style) }
+    : ctx;
   // Only cell rows project; vMerge continuation cells fold into their restart.
   const cellRows = flattenRows(t.rows ?? []);
   const expandedRows = cellRows.map((row) => ({ ...row, cells: flattenCells(row.cells) }));
@@ -263,7 +266,12 @@ export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable 
         .filter((cell) => cell.verticalMerge !== "continue")
         .filter((cell) => cell.horizontalMerge !== "continue" || horizontalSpans.has(cell))
         .map((cell) =>
-          projectCell(cell, ctx, rowSpans.get(cell), horizontalSpans.get(cell) ?? cell.columnSpan),
+          projectCell(
+            cell,
+            cellContext,
+            rowSpans.get(cell),
+            horizontalSpans.get(cell) ?? cell.columnSpan,
+          ),
         ),
       height,
       tableHeader: row.tableHeader || undefined,

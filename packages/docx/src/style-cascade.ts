@@ -160,7 +160,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
  *  clobber an inherited value. */
 export function deepMergeInto(
   target: Record<string, unknown>,
-  source: Record<string, unknown>,
+  source: object,
 ): Record<string, unknown> {
   for (const [key, srcVal] of Object.entries(source)) {
     if (srcVal === null || srcVal === undefined) continue;
@@ -269,4 +269,30 @@ export function mergeTableStyleProps(
   if (borders) out.borders = borders;
   if (margins) out.margins = margins;
   return out;
+}
+
+/** The whole-table paragraph properties carried by a `w:tblStyle` chain.
+ *  Cell paragraphs resolve direct pPr over their own paragraph style over this
+ *  layer over docDefaults, so a Table Grid's single spacing can override the
+ *  document defaults without suppressing a paragraph style. */
+export function mergeTableStyleParagraph(
+  tableStyles: StylesOptions["tableStyles"],
+  styleId: string | null | undefined,
+): Record<string, unknown> {
+  if (!styleId || !tableStyles) return {};
+  const byId = new Map(tableStyles.map((tableStyle) => [tableStyle.id, tableStyle]));
+  const chain: NonNullable<StylesOptions["tableStyles"]> = [];
+  const visited = new Set<string>();
+  let currentId: string | undefined = styleId;
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const style = byId.get(currentId);
+    if (!style) break;
+    chain.unshift(style);
+    currentId = style.basedOn;
+  }
+
+  const paragraph: Record<string, unknown> = {};
+  for (const style of chain) if (style.paragraph) deepMergeInto(paragraph, style.paragraph);
+  return paragraph;
 }

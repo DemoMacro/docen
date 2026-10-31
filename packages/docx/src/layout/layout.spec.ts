@@ -1374,6 +1374,52 @@ describe("projectDocument blocks", () => {
     expect(blocks[2]?.kind === "table" && blocks[2].align).toBe("right");
   });
 
+  it("cascades table style paragraph spacing into cells", () => {
+    const defaultSpacingStyles: StylesOptions = {
+      ...styles,
+      paragraphStyles: styles.paragraphStyles!.filter((style) => style.id !== "Normal"),
+      default: {
+        ...styles.default!,
+        document: {
+          ...styles.default!.document,
+          paragraph: { spacing: { after: 160, line: 276, lineRule: "auto" } },
+        },
+      },
+    };
+    const { blocks } = oneSection({
+      styles: {
+        ...defaultSpacingStyles,
+        tableStyles: [
+          {
+            id: "TableGrid",
+            paragraph: { spacing: { after: 0, line: 240, lineRule: "auto" } },
+          },
+        ],
+      },
+      sections: [
+        {
+          children: [
+            {
+              table: {
+                style: "TableGrid",
+                rows: [{ cells: [{ children: [{ paragraph: { children: ["c"] } }] }] }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const table = blocks[0];
+    if (table?.kind !== "table") throw new Error("expected table");
+    const paragraph = table.rows[0].cells[0].blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.spacing).toEqual({
+      beforePx: 0,
+      afterPx: 0,
+      lineHeight: { rule: "multiple", factor: 1 },
+    });
+  });
+
   it("turns unprojectable body shapes into labeled placeholders and drops bookmarks", () => {
     const { blocks } = oneSection(
       doc([

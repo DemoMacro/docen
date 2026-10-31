@@ -17,6 +17,9 @@ export interface MarkupDisplay {
 /** Per-document projection context, resolved once and threaded down. */
 export interface ProjectContext {
   styles: StylesOptions | undefined;
+  /** The referenced table style's whole-table `w:pPr`, merged over its
+   *  basedOn chain and threaded only while projecting cell content. */
+  tableStyleParagraph?: Record<string, unknown>;
   /** id → character style (w:style type="character") — a run's w:rStyle
    *  resolves its run props here (e.g. "Hyperlink" supplies the blue underline
    *  Word paints body links with, while a TOC entry's un-styled hyperlink

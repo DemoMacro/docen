@@ -197,6 +197,9 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   // Spacing/indent cascade: direct attr wins per-field, else chain, else docDefaults.
   const direct: Rec = isRecord(pPr.spacing) ? pPr.spacing : {};
   const styleSp: Rec = isRecord(chainPPr.spacing) ? chainPPr.spacing : {};
+  const tableSp: Rec = isRecord(ctx.tableStyleParagraph?.spacing)
+    ? ctx.tableStyleParagraph.spacing
+    : {};
   const docSp: Rec = isRecord(docPPr.spacing) ? docPPr.spacing : {};
   // Word's *Lines spacing unit (hundredths of a line) beats its twip twin and
   // resolves against one line — the grid pitch on a gridded page, else the
@@ -204,16 +207,16 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   // the approximation here rides the engine's empirical single-line factor
   // (the DengXian word ratio) over the paragraph's default run size.
   const spacingPx = (linesKey: string, twipKey: string): number => {
-    const lines = num(pick([direct, styleSp, docSp], linesKey));
+    const lines = num(pick([direct, styleSp, tableSp, docSp], linesKey));
     if (lines != null) return (lines / 100) * defaultTextStyle.sizePx * 1.4;
-    return twipToPx(measureTwip(pick([direct, styleSp, docSp], twipKey)) ?? 0);
+    return twipToPx(measureTwip(pick([direct, styleSp, tableSp, docSp], twipKey)) ?? 0);
   };
   const spacing: LayoutSpacing = {
     beforePx: spacingPx("beforeLines", "before"),
     afterPx: spacingPx("afterLines", "after"),
     lineHeight: toLineHeight(
-      measureTwip(pick([direct, styleSp, docSp], "line")),
-      pick([direct, styleSp, docSp], "lineRule"),
+      measureTwip(pick([direct, styleSp, tableSp, docSp], "line")),
+      pick([direct, styleSp, tableSp, docSp], "lineRule"),
     ),
   };
 
