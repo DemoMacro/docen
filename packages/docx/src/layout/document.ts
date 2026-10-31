@@ -172,20 +172,59 @@ export function projectDocument(
   // and story bands all see the linked content.
   let prevHeaders: ReturnType<typeof inheritFurnitureSlots>;
   let prevFooters: ReturnType<typeof inheritFurnitureSlots>;
+  type SectionMarkParagraph = Extract<LayoutBlock, { kind: "paragraph" }>;
+  let carriedSectionMark: SectionMarkParagraph | undefined;
   const sections: ProjectedSection[] = (doc.sections ?? []).map((section, i) => {
     const headers = inheritFurnitureSlots(section.headers, prevHeaders);
     const footers = inheritFurnitureSlots(section.footers, prevFooters);
     prevHeaders = headers;
     prevFooters = footers;
     const blocks = sectionBlocks[i] ?? [];
+    if (carriedSectionMark) {
+      blocks.unshift({ ...carriedSectionMark });
+      carriedSectionMark = undefined;
+    }
     // A non-final section's last paragraph carries the sectPr — Word paints
     // its mark row as "─────分节符(下一页)─────". The final section's sectPr
     // rides the body's end (no paragraph holds it) and shows no mark.
     const last = blocks[blocks.length - 1];
+    const nextType = doc.sections?.[i + 1]?.properties?.type;
+    const endType: ProjectedSection["type"] | true =
+      nextType === "continuous" || nextType === "evenPage" || nextType === "oddPage"
+        ? nextType
+        : true;
+    // A section-carrying paragraph split around a trailing page break leaves
+    // its break atom as the projected last block. Word still paints the
+    // paragraph mark on the next page before the following continuous section
+    // content, so restore that otherwise-dropped row.
+    if (i < (doc.sections?.length ?? 0) - 1 && last?.kind === "pageBreak") {
+      const sectionParagraph = blocks[blocks.length - 2];
+      carriedSectionMark =
+        sectionParagraph?.kind === "paragraph"
+          ? {
+              ...sectionParagraph,
+              inline: [],
+              spacing: {
+                ...(sectionParagraph.spacing?.lineHeight
+                  ? { lineHeight: sectionParagraph.spacing.lineHeight }
+                  : {}),
+                beforePx: 0,
+                afterPx: 0,
+              },
+              sectionEnd: endType,
+            }
+          : {
+              kind: "paragraph",
+              inline: [],
+              spacing: { beforePx: 0, afterPx: 0 },
+              widowControl: true,
+              sectionEnd: endType,
+            };
+    }
     if (i < (doc.sections?.length ?? 0) - 1 && last?.kind === "paragraph") {
       // The mark row names the break type (Word: "分节符(连续)") — nextPage
       // collapses to true, the painter's default label.
-      const type = doc.sections?.[i + 1]?.properties?.type;
+      const type = endType === true ? undefined : endType;
       // A continuous break's empty mark row joins the following flow; its own
       // spacing must not insert a band between the two sections.
       const beforeMark = blocks[blocks.length - 2];

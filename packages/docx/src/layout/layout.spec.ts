@@ -1308,6 +1308,26 @@ describe("projectDocument blocks", () => {
     expect(blocks.map((b) => b.kind)).toEqual(["pageBreak"]);
   });
 
+  it("keeps a section mark after a section paragraph's trailing page break", () => {
+    const { sections } = projectDocument({
+      sections: [
+        {
+          children: [{ paragraph: { style: "Normal", children: ["before", { pageBreak: true }] } }],
+        },
+        { properties: { type: "continuous" }, children: [{ paragraph: { children: ["after"] } }] },
+      ],
+    });
+    expect(sections[0].blocks.map((block) => block.kind)).toEqual(["paragraph", "pageBreak"]);
+    const mark = sections[1].blocks[0];
+    expect(mark?.kind).toBe("paragraph");
+    if (mark?.kind !== "paragraph") throw new Error("expected section mark paragraph");
+    expect(mark.inline).toHaveLength(0);
+    expect(mark.styleId).toBe("Normal");
+    expect(mark.defaultTextStyle?.sizePx).toBeCloseTo(16, 5);
+    expect(mark.sectionEnd).toBe("continuous");
+    expect(mark.spacing).toEqual({ beforePx: 0, afterPx: 0 });
+  });
+
   it("keeps the first-line indent only on the leg before a break", () => {
     const { blocks } = oneSection(
       doc([
