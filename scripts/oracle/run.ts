@@ -8,6 +8,7 @@ import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
 import { readProjectionPdf } from "./projection";
 import { loadCorpusSources, type OracleSource } from "./source";
+import { summarizeOracleReports } from "./summary";
 
 interface FileReport {
   id: string;
@@ -168,6 +169,12 @@ async function run(): Promise<void> {
   const failed = reports.filter((report) => report.decision === "fail").length;
   const malformed = reports.filter((report) => report.decision === "malformed").length;
   const missing = selected.length - reports.length;
+  const summary = summarizeOracleReports(selected, reports);
+  for (const group of summary.groups) {
+    console.log(
+      `  [${group.corpusPackage}] ${group.format}: ${group.pass} pass, ${group.oracleSplit} split, ${group.fail} fail, ${group.malformed} malformed (${group.encrypted} encrypted), ${group.missing} missing`,
+    );
+  }
   console.log(
     `\noracle gate: ${passed} pass, ${split} oracle-split, ${failed} fail, ${malformed} malformed, ${missing} missing (${reports.length} reviewed)`,
   );

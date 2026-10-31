@@ -22,6 +22,7 @@ export interface CorpusSourceOptions {
 interface CorpusSourceDefinition {
   id: string;
   destination: string;
+  commit?: string;
 }
 
 const ARCHIVE_FAMILIES: Record<string, OracleFormat> = {
@@ -79,6 +80,16 @@ function isCheckoutReady(root: string, destination: string): boolean {
   }
 }
 
+function checkoutCommit(root: string, destination: string): string {
+  return (
+    execFileSync("git", ["rev-parse", "--verify", "--quiet", "HEAD"], {
+      cwd: path.join(root, destination),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })?.trim() ?? ""
+  );
+}
+
 export function loadCorpusSources(root: string, options: CorpusSourceOptions = {}): OracleSource[] {
   const sources = options.sources ?? LOCKED_SOURCES;
   if (options.allowLocal) {
@@ -94,6 +105,14 @@ export function loadCorpusSources(root: string, options: CorpusSourceOptions = {
       .map((source) => source.destination)
       .join(", ");
     throw new Error(`oracle corpus checkouts are missing: ${missing}. Run pnpm oracle:setup.`);
+  }
+
+  for (const source of sources) {
+    if (source.commit !== undefined && checkoutCommit(root, source.destination) !== source.commit) {
+      throw new Error(
+        `oracle corpus checkout ${source.destination} is not pinned at ${source.commit}. Run pnpm oracle:setup.`,
+      );
+    }
   }
 
   return available

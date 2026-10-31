@@ -65,6 +65,29 @@ describe("oracle corpus sources", () => {
     expect(sources[0]).toMatchObject({ corpusPackage: "local", format: "pptx" });
   });
 
+  it("rejects a checkout that drifted from its pinned commit", () => {
+    const root = makeRoot();
+    writeCheckout(root, "sample", ["first.docx"]);
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: path.join(root, "sample"),
+      encoding: "utf8",
+    }).trim();
+    writeCheckout(root, "drifted", ["second.docx"]);
+    const drifted = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: path.join(root, "drifted"),
+      encoding: "utf8",
+    }).trim();
+
+    expect(() =>
+      loadCorpusSources(root, {
+        sources: [
+          { id: "sample", destination: "sample", commit },
+          { id: "drifted", destination: "drifted", commit: `${drifted.slice(0, 8)}pinned` },
+        ],
+      }),
+    ).toThrow(`oracle corpus checkout drifted is not pinned at ${drifted.slice(0, 8)}pinned`);
+  });
+
   it("fails when a pinned checkout is absent", () => {
     const root = makeRoot();
     expect(() =>
