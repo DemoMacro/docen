@@ -75,6 +75,29 @@ describe("chart data-label overrides", () => {
     expect(texts(tree)).toContain("4.56");
   });
 
+  it("renders a rich-text chart title", () => {
+    const tree = new Group();
+    paintChartMember(tree, {
+      kind: "chart",
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 220,
+      chart: {
+        type: "column",
+        categories: ["A"],
+        title: {
+          text: {
+            paragraphs: [{ children: [{ text: "Rich title" }] }],
+          },
+        },
+        series: [{ values: [1] }],
+      },
+    } satisfies Extract<LayoutDrawingMember, { kind: "chart" }>);
+
+    expect(texts(tree)).toContain("Rich title");
+  });
+
   it("renders custom, deleted, and point-formatted labels", () => {
     const tree = new Group();
     paintChartMember(tree, {

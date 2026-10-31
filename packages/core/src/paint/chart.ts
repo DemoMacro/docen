@@ -36,6 +36,26 @@ function chartText(value: unknown): string | undefined {
   return str(value) ?? (isRecord(value) ? str(value.text) : undefined);
 }
 
+/** Extracts visible text from a chart's rich-text body; a plain string stays
+ *  verbatim while paragraphs/runs join in reading order. */
+function chartRichText(value: unknown): string | undefined {
+  if (typeof value === "string") return value || undefined;
+  if (!isRecord(value)) return undefined;
+  if (typeof value.text === "string") return value.text || undefined;
+  if (!Array.isArray(value.paragraphs)) return undefined;
+  const text = value.paragraphs
+    .map((paragraph) => {
+      if (typeof paragraph === "string") return paragraph;
+      if (!isRecord(paragraph) || !Array.isArray(paragraph.children)) return "";
+      return paragraph.children
+        .map((child) => (typeof child === "string" ? child : (chartText(child) ?? "")))
+        .join("");
+    })
+    .filter(Boolean)
+    .join("\n");
+  return text || undefined;
+}
+
 /** Chart data slots in source order; a null/invalid datum stays `undefined`
  *  so later points do not shift onto an earlier category. */
 function chartValuesOf(raw: unknown, minimum = 0): (number | undefined)[] {
@@ -278,9 +298,7 @@ function readModel(chart: Rec): ChartModel | undefined {
     title:
       typeof chart.title === "string" && chart.title
         ? chart.title
-        : isRecord(chart.title) && typeof chart.title.text === "string"
-          ? chart.title.text
-          : undefined,
+        : chartRichText(isRecord(chart.title) ? chart.title.text : undefined),
     legend,
     legendPosition: str(chart.legendPosition) ?? "right",
     holeSize: num(chart.holeSize) ?? 50,
