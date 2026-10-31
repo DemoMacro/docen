@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { reviewOraclePair } from "./compare";
 import { exportOfficePdf, type OfficeEngineMetadata } from "./office";
+import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
 import { readProjectionPdf } from "./projection";
 
@@ -18,12 +19,14 @@ interface FileReport {
   id: string;
   source: string;
   format: Source["format"];
-  decision: "pass" | "oracle-split" | "fail";
+  decision: "pass" | "oracle-split" | "fail" | "malformed";
   oracleAgreement: number;
   wordVote: boolean;
   wpsVote: boolean;
   wordFailures: string[];
   wpsFailures: string[];
+  packageStatus?: Exclude<ReturnType<typeof reviewOraclePackage>["status"], "valid">;
+  packageReason?: string;
 }
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -121,6 +124,26 @@ async function run(): Promise<void> {
     process.stdout.write(
       `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
     );
+    const packageReview = reviewOraclePackage(
+      new Uint8Array(fs.readFileSync(source.path)),
+      source.format,
+    );
+    if (packageReview.status !== "valid") {
+      reports.push({
+        id: source.id,
+        source: path.relative(SOURCE_ROOT, source.path),
+        format: source.format,
+        decision: "malformed",
+        oracleAgreement: 0,
+        wordVote: false,
+        wpsVote: false,
+        wordFailures: [],
+        wpsFailures: [],
+        packageStatus: packageReview.status,
+        packageReason: packageReview.reason,
+      });
+      continue;
+    }
     if (generate) {
       fs.mkdirSync(directory, { recursive: true });
       const wordEngine = await ensurePdf(source, wordPath, "word", force);
@@ -163,9 +186,10 @@ async function run(): Promise<void> {
   const passed = reports.filter((report) => report.decision === "pass").length;
   const split = reports.filter((report) => report.decision === "oracle-split").length;
   const failed = reports.filter((report) => report.decision === "fail").length;
+  const malformed = reports.filter((report) => report.decision === "malformed").length;
   const missing = selected.length - reports.length;
   console.log(
-    `\noracle gate: ${passed} pass, ${split} oracle-split, ${failed} fail, ${missing} missing (${reports.length} reviewed)`,
+    `\noracle gate: ${passed} pass, ${split} oracle-split, ${failed} fail, ${malformed} malformed, ${missing} missing (${reports.length} reviewed)`,
   );
   console.log(`oracle report: ${path.relative(ROOT_DIR, REPORT_PATH)}`);
   if (failed > 0 || missing > 0 || (strict && split > 0)) process.exitCode = 1;
