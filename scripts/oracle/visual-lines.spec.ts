@@ -46,4 +46,17 @@ describe("oracle visual line coalescing", () => {
 
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["first", "second"]);
   });
+
+  it("keeps chart titles away from same-band axis ticks", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        { page: 1, text: "Title", left: 0.53, top: 0.31, width: 0.21, height: 0.025 },
+        { page: 1, text: "5", left: 0.12, top: 0.32, width: 0.005, height: 0.015 },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["Title", "5"]);
+  });
 });

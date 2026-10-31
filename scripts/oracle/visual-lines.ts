@@ -43,12 +43,17 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
     for (const line of pageLines) {
       const height = line.height * 0.6;
       const center = line.top + line.height / 2;
-      const group = groups.find(
-        (candidate) =>
-          Math.abs(candidate.center - center) <= height * 0.8 &&
+      const gap = Math.max(0.002, line.height * 1.5);
+      const group = groups.find((candidate) => {
+        return (
+          (Math.abs(candidate.center - center) <= height * 0.3 ||
+            (candidate.right >= line.left - gap &&
+              line.left + line.width >= candidate.left - gap &&
+              Math.abs(candidate.top - line.top) <= height * 0.3)) &&
           Math.min(candidate.bottom, line.top + line.height) - Math.max(candidate.top, line.top) >=
-            Math.min(candidate.height, line.height) * 0.5,
-      );
+            Math.min(candidate.height, line.height) * 0.5
+        );
+      });
       if (group) {
         extendGroup(group, line);
         continue;
