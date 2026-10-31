@@ -171,7 +171,10 @@ export function projectParagraphBlocks(
 
 // ── section flow geometry ──
 
-export function projectFlowBox(properties: unknown): ProjectedFlowBox {
+export function projectFlowBox(
+  properties: unknown,
+  settings?: { gutterAtTop?: boolean | string },
+): ProjectedFlowBox {
   const sp: Rec = isRecord(properties) ? properties : {};
   const { width, height } = resolvePageSize(sp.pageSize);
   const m: Rec = isRecord(sp.pageMargin) ? sp.pageMargin : {};
@@ -180,9 +183,9 @@ export function projectFlowBox(properties: unknown): ProjectedFlowBox {
   const bottom = side(m.bottom, 1440);
   const left = side(m.left, 1800);
   const right = side(m.right, 1800);
-  // The binding gutter always rides the left edge here — Word flips it for
-  // mirror margins / RTL gutters, neither of which the projection models.
   const gutter = side(m.gutter, 0);
+  const gutterValue = settings?.gutterAtTop;
+  const gutterAtTop = gutterValue === true || gutterValue === "1";
   const grid: Rec = isRecord(sp.grid) ? sp.grid : {};
   const pitchTw = measureTwip(grid.linePitch);
   const linePitchPx =
@@ -190,10 +193,10 @@ export function projectFlowBox(properties: unknown): ProjectedFlowBox {
   return {
     pageWidthPx: twipToPx(width),
     pageHeightPx: twipToPx(height),
-    contentWidthPx: twipToPx(width) - left - right - gutter,
-    contentHeightPx: twipToPx(height) - top - bottom,
-    contentLeftPx: left + gutter,
-    contentTopPx: top,
+    contentWidthPx: twipToPx(width) - left - right - (gutterAtTop ? 0 : gutter),
+    contentHeightPx: twipToPx(height) - top - bottom - (gutterAtTop ? gutter : 0),
+    contentLeftPx: left,
+    contentTopPx: top + (gutterAtTop ? gutter : 0),
     linePitchPx,
     // Word's "both" (justified vertical stretch) is unmodeled — it flows as top.
     verticalAlign:

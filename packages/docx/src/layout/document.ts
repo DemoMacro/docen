@@ -192,7 +192,7 @@ export function projectDocument(
     return {
       blocks,
       flow: {
-        ...projectFlowBox(section.properties),
+        ...projectFlowBox(section.properties, doc.settings),
         // settings.xml compat: cell lines join the section's grid only when
         // the document declares w:adjustLineHeightInTable.
         adjustLinesInTable:

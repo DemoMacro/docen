@@ -2004,6 +2004,26 @@ describe("projectFlowBox", () => {
     expect(flow.pageWidthPx).toBeCloseTo(11906 / 15, 5);
     expect(flow.contentWidthPx).toBeCloseTo((11906 - 3600) / 15, 5);
   });
+
+  it("moves a top gutter into the vertical flow box", () => {
+    const flow = projectFlowBox(
+      {
+        pageSize: { width: 12240, height: 15840 },
+        pageMargin: {
+          top: 1440,
+          bottom: 1440,
+          left: 1440,
+          right: 1440,
+          gutter: 720,
+        },
+      },
+      { gutterAtTop: true },
+    );
+    expect(flow.contentLeftPx).toBeCloseTo(1440 / 15, 5);
+    expect(flow.contentWidthPx).toBeCloseTo((12240 - 2880) / 15, 5);
+    expect(flow.contentTopPx).toBeCloseTo((1440 + 720) / 15, 5);
+    expect(flow.contentHeightPx).toBeCloseTo((15840 - 2880 - 720) / 15, 5);
+  });
 });
 
 describe("projectDocument inline containers", () => {
