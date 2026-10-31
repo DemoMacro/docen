@@ -9,6 +9,8 @@ interface LineGroup {
   height: number;
   text: string[];
   source?: "table";
+  script?: boolean;
+  marker?: boolean;
 }
 
 function extendGroup(group: LineGroup, line: StructuredTextLine): void {
@@ -30,6 +32,8 @@ function emit(group: LineGroup, page: number): StructuredTextLine {
     width: group.right - group.left,
     height: group.height,
     text: group.text.join(" ").replace(/\s+/g, " ").trim(),
+    ...(group.script ? { script: group.script } : {}),
+    ...(group.marker ? { marker: group.marker } : {}),
   };
 }
 
@@ -40,28 +44,14 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
     const pageLines = input.lines
       .filter((line) => line.page === pageInfo.page)
       .sort((left, right) => left.left - right.left);
-    const uniqueLines = pageLines.filter((line, index) => {
-      return !pageLines.slice(0, index).some((previous) => {
-        if (previous.text !== line.text) return false;
-        const overlapX =
-          Math.min(previous.left + previous.width, line.left + line.width) -
-          Math.max(previous.left, line.left);
-        const overlapY =
-          Math.min(previous.top + previous.height, line.top + line.height) -
-          Math.max(previous.top, line.top);
-        return (
-          overlapX >= Math.min(previous.width, line.width) * 0.5 &&
-          overlapY >= Math.min(previous.height, line.height) * 0.5
-        );
-      });
-    });
     const groups: LineGroup[] = [];
 
-    for (const line of uniqueLines) {
+    for (const line of pageLines) {
       const height = line.height * 0.6;
       const center = line.top + line.height / 2;
-      const gap = Math.max(0.002, line.height * 1.5);
+      const gap = Math.max(0.002, line.height * 4.3);
       const group = groups.find((candidate) => {
+        if (candidate.script || line.script || candidate.marker || line.marker) return false;
         const sameVisualRow =
           Math.abs(candidate.center - center) <= height * 0.3 ||
           Math.abs(candidate.top - line.top) <= height * 0.3;
@@ -94,6 +84,8 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         height: line.height,
         text: [line.text],
         ...(line.source ? { source: line.source } : {}),
+        ...(line.script ? { script: line.script } : {}),
+        ...(line.marker ? { marker: line.marker } : {}),
       });
     }
 

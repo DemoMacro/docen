@@ -8,6 +8,8 @@ export interface StructuredTextLine {
   width: number;
   height: number;
   source?: "table";
+  script?: boolean;
+  marker?: boolean;
 }
 
 export interface StructuredPdf {

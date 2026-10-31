@@ -12,3 +12,4 @@
 
 export * from "./geometry/preset-shape";
 export * from "./painter";
+export { paintFrameTable } from "./paint/frame-table";

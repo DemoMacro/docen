@@ -69,6 +69,11 @@ const AUTONUM_FORMATS: ReadonlyMap<string, [format: string, suffix: string]> = n
   ["ea1ChsPlain", ["chineseCounting", ""]],
 ]);
 
+const ICON_FONT_BULLETS = new Map([
+  ["f06c", "⚫"],
+  ["f0b7", "•"],
+]);
+
 const autonumMarkerOf = (format: string | undefined, n: number): string => {
   const [fmt, suffix] = AUTONUM_FORMATS.get(format ?? "arabicPeriod") ?? ["decimal", "."];
   return formatNumber(fmt, n) + suffix;
@@ -258,7 +263,12 @@ function markerInline(
     counters.set(key, n);
     text = autonumMarkerOf(bullet.format, n);
   } else if (bullet.type === "char") {
-    text = bullet.char ?? "•";
+    const codePoint = bullet.char?.codePointAt(0)?.toString(16);
+    const typeface = typeof bullet.font === "string" ? bullet.font : bullet.font?.typeface;
+    text =
+      codePoint != null && typeface != null && /^(symbol|wingdings|webdings)$/i.test(typeface)
+        ? (ICON_FONT_BULLETS.get(codePoint) ?? bullet.char ?? "•")
+        : (bullet.char ?? "•");
   } else {
     // Picture bullets need the image relationship the projection can't name
     // (r:embed) — they degrade to no marker until a media-aware pass.

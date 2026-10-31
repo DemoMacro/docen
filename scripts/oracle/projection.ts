@@ -96,8 +96,8 @@ function bytesOf(base64) {
   return bytes;
 }
 
-function pushLine(output, page, left, top, width, height, text, source) {
-  const clean = text.replace(/\\s+/g, " ").trim();
+function pushLine(output, page, left, top, width, height, text, source, script) {
+  const clean = text.replace(/\\uF0B7/g, "•").replace(/\\s+/g, " ").trim();
   if (!clean || width <= 0 || height <= 0) return;
   output.lines.push({
     page,
@@ -107,7 +107,14 @@ function pushLine(output, page, left, top, width, height, text, source) {
     height,
     text: clean,
     ...(source ? { source } : {}),
+    ...(script ? { script } : {}),
   });
+}
+
+function pushMarker(output, page, left, top, width, height, text) {
+  const clean = text.replace(/s+/g, " ").trim();
+  if (!clean || width <= 0 || height <= 0) return;
+  output.lines.push({ page, left, top, width, height, text: clean, marker: true });
 }
 
 function inlineSegments(items, size) {
@@ -118,7 +125,9 @@ function inlineSegments(items, size) {
     if (previous) {
       const gap = item.xPx - (previous.xPx + previous.widthPx);
       const baseline = Math.abs((item.yPx ?? 0) - (previous.yPx ?? 0));
-      if (gap > size * 2.5 || baseline > size * 0.45) {
+      const script = item.style?.verticalAlign;
+      const previousScript = previous.style?.verticalAlign;
+      if (gap > size * 2.5 || baseline > size * 0.2 || script !== previousScript) {
         segments.push(current);
         current = [];
       }
@@ -157,6 +166,42 @@ function collectLaidStack(
   }
 }
 
+function collectInlineMetafileText(
+  line,
+  inlineItems,
+  output,
+  page,
+  width,
+  height,
+  originX,
+  originY,
+  indent,
+  layout,
+  measurer,
+) {
+  for (const item of line.items) {
+    const source = inlineItems?.[item.inlineIndex ?? -1];
+    if (item.kind !== "picture" || !Array.isArray(source?.members)) continue;
+    item.members = source.members;
+    for (const member of item.members) {
+      if (member.kind !== "textBox") continue;
+      const stack = layout.stackBlocks(member.blocks, member.width, undefined, measurer);
+      collectLaidStack(
+        stack.stack,
+        output,
+        page,
+        width,
+        height,
+        originX + indent + (item.xPx ?? 0) + member.x,
+        originY + line.yPx + (item.yPx ?? 0) + member.y,
+        undefined,
+        measurer,
+        "metafile",
+      );
+    }
+  }
+}
+
 function collectLaidBlock(
   block,
   output,
@@ -174,7 +219,25 @@ function collectLaidBlock(
       const indent = (block.indent?.leftPx ?? 0) +
         (line.firstLineIndentPx ?? 0) +
         (line.xOffsetPx ?? 0);
-      const textItems = line.items.filter((item) => item.kind === "text");
+      collectInlineMetafileText(
+        line,
+        block.inline,
+        output,
+        page,
+        width,
+        height,
+        originX,
+        originY,
+        indent,
+        globalThis.__DOCEN_LAYOUT__,
+        measurer,
+      );
+    const textItems = line.items
+      .filter((item) => item.kind === "text")
+      .map((item) => ({
+        ...item,
+        style: block.inline?.[item.inlineIndex]?.style,
+      }));
       if (textItems.length === 0) continue;
       const lineLeft = Math.min(...textItems.map((item) => originX + indent + item.xPx));
       const right = Math.max(
@@ -183,16 +246,29 @@ function collectLaidBlock(
       const size = Math.max(
         ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
       );
+      const normalSize = Math.max(
+        ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
+      );
       for (const segment of inlineSegments(textItems, size)) {
         const segmentLeft = Math.min(...segment.map((item) => originX + indent + item.xPx));
         const segmentRight = Math.max(
           ...segment.map((item) => originX + indent + item.xPx + item.widthPx),
         );
+        const script = segment[0]?.style?.verticalAlign;
+        const scriptSize = Math.max(...segment.map((item) =>
+          item.style?.verticalAlign ? (item.style?.sizePx ?? size) * 0.65 : item.style?.sizePx ?? size
+        ));
+        const scriptOffset = script === "superscript"
+          ? (normalSize - scriptSize) * 0.85 - normalSize * 0.34
+          : script === "subscript"
+            ? (normalSize - scriptSize) * 0.85 + normalSize * 0.17
+            : 0;
         pushLine(
           output,
           page,
           segmentLeft / width,
-          (originY + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) / height,
+          (originY + line.yPx + (line.baselinePadPx ?? size * 0.85) - size + scriptOffset) /
+            height,
           (segmentRight - segmentLeft) / width,
           size / height,
           segment.map((item) => item.field === "page"
@@ -201,6 +277,7 @@ function collectLaidBlock(
               ? fields?.pageCount ?? "0"
               : item.text).join(" "),
           source,
+          script !== undefined,
         );
       }
     }
@@ -269,6 +346,82 @@ function collectLaidBlock(
   }
 }
 
+function collectVerticalTextBox(
+  member,
+  output,
+  page,
+  projectedWidth,
+  projectedHeight,
+  measurer,
+  source,
+) {
+  const vertical = member.textVertical === "vertical";
+  if (!vertical && member.textVertical !== "vertical270") return;
+  const boxLeft = member.x + (member.insets?.left ?? 0);
+  const boxTop = member.y + (member.insets?.top ?? 0);
+  const contentWidth = member.height -
+    (member.insets?.top ?? 0) - (member.insets?.bottom ?? 0);
+  const stack = globalThis.__DOCEN_LAYOUT__.stackBlocks(
+    member.blocks,
+    contentWidth,
+    undefined,
+    measurer,
+  );
+
+  for (const item of stack.stack) {
+    const block = item.block;
+    if (block.kind !== "paragraph") continue;
+    for (const line of block.lines) {
+      const indent = (block.indent?.leftPx ?? 0) +
+        (line.firstLineIndentPx ?? 0) + (line.xOffsetPx ?? 0);
+      const textItems = line.items
+        .filter((lineItem) => lineItem.kind === "text")
+        .map((lineItem) => ({
+          ...lineItem,
+          style: block.inline?.[lineItem.inlineIndex]?.style,
+        }));
+      if (textItems.length === 0) continue;
+      const size = Math.max(
+        ...textItems.map((lineItem) => lineItem.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
+      );
+      const depth = item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85);
+
+      for (const segment of inlineSegments(textItems, size)) {
+        const segmentLeft = Math.min(...segment.map((lineItem) => lineItem.xPx));
+        const segmentRight = Math.max(
+          ...segment.map((lineItem) => lineItem.xPx + lineItem.widthPx),
+        );
+        const text = segment.map((lineItem) => lineItem.text).join(" ");
+        const lineTop = boxTop + indent + segmentLeft;
+        if (vertical) {
+          pushLine(
+            output,
+            page,
+            (boxLeft + depth) / projectedWidth,
+            lineTop / projectedHeight,
+            (segmentRight - segmentLeft) / projectedWidth,
+            size / projectedHeight,
+            text,
+            source,
+          );
+        } else {
+          pushLine(
+            output,
+            page,
+            (boxLeft + depth) / projectedWidth,
+            (member.y + member.height -
+              (member.insets?.bottom ?? 0) - indent - segmentRight) / projectedHeight,
+            (segmentRight - segmentLeft) / projectedWidth,
+            size / projectedHeight,
+            text,
+            source,
+          );
+        }
+      }
+    }
+  }
+}
+
 function collectDrawingText(
   drawing,
   output,
@@ -281,13 +434,41 @@ function collectDrawingText(
   measurer,
   source,
 ) {
-  const left = drawing.pinned?.x ?? originX + (drawing.anchor.horizontal.offsetPx ?? 0);
-  const top = drawing.pinned?.y ?? originY + (drawing.anchor.vertical.offsetPx ?? 0);
+  const pin = drawing.pinned ?? {
+    x: drawing.anchor.horizontal.align === "center"
+      ? (width - drawing.width) / 2
+      : drawing.anchor.horizontal.align === "right"
+        ? width - drawing.width
+        : originX + (drawing.anchor.horizontal.offsetPx ?? 0),
+    y: drawing.anchor.vertical.align === "center"
+      ? (height - drawing.height) / 2
+      : drawing.anchor.vertical.align === "bottom"
+        ? height - drawing.height
+        : originY + (drawing.anchor.vertical.offsetPx ?? 0),
+  };
+  const left = pin.x;
+  const top = pin.y;
 
   for (const member of drawing.members) {
     if (member.kind !== "textBox") continue;
-    const boxLeft = left + (member.insets?.left ?? 0);
-    const boxTop = top + (member.insets?.top ?? 0);
+    if (member.textVertical) {
+      collectVerticalTextBox(
+        {
+          ...member,
+          x: left + (member.x ?? 0),
+          y: top + (member.y ?? 0),
+        },
+        output,
+        page,
+        width,
+        height,
+        measurer,
+        source,
+      );
+      continue;
+    }
+    const boxLeft = left + (member.x ?? 0) + (member.insets?.left ?? 0);
+    const boxTop = top + (member.y ?? 0) + (member.insets?.top ?? 0);
     const contentWidth = member.width -
       (member.insets?.left ?? 0) -
       (member.insets?.right ?? 0);
@@ -366,6 +547,30 @@ function collectChartTexts(corePaint, Group, member, output, page, width, height
     for (const child of node.children ?? []) visit(child, depth + 1);
   };
   visit(tree);
+}
+
+function collectPaintedTexts(tree, output, page, width, height, baseX = 0, baseY = 0, depth = 0) {
+  if (depth > 12 || !tree) return;
+  const left = baseX + (tree.x ?? 0);
+  const top = baseY + (tree.y ?? 0);
+  if (typeof tree.text === "string") {
+    const text = tree.text;
+    const size = typeof tree.fontSize === "number" ? tree.fontSize : 12;
+    const measuredWidth =
+      typeof tree.width === "number" && tree.width > 0
+        ? tree.width
+        : text.length * size * 0.62;
+    pushLine(
+      output,
+      page,
+      left / width,
+      (top + size * 0.82 - size) / height,
+      measuredWidth / width,
+      size / height,
+      text,
+    );
+  }
+  for (const child of tree.children ?? []) collectPaintedTexts(child, output, page, width, height, left, top, depth + 1);
 }
 
 function furnitureInsets(section, laid) {
@@ -518,13 +723,15 @@ async function pptxFeatures(bytes) {
   const layout = await import("@docen/layout");
   const pptx = await import("@docen/pptx");
   const corePaint = await import("@docen/core/paint");
+  const core = await import("@docen/core");
   const coreChartPaint = await import("@docen/core/paint/chart");
   const { Group } = await import("leafer-ui");
+  globalThis.__DOCEN_LAYOUT__ = layout;
   const parsed = await parser.parsePresentation(bytes);
   const projected = pptx.projectPresentation(parsed);
   const output = { pageCount: projected.slides.length, pages: [], lines: [] };
   const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
-    globalThis.__DOCEN_CORE_PAINT__ = corePaint;
+  globalThis.__DOCEN_CORE_PAINT__ = corePaint;
   projected.slides.forEach((slide, index) => {
     const page = index + 1;
     output.pages.push({ page, width: projected.widthPx, height: projected.heightPx });
@@ -534,18 +741,16 @@ async function pptxFeatures(bytes) {
         continue;
       }
       if (member.kind === "table") {
-        collectLaidBlock(
-          layout.layoutTable(member.table, member.width, undefined, measurer),
-          output,
-          page,
-          projected.widthPx,
-          projected.heightPx,
-          member.x,
-          member.y,
-          undefined,
-          measurer,
-          "table",
-        );
+        const tree = new Group();
+        core.paintFrameTable(tree, member, {
+          metrics: layout.browserFontMetrics,
+          flow: {},
+          pageIndex: index,
+          pageCount: projected.slides.length,
+          layer: "body",
+          rerender: () => {},
+        });
+        collectPaintedTexts(tree, output, page, projected.widthPx, projected.heightPx);
         continue;
       }
       if (member.kind === "chart") {
@@ -561,28 +766,63 @@ async function pptxFeatures(bytes) {
         continue;
       }
       if (member.kind !== "textBox") continue;
+      if (member.textVertical) {
+        collectVerticalTextBox(
+          member,
+          output,
+          page,
+          projected.widthPx,
+          projected.heightPx,
+          measurer,
+        );
+        continue;
+      }
       const left = member.x + (member.insets?.left ?? 0);
-      const top = member.y + (member.insets?.top ?? 0);
       const width = member.width - (member.insets?.left ?? 0) - (member.insets?.right ?? 0);
       const stack = layout.stackBlocks(member.blocks, width, undefined, measurer);
+      let top = member.y + (member.insets?.top ?? 0);
+      if (!member.textVertical && (member.anchor === "center" || member.anchor === "bottom")) {
+        const boxHeight = member.autoFit
+          ? (member.insets?.top ?? 0) + stack.heightPx + (member.insets?.bottom ?? 0)
+          : member.height;
+        const slack = Math.max(0, boxHeight -
+          (member.insets?.top ?? 0) - (member.insets?.bottom ?? 0) - stack.heightPx);
+        top += member.anchor === "center" ? slack / 2 : slack;
+      }
       for (const item of stack.stack) {
         const block = item.block;
         if (block.kind !== "paragraph") continue;
         for (const line of block.lines) {
           const indent = (block.indent?.leftPx ?? 0) +
             (line.firstLineIndentPx ?? 0) + (line.xOffsetPx ?? 0);
-          const textItems = line.items.filter((item) => item.kind === "text");
+          const textItems = line.items
+            .filter((item) => item.kind === "text")
+            .map((item) => ({ ...item, style: block.inline?.[item.inlineIndex]?.style }));
+          for (const marker of textItems.filter((item) => item.synthetic)) {
+            const markerSize = Math.max(8, (marker.style?.sizePx ?? line.textEmPx ?? 18) * 0.55);
+            pushMarker(
+              output,
+              page,
+              (left + indent + marker.xPx) / projected.widthPx,
+              (top + item.yPx + line.yPx + (line.baselinePadPx ?? markerSize * 0.85) -
+                markerSize) / projected.heightPx,
+              marker.widthPx / projected.widthPx,
+              markerSize / projected.heightPx,
+              marker.text,
+            );
+          }
+          const bodyTextItems = textItems.filter((item) => !item.synthetic);
           const mathItems = line.items.filter((item) => item.kind === "math");
-          if (textItems.length === 0 && mathItems.length === 0) continue;
-          const lineLeft = Math.min(...textItems.map((item) => left + indent + item.xPx));
+          if (bodyTextItems.length === 0 && mathItems.length === 0) continue;
+          const lineLeft = Math.min(...bodyTextItems.map((item) => left + indent + item.xPx));
           const right = Math.max(
-            ...textItems.map((item) => left + indent + item.xPx + item.widthPx),
+            ...bodyTextItems.map((item) => left + indent + item.xPx + item.widthPx),
           );
           if (textItems.length > 0) {
             const size = Math.max(
               ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
             );
-            for (const segment of inlineSegments(textItems, size)) {
+            for (const segment of inlineSegments(bodyTextItems, size)) {
               const segmentLeft = Math.min(...segment.map((text) => left + indent + text.xPx));
               const segmentRight = Math.max(
                 ...segment.map((text) => left + indent + text.xPx + text.widthPx),

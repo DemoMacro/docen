@@ -487,7 +487,8 @@ function placeholderTextStylesOf(
   context: ThemeContext,
 ): TextListStyleOptions | undefined {
   if (key === "title" || key === "ctrTitle") return context.textStyles?.title;
-  return context.textStyles?.body ?? context.textStyles?.other;
+  if (key === "body" || key === "subTitle") return context.textStyles?.body;
+  return context.textStyles?.other;
 }
 
 function mergeTextStyles(
