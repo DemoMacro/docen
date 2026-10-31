@@ -341,11 +341,13 @@ function niceBounds(min: number, max: number): { min: number; max: number; step:
   if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) {
     return { min: min === max ? min - 1 : min, max: max === min ? max + 1 : max, step: 1 };
   }
-  const raw = (max - min) / 5;
+  // Office gives short auto axes more divisions: a 0…4 column chart becomes
+  // 0, .5, … 4.5 rather than collapsing to whole-number ticks.
+  const raw = (max - min) / (max - min <= 12 ? 10 : 5);
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  // Office prefers the order of magnitude over the next 2×/5× family for
-  // just-over-a-power bounds (4981 → 6000 × 1000, not 6000 × 2000).
-  const step = raw <= 5 * mag ? mag : 10 * mag;
+  const relative = raw / mag;
+  const step =
+    relative <= 1.5 ? mag : relative <= 3.5 ? 2 * mag : relative <= 7.5 ? 5 * mag : 10 * mag;
   let lo = Math.floor(min / step) * step;
   // Excel leaves an integer maximum on the next step (data max 5 -> axis
   // max 6); a fractional value still rounds up to the covering tick.
