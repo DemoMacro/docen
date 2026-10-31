@@ -51,7 +51,7 @@ export async function exportOfficePdf(
     }
     return metadata;
   } catch (error) {
-    if (inputPath.toLowerCase().endsWith(".pptx") && engine === "word") {
+    if (/\.ppt[mx]$|\.pot[mx]$/i.test(inputPath) && engine === "word") {
       await new Promise<void>((resolve) => {
         execFile("taskkill", ["/IM", "POWERPNT.EXE", "/F"], { windowsHide: true }, () => resolve());
       });

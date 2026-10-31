@@ -48,11 +48,25 @@ function UseInstalledOfficeApplication(
   throw "$programId did not register an automation instance"
 }
 
+function InvokeComWithRetry([scriptblock]$Action) {
+  for ($attempt = 0; $attempt -lt 40; $attempt++) {
+    try {
+      return & $Action
+    } catch [System.Runtime.InteropServices.COMException] {
+      if ($_.Exception.HResult -ne [int]0x80010001) {
+        throw
+      }
+      Start-Sleep -Milliseconds 250
+    }
+  }
+  throw "Office automation did not become available"
+}
+
 try {
   $extension = [System.IO.Path]::GetExtension($inputPath).ToLowerInvariant()
-  if ($extension -eq ".docx") {
+  if (".docx", ".docm", ".dotx", ".dotm" -contains $extension) {
     $progId = if ($Engine -eq "word") { "Word.Application" } else { "KWPS.Application" }
-    $application = New-Object -ComObject $progId
+    $application = InvokeComWithRetry { New-Object -ComObject $progId }
     if ($Engine -eq "word" -and $application.Path -like "*Kingsoft*") {
       $application.Quit()
       ReleaseCom $application
@@ -66,11 +80,13 @@ try {
       $application.Visible = $false
       $application.DisplayAlerts = 0
     }
-    $document = $application.Documents.Open($inputPath, $false, $true, $false)
-    $document.ExportAsFixedFormat($outputPath, 17)
-  } elseif ($extension -eq ".pptx") {
+    $document = InvokeComWithRetry {
+      $application.Documents.Open($inputPath, $false, $true, $false)
+    }
+    InvokeComWithRetry { $document.ExportAsFixedFormat($outputPath, 17) }
+  } elseif (".pptx", ".pptm", ".potx", ".potm" -contains $extension) {
     $progId = if ($Engine -eq "word") { "PowerPoint.Application" } else { "KWPP.Application" }
-    $application = New-Object -ComObject $progId
+    $application = InvokeComWithRetry { New-Object -ComObject $progId }
     if ($Engine -eq "word" -and $application.Path -like "*Kingsoft*") {
       $application.Quit()
       ReleaseCom $application
@@ -80,8 +96,10 @@ try {
     } else {
       $canQuit = $true
     }
-    $document = $application.Presentations.Open($inputPath, $true, $false, $false)
-    $document.SaveAs($outputPath, 32)
+    $document = InvokeComWithRetry {
+      $application.Presentations.Open($inputPath, $true, $false, $false)
+    }
+    InvokeComWithRetry { $document.SaveAs($outputPath, 32) }
   } else {
     throw "Only .docx and .pptx inputs are supported: $extension"
   }
