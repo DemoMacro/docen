@@ -31,6 +31,7 @@ import {
 } from "@office-open/pptx";
 
 import { tilePaintOf } from "./blip-tile";
+import { controlMembers } from "./controls";
 import { IDENTITY } from "./geometry";
 import { patternBackgroundOf } from "./pattern-background";
 import { pictureSrcOf } from "./pictures";
@@ -246,7 +247,11 @@ function projectSlide(
   return {
     ...(background ? { background } : {}),
     children,
-    members: [...inheritedMembers, ...childMembers(children, IDENTITY, [], textFieldContext)],
+    members: [
+      ...inheritedMembers,
+      ...childMembers(children, IDENTITY, [], textFieldContext),
+      ...controlMembers(slide.controls ?? [], IDENTITY),
+    ],
   };
 }
 

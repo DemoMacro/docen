@@ -195,6 +195,9 @@ importers:
       '@office-open/xml':
         specifier: 0.15.1
         version: 0.15.1
+      leafer-x-metafile:
+        specifier: workspace:*
+        version: link:../leafer-x-metafile
 
   packages/pretext: {}
 
