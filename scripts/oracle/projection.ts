@@ -233,13 +233,23 @@ function collectLaidBlock(
         globalThis.__DOCEN_LAYOUT__,
         measurer,
       );
-    const textItems = line.items
-      .filter((item) => item.kind === "text")
-      .map((item) => ({
+    const textItems = line.items.flatMap((item) => {
+      if (item.kind === "tab" && item.leader) {
+        return [{
+          kind: "text",
+          inlineIndex: item.inlineIndex,
+          xPx: item.xPx,
+          widthPx: item.widthPx,
+          text: " ".repeat(Math.max(1, Math.round(item.widthPx / 8))),
+        }];
+      }
+      if (item.kind !== "text") return [];
+      return [{
         ...item,
         style: block.inline?.[item.inlineIndex]?.style,
         field: block.inline?.[item.inlineIndex]?.field,
-      }));
+      }];
+    });
       if (textItems.length === 0) continue;
       const lineLeft = Math.min(...textItems.map((item) => originX + indent + item.xPx));
       const right = Math.max(
