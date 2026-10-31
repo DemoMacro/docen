@@ -13,6 +13,9 @@ export interface ProjectedFlowBox {
    *  (0,0) sits on paper; the painter anchors page content here. */
   contentLeftPx: number;
   contentTopPx: number;
+  /** settings' w:mirrorMargins — even physical pages swap the left/right
+   *  margins, moving this content box without changing its width. */
+  mirrorMargins?: boolean;
   linePitchPx?: number;
   /** Section vertical alignment (w:vAlign) — only the shifted modes survive
    *  the projection; Word's "both" (justified stretch) is unmodeled and
@@ -128,4 +131,15 @@ export interface ProjectedColumns {
   /** Explicit column widths, px (w:col/@w:w) — present only when equalWidth
    *  is false; gaps stay `spacePx` between every pair. */
   columnsPx?: number[];
+}
+
+/** The flow box for one physical page. Mirrored margins leave page 1 on the
+ *  section's declared left/right margins and swap them on page 2; the width
+ *  stays the same, so only the box's page origin moves. */
+export function flowBoxForPage(flow: ProjectedFlowBox, pageIndex: number): ProjectedFlowBox {
+  if (flow.mirrorMargins !== true || pageIndex % 2 === 0) return flow;
+  return {
+    ...flow,
+    contentLeftPx: flow.pageWidthPx - flow.contentLeftPx - flow.contentWidthPx,
+  };
 }

@@ -177,7 +177,7 @@ export function projectParagraphBlocks(
 
 export function projectFlowBox(
   properties: unknown,
-  settings?: { gutterAtTop?: boolean | string },
+  settings?: { gutterAtTop?: boolean | string; mirrorMargins?: boolean | string },
 ): ProjectedFlowBox {
   const sp: Rec = isRecord(properties) ? properties : {};
   const { width, height } = resolvePageSize(sp.pageSize);
@@ -201,6 +201,8 @@ export function projectFlowBox(
     contentHeightPx: twipToPx(height) - top - bottom - (gutterAtTop ? gutter : 0),
     contentLeftPx: left,
     contentTopPx: top + (gutterAtTop ? gutter : 0),
+    mirrorMargins:
+      settings?.mirrorMargins === true || settings?.mirrorMargins === "1" ? true : undefined,
     linePitchPx,
     // Word's "both" (justified vertical stretch) is unmodeled — it flows as top.
     verticalAlign:

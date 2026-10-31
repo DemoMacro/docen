@@ -730,7 +730,7 @@ async function docxFeatures(bytes) {
   laid.pages.forEach((page, index) => {
     const sectionIndex = laid.sectionOfPage[index] ?? 0;
     const section = projected.sections[sectionIndex];
-    const flow = section?.flow ?? {};
+    const flow = layout.flowBoxForPage(section?.flow ?? {}, index);
     const width = flow.pageWidthPx ?? 794;
     const height = flow.pageHeightPx ?? 1123;
     output.pages.push({ page: index + 1, width, height });

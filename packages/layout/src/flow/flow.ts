@@ -85,6 +85,9 @@ export interface FlowOptions {
   pageHeightPx?: number;
   contentLeftPx?: number;
   contentTopPx?: number;
+  /** settings' w:mirrorMargins — even physical pages resolve wrap geometry
+   *  against the swapped content-box origin. */
+  mirrorMargins?: boolean;
   /** Section document-grid pitch (threads into every block layout). */
   linePitchPx?: number;
   /** w:adjustLineHeightInTable (settings.xml compat) — lets table cell lines
@@ -439,22 +442,28 @@ class Flow {
    *  when the projection carried it. Paragraph self-zones re-derive with
    *  their own −startY translation (paragraph-local Y). */
   private get wrapPage(): WrapPageGeometry | undefined {
-    const { pageWidthPx, pageHeightPx, contentLeftPx, contentTopPx } = this.opts;
-    return pageWidthPx != null &&
-      pageHeightPx != null &&
-      contentLeftPx != null &&
-      contentTopPx != null
-      ? {
-          flowZeroPx: 0,
-          contentHeightPx: this.opts.contentHeightPx,
-          contentWidthPx: this.opts.contentWidthPx,
-          pageWidthPx,
-          pageHeightPx,
-          contentLeftPx,
-          contentTopPx,
-          columnLeftPx: this.col.xPx,
-        }
-      : undefined;
+    const { pageHeightPx, contentLeftPx, contentTopPx } = this.opts;
+    if (
+      this.opts.pageWidthPx == null ||
+      pageHeightPx == null ||
+      contentLeftPx == null ||
+      contentTopPx == null
+    ) {
+      return undefined;
+    }
+    const globalIndex = this.pageIndex + (this.opts.pageOffset ?? 0);
+    const mirroredLeft = this.opts.pageWidthPx - contentLeftPx - this.opts.contentWidthPx;
+    const mirrored = this.opts.mirrorMargins === true && globalIndex % 2 === 1;
+    return {
+      flowZeroPx: 0,
+      contentHeightPx: this.opts.contentHeightPx,
+      contentWidthPx: this.opts.contentWidthPx,
+      pageWidthPx: this.opts.pageWidthPx,
+      pageHeightPx,
+      contentLeftPx: mirrored ? mirroredLeft : contentLeftPx,
+      contentTopPx,
+      columnLeftPx: this.col.xPx,
+    };
   }
 
   private getLaidFootnote(

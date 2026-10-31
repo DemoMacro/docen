@@ -1,4 +1,5 @@
 import type { LayoutBlock } from "@docen/layout";
+import { flowBoxForPage } from "@docen/layout";
 import type {
   DocumentOptions,
   FrameOptions,
@@ -2409,6 +2410,21 @@ describe("projectFlowBox", () => {
     expect(flow.contentWidthPx).toBeCloseTo((12240 - 2880) / 15, 5);
     expect(flow.contentTopPx).toBeCloseTo((1440 + 720) / 15, 5);
     expect(flow.contentHeightPx).toBeCloseTo((15840 - 2880 - 720) / 15, 5);
+  });
+
+  it("carries mirrored margins into the page-dependent flow box", () => {
+    const flow = projectFlowBox(
+      {
+        pageSize: { width: 12240, height: 15840 },
+        pageMargin: { top: 1440, bottom: 1440, left: 2552, right: 1440 },
+      },
+      { mirrorMargins: true },
+    );
+    const evenPage = flowBoxForPage(flow, 1);
+    expect(flow.mirrorMargins).toBe(true);
+    expect(evenPage.contentLeftPx).toBeCloseTo(1440 / 15, 5);
+    expect(evenPage.contentWidthPx).toBe(flow.contentWidthPx);
+    expect(flowBoxForPage(flow, 0)).toBe(flow);
   });
 });
 

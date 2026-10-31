@@ -40,7 +40,7 @@ import type {
  * after the editing milestones (M-R2+) land.
  */
 import type { FlowPage, FontMetrics, LaidOutParagraph, LaidOutStackItem } from "@docen/layout";
-import { stackBlocks, TextMeasurer } from "@docen/layout";
+import { flowBoxForPage, stackBlocks, TextMeasurer } from "@docen/layout";
 import { App, Debug, Group, Line, Rect, Text, type IGroup } from "leafer-ui";
 
 import { collectPageParas } from "./caret-map";
@@ -1179,7 +1179,14 @@ export class CanvasStage {
     const win = this.windowOf(index);
     tree.y = win ? -win.idx * WINDOW_PX * this.factor : 0;
     // This page paints with its OWN section's box + furniture.
-    const { flow, furniture, lineNumbers, columns, pageNumbering } = this.sectionAt(index);
+    const {
+      flow: sectionFlow,
+      furniture,
+      lineNumbers,
+      columns,
+      pageNumbering,
+    } = this.sectionAt(index);
+    const flow = flowBoxForPage(sectionFlow, index);
     const marks = this.lineNumberMarks.get(index);
     const ctx: PaintContext = {
       metrics: this.ctx.metrics,
