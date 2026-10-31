@@ -457,6 +457,7 @@ export function projectRuns(
           style: textStyleOf(rPr),
         });
       }
+      if (child.break != null) out.push({ kind: "break" });
       if (typeof child.text === "string") pushText(child.text, rPr);
       const symbol = isRecord(child.symbolRun) ? child.symbolRun : undefined;
       const codePoint = symbol ? symbolCodePoint(symbol) : undefined;
@@ -482,7 +483,6 @@ export function projectRuns(
       // atom's own text (the guide rides as paint metadata); consumed here so
       // the children walk below does not re-emit the base runs verbatim.
       if (isRecord(child.ruby)) pushRuby(child.ruby, rPr);
-      if (child.break != null) out.push({ kind: "break" });
       if (child.tab != null) out.push({ kind: "tab" });
       if (isRecord(child.math)) {
         // An OMML formula the engine does not lay out yet: a fixed

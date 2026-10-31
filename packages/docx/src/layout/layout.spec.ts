@@ -744,6 +744,21 @@ describe("projectDocument style cascade", () => {
     expect(none?.underline).toBe(false);
   });
 
+  it("places a run break before its own text", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [{ text: "first" }, { text: "second", break: 1 }],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline.map((inline) => inline.kind)).toEqual(["text", "break", "text"]);
+  });
+
   it("excludes hidden runs from projected inline content", () => {
     const { blocks } = oneSection(
       doc([
