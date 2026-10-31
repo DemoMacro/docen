@@ -340,7 +340,6 @@ function canShareContinuousPage(
   if (page.footnotes) return false;
   if (page.items.some((item) => hasLaidDrawings(item.block))) return false;
   if (section.blocks.some(hasSourceDrawings)) return false;
-  if (section.blocks.some(hasSourceNoteRefs)) return false;
   const bottomInset = Math.max(
     previousOptions.pageInsets?.default?.bottomPx ?? 0,
     previousOptions.pageInsets?.even?.bottomPx ?? 0,
@@ -378,17 +377,6 @@ function hasSourceDrawings(block: LayoutBlock): boolean {
   return block.kind === "paragraph" && (block.drawings?.length ?? 0) > 0;
 }
 
-function hasSourceNoteRefs(block: LayoutBlock): boolean {
-  if (block.kind === "paragraph") {
-    return block.inline.some((item) => item.kind === "text" && item.noteRef?.kind === "footnote");
-  }
-  if (block.kind === "table") {
-    return block.rows.some((row) => row.cells.some((cell) => cell.blocks.some(hasSourceNoteRefs)));
-  }
-  if (block.kind === "group") return block.blocks.some(hasSourceNoteRefs);
-  return false;
-}
-
 function appendSegment(
   target: FlowPage,
   source: FlowPage,
@@ -413,6 +401,7 @@ function appendSegment(
       endItemExclusive: target.items.length,
     },
   ];
+  if (source.footnotes) target.footnotes = source.footnotes;
 }
 
 /** Footnote separator width in px (Word default: 2 inches = 144 pt = 192 px). */

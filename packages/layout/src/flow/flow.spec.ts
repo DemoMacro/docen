@@ -1149,6 +1149,39 @@ describe("layoutFlowSections", () => {
       },
     ]);
   });
+
+  it("shares a continuous page with a footnote-bearing section", () => {
+    const footnote = (id: number, ordinal: number): LayoutParagraph => ({
+      kind: "paragraph",
+      inline: [
+        { kind: "text", text: "x", style: latin },
+        {
+          kind: "text",
+          text: String(ordinal),
+          style: latin,
+          noteRef: { kind: "footnote", id, ordinal },
+        },
+      ],
+      spacing: exact20,
+      defaultTextStyle: latin,
+      widowControl: false,
+    });
+    const notes = new Map<number, readonly LayoutBlock[]>([[1, [para(1)]]]);
+    const run = layoutFlowSections(
+      [
+        { blocks: [para(1)], opts: { contentWidthPx: 300, contentHeightPx: 100 } },
+        {
+          type: "continuous",
+          blocks: [footnote(1, 1)],
+          opts: { contentWidthPx: 300, contentHeightPx: 100, footnoteDefinitions: notes },
+        },
+      ],
+      measurer,
+    );
+    expect(run.pages).toHaveLength(1);
+    expect(run.pages[0].items).toHaveLength(2);
+    expect(run.pages[0].footnotes?.notes).toEqual([expect.objectContaining({ id: 1, ordinal: 1 })]);
+  });
 });
 
 describe("layoutFlow columns", () => {
