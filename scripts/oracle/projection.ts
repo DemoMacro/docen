@@ -280,6 +280,9 @@ function collectLaidBlock(
               : item.text).join(" "),
           source,
           script !== undefined,
+          Math.round(
+            (originY + line.yPx + (line.baselinePadPx ?? size * 0.85)) * 4,
+          ),
         );
       }
     }

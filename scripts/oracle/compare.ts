@@ -28,6 +28,8 @@ function normalizedText(value: string): string {
     value
       // PDF extractors often recover extra spaces at glyph boundaries: Word's
       // "end-user" arrives as "end - user" and a line-final period as " . ".
+      // Repeated tab-leader glyphs are decoration, not document text.
+      .replace(/[.\u00B7_-]{2,}/g, "")
       .replace(/\s*([-\u2010-\u2015/'’])\s*/g, "$1")
       .replace(/\s+([.,;:!?)\]}”]+)$/, "$1")
       .replace(/\s+/g, " ")
