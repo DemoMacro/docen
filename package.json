@@ -46,6 +46,7 @@
     "test": "vp test run",
     "bench": "vp test bench",
     "oracle:generate": "tsx scripts/oracle/run.ts --generate",
+    "oracle:setup": "tsx scripts/oracle/setup.ts",
     "oracle:check": "tsx scripts/oracle/run.ts",
     "parity:pdf": "tsx packages/docx/tests/parity-pdf.ts",
     "version": "pnpm --filter \"./packages/**\" -r exec basis version",

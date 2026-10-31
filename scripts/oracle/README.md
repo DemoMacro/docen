@@ -3,9 +3,12 @@
 The oracle compares the DOCX/PPTX projection against PDF exports from Microsoft Office and WPS Office. Each source is exported twice, reduced to page geometry and normalized text lines, and then checked against the browser projection.
 
 ```powershell
+pnpm oracle:setup
 pnpm oracle:generate --limit 10
 pnpm oracle:check
 ```
+
+`oracle:setup` creates sparse checkouts for the same pinned revisions used by office-open and materializes only DOCX and PPTX corpus files. Set `DOCEN_ORACLE_ROOT` before setup to place them outside the repository.
 
 `oracle:generate` fills `.temp/oracle`; `oracle:check` reuses those artifacts and reports pass, oracle-split, fail, and missing counts. A missing sample fails the gate because a quiet gap would otherwise look like success.
 
