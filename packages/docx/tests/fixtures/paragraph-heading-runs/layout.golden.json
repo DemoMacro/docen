@@ -3,6 +3,7 @@
     {
       "blocks": [
         {
+          "contextualSpacing": false,
           "defaultTextStyle": {
             "bold": true,
             "color": "2F5496",
@@ -43,11 +44,13 @@
               "rule": "multiple"
             }
           },
+          "styleId": "Heading1",
           "suppressLineNumbers": false,
           "widowControl": true
         },
         {
           "align": "both",
+          "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {
               "eastAsia": "SimSun",
@@ -164,6 +167,7 @@
         },
         {
           "align": "center",
+          "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {
               "eastAsia": "SimSun",

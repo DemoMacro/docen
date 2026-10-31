@@ -3,6 +3,7 @@
     {
       "blocks": [
         {
+          "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {
               "eastAsia": "SimSun",
@@ -89,6 +90,7 @@
                   "blocks": [
                     {
                       "align": "center",
+                      "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
                           "eastAsia": "SimSun",
@@ -137,6 +139,7 @@
                   "blocks": [
                     {
                       "align": "center",
+                      "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
                           "eastAsia": "SimSun",
@@ -191,6 +194,7 @@
                 {
                   "blocks": [
                     {
+                      "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
                           "eastAsia": "SimSun",
@@ -234,6 +238,7 @@
                 {
                   "blocks": [
                     {
+                      "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
                           "eastAsia": "SimSun",
@@ -281,6 +286,7 @@
                 {
                   "blocks": [
                     {
+                      "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
                           "eastAsia": "SimSun",

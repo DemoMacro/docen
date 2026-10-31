@@ -447,14 +447,14 @@ export function projectRuns(
         out.push({
           kind: "text",
           text: String(ctx.currentNoteOrdinal ?? 1),
-          style: textStyleOf(rPr),
+          style: { ...textStyleOf(rPr), verticalAlign: "superscript" },
         });
       }
       if (child.endnoteRef === true) {
         out.push({
           kind: "text",
           text: romanNumeral(ctx.currentNoteOrdinal ?? 1, false),
-          style: textStyleOf(rPr),
+          style: { ...textStyleOf(rPr), verticalAlign: "superscript" },
         });
       }
       if (child.break != null) out.push({ kind: "break" });

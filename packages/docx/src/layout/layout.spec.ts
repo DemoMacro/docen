@@ -2844,11 +2844,11 @@ describe("projectDocument endnote references", () => {
     const notePara = noteBlocks?.[0];
     if (notePara?.kind !== "paragraph") throw new Error("expected paragraph in note");
     expect(notePara.inline).toHaveLength(2);
-    // footnoteRef projects ordinal 1 (matching footnoteReference 42)
+    // footnoteRef projects ordinal 1 with Word's superscript mark look.
     expect(notePara.inline[0]).toEqual({
       kind: "text",
       text: "1",
-      style: expect.not.objectContaining({ verticalAlign: expect.anything() }),
+      style: expect.objectContaining({ verticalAlign: "superscript" }),
     });
     expect(notePara.inline[1]).toEqual({
       kind: "text",
