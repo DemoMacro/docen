@@ -95,6 +95,62 @@ export function lineBaselineDepthPx(line: LaidOutLine, fallbackSizePx = 0): numb
   return Math.max(textDepth, pictureDepth);
 }
 
+/** A text-box line's PDF baseline origin after its body direction and the
+ *  owning shape's clockwise center rotation. `depth` is the line's alphabetic
+ *  baseline depth in the body's local flow; `along` is the run's local
+ *  advance origin. The returned point feeds a PDF extractor's upright
+ *  `transform` origin, not the rotated glyph bounding box. */
+export function textBoxBaselineOrigin(
+  box: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    insets?: { left?: number; top?: number; right?: number; bottom?: number };
+    anchor?: "top" | "center" | "bottom";
+    rotation?: number;
+    rotationAbout?: "center";
+    textVertical?: "vertical" | "vertical270";
+  },
+  depth: number,
+  along: number,
+  stackHeight = 0,
+): { x: number; y: number } {
+  const left = box.x + (box.insets?.left ?? 0);
+  const top = box.y + (box.insets?.top ?? 0);
+  const right = box.x + box.width - (box.insets?.right ?? 0);
+  const bottom = box.y + box.height - (box.insets?.bottom ?? 0);
+  const contentExtent = box.textVertical
+    ? box.width - (box.insets?.left ?? 0) - (box.insets?.right ?? 0)
+    : 0;
+  const slack = Math.max(0, contentExtent - stackHeight);
+  const lead = box.anchor === "center" ? slack / 2 : box.anchor === "bottom" ? slack : 0;
+  let origin: { x: number; y: number };
+  if (box.textVertical === "vertical") {
+    origin = { x: right - lead - depth, y: top + along };
+  } else if (box.textVertical === "vertical270") {
+    origin = { x: left + lead + depth, y: bottom - along };
+  } else {
+    const verticalSlack = Math.max(
+      0,
+      box.height - (box.insets?.top ?? 0) - (box.insets?.bottom ?? 0) - stackHeight,
+    );
+    const verticalLead =
+      box.anchor === "center" ? verticalSlack / 2 : box.anchor === "bottom" ? verticalSlack : 0;
+    origin = { x: left + along, y: top + verticalLead + depth };
+  }
+  if (!box.rotation || box.rotationAbout !== "center") return origin;
+  const radians = (box.rotation * Math.PI) / 180;
+  const centerX = box.x + box.width / 2;
+  const centerY = box.y + box.height / 2;
+  const offsetX = origin.x - centerX;
+  const offsetY = origin.y - centerY;
+  return {
+    x: centerX + offsetX * Math.cos(radians) - offsetY * Math.sin(radians),
+    y: centerY + offsetX * Math.sin(radians) + offsetY * Math.cos(radians),
+  };
+}
+
 /** A block's page-fitting extent — its content bottom. A paragraph whose
  *  last line is a picture spans grid rows whose trailing half-leading may
  *  overhang the page bottom: Word keeps the picture when its own box fits

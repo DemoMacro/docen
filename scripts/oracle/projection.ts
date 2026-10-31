@@ -356,10 +356,7 @@ function collectVerticalTextBox(
   measurer,
   source,
 ) {
-  const vertical = member.textVertical === "vertical";
-  if (!vertical && member.textVertical !== "vertical270") return;
-  const boxLeft = member.x + (member.insets?.left ?? 0);
-  const boxTop = member.y + (member.insets?.top ?? 0);
+  if (member.textVertical !== "vertical" && member.textVertical !== "vertical270") return;
   const contentWidth = member.height -
     (member.insets?.top ?? 0) - (member.insets?.bottom ?? 0);
   const stack = globalThis.__DOCEN_LAYOUT__.stackBlocks(
@@ -385,39 +382,32 @@ function collectVerticalTextBox(
       const size = Math.max(
         ...textItems.map((lineItem) => lineItem.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
       );
-      const depth = item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85);
+      const depth = item.yPx + line.yPx +
+        (globalThis.__DOCEN_LAYOUT__?.lineBaselineDepthPx?.(line, size) ??
+          line.baselinePadPx ?? size * 0.85);
 
       for (const segment of inlineSegments(textItems, size)) {
         const segmentLeft = Math.min(...segment.map((lineItem) => lineItem.xPx));
         const segmentRight = Math.max(
           ...segment.map((lineItem) => lineItem.xPx + lineItem.widthPx),
         );
+        const origin = globalThis.__DOCEN_LAYOUT__.textBoxBaselineOrigin(
+          member,
+          depth,
+          indent + segmentLeft,
+          stack.heightPx,
+        );
         const text = segment.map((lineItem) => lineItem.text).join(" ");
-        const lineTop = boxTop + indent + segmentLeft;
-        if (vertical) {
-          pushLine(
-            output,
-            page,
-            (boxLeft + depth) / projectedWidth,
-            lineTop / projectedHeight,
-            (segmentRight - segmentLeft) / projectedWidth,
-            size / projectedHeight,
-            text,
-            source,
-          );
-        } else {
-          pushLine(
-            output,
-            page,
-            (boxLeft + depth) / projectedWidth,
-            (member.y + member.height -
-              (member.insets?.bottom ?? 0) - indent - segmentRight) / projectedHeight,
-            (segmentRight - segmentLeft) / projectedWidth,
-            size / projectedHeight,
-            text,
-            source,
-          );
-        }
+        pushLine(
+          output,
+          page,
+          origin.x / projectedWidth,
+          (origin.y - size) / projectedHeight,
+          (segmentRight - segmentLeft) / projectedWidth,
+          size / projectedHeight,
+          text,
+          source,
+        );
       }
     }
   }
@@ -848,16 +838,30 @@ async function pptxFeatures(bytes) {
             );
             for (const segment of inlineSegments(bodyTextItems, size)) {
               const script = segment[0]?.style?.verticalAlign ? true : undefined;
+              const segmentLeftLocal = Math.min(...segment.map((text) => text.xPx));
               const segmentLeft = Math.min(...segment.map((text) => left + indent + text.xPx));
               const segmentRight = Math.max(
                 ...segment.map((text) => left + indent + text.xPx + text.widthPx),
               );
+              let lineLeft = segmentLeft;
+              const baselineDepth = globalThis.__DOCEN_LAYOUT__?.lineBaselineDepthPx?.(line, size) ??
+                line.baselinePadPx ?? size * 0.85;
+              let lineTop = top + item.yPx + line.yPx + baselineDepth - size;
+              if (member.rotation && member.rotationAbout === "center" && !script) {
+                const origin = globalThis.__DOCEN_LAYOUT__.textBoxBaselineOrigin(
+                  member,
+                  item.yPx + line.yPx + baselineDepth,
+                  indent + segmentLeftLocal,
+                  stack.heightPx,
+                );
+                lineLeft = origin.x;
+                lineTop = origin.y - size;
+              }
               pushLine(
                 output,
                 page,
-                segmentLeft / projected.widthPx,
-                (top + item.yPx + line.yPx + (line.baselinePadPx ?? size * 0.85) - size) /
-                  projected.heightPx,
+                lineLeft / projected.widthPx,
+                lineTop / projected.heightPx,
                 (segmentRight - segmentLeft) / projected.widthPx,
                 (script ? size * 0.65 : size) / projected.heightPx,
                 [...segment]

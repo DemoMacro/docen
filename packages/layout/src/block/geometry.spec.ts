@@ -10,6 +10,7 @@ import {
   justifiedIntervals,
   lineBaselineDepthPx,
   lineOriginXPx,
+  textBoxBaselineOrigin,
   tableGridOf,
 } from "./geometry";
 
@@ -116,6 +117,47 @@ describe("gridPadOf", () => {
 
   it("half-leads a textbox grid line the same as a body line — compatLnSpc changes nothing", () => {
     expect(gridPadOf(line({ grid: true, heightPx: 45.3, textEmPx: 18.7 }))).toBeCloseTo(13.3, 5);
+  });
+});
+
+describe("textBoxBaselineOrigin", () => {
+  const box = {
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 50,
+    insets: { left: 10, top: 10, right: 20, bottom: 10 },
+  };
+
+  it("maps horizontal, vertical, and sideways body origins in local space", () => {
+    expect(textBoxBaselineOrigin(box, 20, 5, 20)).toEqual({ x: 15, y: 30 });
+    expect(textBoxBaselineOrigin({ ...box, textVertical: "vertical" }, 20, 5, 20)).toEqual({
+      x: 60,
+      y: 15,
+    });
+    expect(textBoxBaselineOrigin({ ...box, textVertical: "vertical270" }, 20, 5, 20)).toEqual({
+      x: 30,
+      y: 35,
+    });
+  });
+
+  it("rotates the body origin about the box center without changing advance semantics", () => {
+    const rotated = textBoxBaselineOrigin(
+      { ...box, rotation: 270, rotationAbout: "center" },
+      20,
+      5,
+      20,
+    );
+    expect(rotated.x).toBeCloseTo(55, 10);
+    expect(rotated.y).toBe(60);
+    expect(
+      textBoxBaselineOrigin(
+        { ...box, rotation: 180, rotationAbout: "center", textVertical: "vertical" },
+        20,
+        5,
+        20,
+      ),
+    ).toEqual({ x: 40, y: 35 });
   });
 });
 
