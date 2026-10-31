@@ -52,7 +52,14 @@ const MEMBERS_CAP = 4000;
 type GdiObject =
   | { kind: "pen"; style: number; width: number; color: number }
   | { kind: "brush"; style: number; color: number }
-  | { kind: "font"; height: number; weight: number; italic: boolean; face: string };
+  | {
+      kind: "font";
+      height: number;
+      weight: number;
+      italic: boolean;
+      charset: number;
+      face: string;
+    };
 
 interface DcState {
   pen: Extract<GdiObject, { kind: "pen" }> | null;
@@ -72,6 +79,16 @@ interface DcState {
 }
 
 const gbkDecoder = new TextDecoder("gbk");
+
+/** GDI's symbol character set maps the byte directly into Unicode's Private
+ * Use Area (Symbol, Wingdings, Webdings); decoding those bytes as GBK turns
+ * valid glyph indices into replacement characters. */
+function gdiTextOf(bytes: Uint8Array, charset: number, face: string): string {
+  if (charset === 2 || /^(symbol|wingdings|webdings)$/i.test(face.trim())) {
+    return [...bytes].map((byte) => String.fromCharCode(0xf000 + byte)).join("");
+  }
+  return gbkDecoder.decode(bytes);
+}
 
 /** Replay a placeable-WMF byte stream into members laid out inside a
  *  boxW×boxH extent. Returns undefined when the bytes are not a placeable
@@ -195,6 +212,7 @@ export function wmfMembers(
           height: view.getInt16(p, true),
           weight: view.getUint16(p + 8, true),
           italic: bytes[p + 10] !== 0,
+          charset: bytes[p + 13] ?? 0,
           // A leading '@' names GDI's vertical variant of the face — a GDI-only
           // convention browser font matching cannot resolve, and the vertical
           // geometry comes from the record geometry, so strip it.
@@ -483,7 +501,7 @@ function pushTextMember(
   if (count === 0 || q + count > end) return;
   const font = st.font;
   if (!font) return;
-  const text = gbkDecoder.decode(bytes.subarray(q, q + count));
+  const text = gdiTextOf(bytes.subarray(q, q + count), font.charset, font.face);
   // GDI lfHeight: negative = em height, positive = cell height (em + internal
   // leading ≈ 1.297 em for the corpus's CJK fonts) — glyphs render at the em.
   const sizePx = (font.height < 0 ? -font.height : font.height / GDI_CELL_PER_EM) * sy();
