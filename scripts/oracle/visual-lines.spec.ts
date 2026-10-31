@@ -103,6 +103,40 @@ describe("oracle visual line coalescing", () => {
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["A B C"]);
   });
 
+  it("keeps different drawing baselines separate", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        {
+          page: 1,
+          text: "outside",
+          left: 0.2,
+          top: 0.2,
+          width: 0.04,
+          height: 0.014,
+          source: "drawing",
+          bucketKey: 80,
+        },
+        {
+          page: 1,
+          text: "inside",
+          left: 0.6,
+          top: 0.208,
+          width: 0.04,
+          height: 0.014,
+          source: "drawing",
+          bucketKey: 90,
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual([
+      "outside",
+      "inside",
+    ]);
+  });
+
   it("keeps different-sized disconnected labels separate", () => {
     const input: StructuredPdf = {
       pageCount: 1,

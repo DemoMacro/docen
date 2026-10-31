@@ -7,7 +7,7 @@ export interface StructuredTextLine {
   top: number;
   width: number;
   height: number;
-  source?: "table";
+  source?: "table" | "drawing";
   script?: boolean;
   marker?: boolean;
   /** The extractor's raw baseline bucket. Projection-only metadata; visual

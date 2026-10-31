@@ -8,7 +8,7 @@ interface LineGroup {
   center: number;
   height: number;
   text: string[];
-  source?: "table";
+  source?: "table" | "drawing";
   script?: boolean;
   marker?: boolean;
   bucketKey?: number;
@@ -55,6 +55,11 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         if (candidate.script || line.script || candidate.marker || line.marker) return false;
         const sameBaseline =
           candidate.bucketKey !== undefined && candidate.bucketKey === line.bucketKey;
+        if (candidate.source === "drawing" || line.source === "drawing") {
+          const closeBaseline =
+            Math.abs(candidate.top - line.top) <= Math.min(candidate.height, line.height) * 0.25;
+          if (!sameBaseline && !closeBaseline) return false;
+        }
         const gap =
           candidate.source === "table" && line.source === "table"
             ? Math.max(0.002, line.height * 4.3)
