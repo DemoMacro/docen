@@ -190,6 +190,32 @@ describe("CaretMap trimmed-space boundaries", () => {
   });
 });
 
+describe("CaretMap continuous-section segments", () => {
+  it("limits column recovery to the clicked vertical band", () => {
+    const { doc } = buildDoc(["ab", "cd", "ef"]);
+    const top = fakePara([{ text: "ab", xPx: 0, yPx: 0, maxWidthPx: 100 }]);
+    const left = fakePara([{ text: "cd", xPx: 0, yPx: 0, maxWidthPx: 100 }]);
+    const right = fakePara([{ text: "ef", xPx: 150, yPx: 0, maxWidthPx: 100 }]);
+    const page = {
+      items: [
+        { yPx: 0, block: top },
+        { yPx: 40, block: left },
+        { yPx: 40, block: right },
+      ],
+      segments: [
+        { section: 0, topPx: 0, bottomPx: 20, startItem: 0, endItemExclusive: 1 },
+        { section: 1, topPx: 40, bottomPx: 60, startItem: 1, endItemExclusive: 3 },
+      ],
+    };
+    const map = new CaretMap([page] as never, doc, () => ({
+      contentLeftPx: 0,
+      contentTopPx: 0,
+    }));
+    expect(map.posAtPoint(0, 15, 45)).toBe(6);
+    expect(map.posAtPoint(0, 165, 45)).toBe(10);
+  });
+});
+
 describe("CaretMap preserved-space boundaries", () => {
   // Pre-wrap layout: the spaces ride INSIDE the item text as real glyphs
   // (each with its own advance), so the collapsed-gap walk finds no gap to

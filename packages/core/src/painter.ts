@@ -6,7 +6,13 @@
  *
  * @module
  */
-import type { FlowItem, LaidOutBlock, LaidOutFootnoteArea, LaidOutStackItem } from "@docen/layout";
+import type {
+  FlowItem,
+  FlowPageSegment,
+  LaidOutBlock,
+  LaidOutFootnoteArea,
+  LaidOutStackItem,
+} from "@docen/layout";
 import { columnBoxesOf } from "@docen/layout";
 import { Group, Line, Rect, Text, type IGroup } from "leafer-ui";
 
@@ -20,7 +26,12 @@ export * from "./paint/drawing";
 export * from "./paint/table";
 export * from "./paint/paragraph";
 
-export function paintScene(tree: IGroup, items: readonly FlowItem[], ctx: PaintContext): void {
+export function paintScene(
+  tree: IGroup,
+  items: readonly FlowItem[],
+  ctx: PaintContext,
+  segments?: readonly FlowPageSegment[],
+): void {
   // One content-positioned group holds the item leaves (origin = the content
   // box origin) — per-item repaint hangs the same walk on per-item groups at
   // their flow positions instead (see paintItem). Deferred floats still land
@@ -32,7 +43,24 @@ export function paintScene(tree: IGroup, items: readonly FlowItem[], ctx: PaintC
     origin: { x: ctx.flow.contentLeftPx, y: ctx.flow.contentTopPx },
     floatsTarget: { behind: tree, body: tree },
   };
-  for (const item of items) paintItem(content, item, ictx);
+  const sceneSegments = segments ?? [
+    {
+      section: 0,
+      topPx: 0,
+      bottomPx: 0,
+      startItem: 0,
+      endItemExclusive: items.length,
+    },
+  ];
+  for (const segment of sceneSegments) {
+    const segmentCtx: PaintContext = {
+      ...ictx,
+      columns: segment.columns,
+    };
+    for (const item of items.slice(segment.startItem, segment.endItemExclusive)) {
+      paintItem(content, item, segmentCtx);
+    }
+  }
 }
 
 /** Paint one flow item relative to the group content hangs from (ctx.origin —
@@ -123,21 +151,34 @@ export function paintFootnotes(
 /** Paint the section's column separator lines (w:cols/@w:sep) — one vertical
  *  line centered in each gap between neighboring columns, spanning the
  *  content box. */
-export function paintColumnSeparators(tree: IGroup, ctx: PaintContext): void {
-  const cols = ctx.columns;
-  if (!cols?.separate || cols.count < 2) return;
-  const boxes = columnBoxesOf(ctx.flow.contentWidthPx, cols);
-  for (let i = 0; i < boxes.length - 1; i++) {
-    const x = ctx.flow.contentLeftPx + boxes[i]!.xPx + boxes[i]!.widthPx + cols.spacePx / 2;
-    tree.add(
-      new Line({
-        points: [x, ctx.flow.contentTopPx, x, ctx.flow.contentTopPx + ctx.flow.contentHeightPx],
-        stroke: "#000000",
-        strokeWidth: 1,
-        hittable: false,
-      }),
-    );
+export function paintColumnSeparators(
+  tree: IGroup,
+  ctx: PaintContext,
+  segments?: readonly FlowPageSegment[],
+): void {
+  const paintSegment = (segment?: FlowPageSegment): void => {
+    const cols = segment?.columns ?? ctx.columns;
+    if (!cols?.separate || cols.count < 2) return;
+    const boxes = columnBoxesOf(ctx.flow.contentWidthPx, cols);
+    const top = ctx.flow.contentTopPx + (segment?.topPx ?? 0);
+    const bottom = ctx.flow.contentTopPx + (segment ? segment.bottomPx : ctx.flow.contentHeightPx);
+    for (let i = 0; i < boxes.length - 1; i++) {
+      const x = ctx.flow.contentLeftPx + boxes[i]!.xPx + boxes[i]!.widthPx + cols.spacePx / 2;
+      tree.add(
+        new Line({
+          points: [x, top, x, bottom],
+          stroke: "#000000",
+          strokeWidth: 1,
+          hittable: false,
+        }),
+      );
+    }
+  };
+  if (segments?.length) {
+    for (const segment of segments) paintSegment(segment);
+    return;
   }
+  paintSegment();
 }
 
 /** Paint this page's line numbers (w:lnNumType) in the left margin — each

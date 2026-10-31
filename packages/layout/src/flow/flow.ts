@@ -61,6 +61,21 @@ export interface FlowPage {
    *  included) — the host sizes the continuous page from it. Absent on
    *  paginated pages (their height is the section's paper). */
   contentBottomPx?: number;
+  /** Vertical section bands on one physical page. Most pages have one; a
+   *  continuous section that changes w:cols adds another band below the
+   *  preceding section's content while retaining the governing page. */
+  segments?: FlowPageSegment[];
+}
+
+/** One section's contribution to a physical page. Item indexes are half-open
+ *  ranges over `FlowPage.items`; Y values are relative to the content box. */
+export interface FlowPageSegment {
+  section: number;
+  columns?: ProjectedColumns;
+  topPx: number;
+  bottomPx: number;
+  startItem: number;
+  endItemExclusive: number;
 }
 
 /** Furniture-driven body insets for one page slot (px, measured from the
@@ -118,6 +133,10 @@ export interface FlowOptions {
    *  content down (center) or to the bottom. Word's "both" (justified
    *  stretch) is not modeled; the projection drops it to top. */
   verticalAlign?: "top" | "center" | "bottom";
+  /** Body top for a continuous section sharing a physical page (px from the
+   *  content-box top). Absent pages start at their furniture inset; later
+   *  pages always restart at the inset. */
+  startYPx?: number;
 }
 
 /** Lay a block flow into pages. Always returns at least one page (an empty
@@ -254,25 +273,146 @@ export function* layoutSectionsIncremental(
   sections: readonly FlowSection[],
   measurer: TextMeasurer,
 ): Generator<IncrementalPage> {
-  // Merge continuous sections into their predecessor up front: a run is one
-  // Flow instance, so "keeps flowing" must stay a single layout pass.
-  const runs: { blocks: LayoutBlock[]; opts: FlowOptions }[] = [];
-  for (const section of sections) {
-    const prev = runs[runs.length - 1];
-    if (section.type === "continuous" && prev) prev.blocks.push(...section.blocks);
-    else runs.push({ blocks: [...section.blocks], opts: section.opts });
-  }
-  let laid = 0;
-  for (const [i, run] of runs.entries()) {
-    const flow = new Flow({ ...run.opts, pageOffset: laid }, measurer);
-    for (const block of run.blocks) {
+  let pageOffset = 0;
+  const pages: FlowPage[] = [];
+  for (const [sectionIndex, section] of sections.entries()) {
+    const previousPage = pages.at(-1);
+    const previousSection = sections[sectionIndex - 1];
+    const shared =
+      section.type === "continuous" &&
+      canShareContinuousPage(previousPage, section, previousSection?.opts ?? section.opts);
+    const startYPx = shared ? continuousStartPx(previousPage!) : undefined;
+    const opts: FlowOptions = {
+      ...section.opts,
+      pageOffset,
+      ...(startYPx == null ? {} : { startYPx }),
+    };
+    const flow = new Flow(opts, measurer);
+    let firstSharedPage = shared;
+    for (const block of section.blocks) {
       flow.push(block);
-      for (const page of flow.takeSealed()) yield { page, section: i };
+      for (const page of flow.takeSealed()) {
+        if (firstSharedPage) {
+          appendSegment(previousPage!, page, sectionIndex, section.opts.columns, startYPx ?? 0);
+          firstSharedPage = false;
+        } else {
+          firstSharedPage = false;
+          sealSegment(page, sectionIndex, section.opts.columns);
+          pages.push(page);
+          pageOffset += 1;
+          yield { page, section: sectionIndex };
+        }
+      }
     }
     flow.finish();
-    for (const page of flow.takeSealed()) yield { page, section: i };
-    laid = flow.pageCount;
+    for (const page of flow.takeSealed()) {
+      if (firstSharedPage) {
+        appendSegment(previousPage!, page, sectionIndex, section.opts.columns, startYPx ?? 0);
+        firstSharedPage = false;
+      } else {
+        firstSharedPage = false;
+        sealSegment(page, sectionIndex, section.opts.columns);
+        pages.push(page);
+        pageOffset += 1;
+        yield { page, section: sectionIndex };
+      }
+    }
   }
+}
+
+function sameContinuousPageBox(left: FlowOptions, right: FlowOptions): boolean {
+  return (
+    left.contentWidthPx === right.contentWidthPx &&
+    left.contentHeightPx === right.contentHeightPx &&
+    left.pageWidthPx === right.pageWidthPx &&
+    left.pageHeightPx === right.pageHeightPx &&
+    left.contentLeftPx === right.contentLeftPx &&
+    left.contentTopPx === right.contentTopPx
+  );
+}
+
+function canShareContinuousPage(
+  page: FlowPage | undefined,
+  section: FlowSection,
+  previousOptions: FlowOptions,
+): page is FlowPage {
+  if (!page || !sameContinuousPageBox(previousOptions, section.opts)) return false;
+  if (page.footnotes) return false;
+  if (page.items.some((item) => hasLaidDrawings(item.block))) return false;
+  if (section.blocks.some(hasSourceDrawings)) return false;
+  if (section.blocks.some(hasSourceNoteRefs)) return false;
+  const bottomInset = Math.max(
+    previousOptions.pageInsets?.default?.bottomPx ?? 0,
+    previousOptions.pageInsets?.even?.bottomPx ?? 0,
+    previousOptions.pageInsets?.first?.bottomPx ?? 0,
+  );
+  return continuousStartPx(page) <= section.opts.contentHeightPx - bottomInset;
+}
+
+function continuousStartPx(page: FlowPage): number {
+  let bottom = 0;
+  for (const item of page.items) bottom = Math.max(bottom, item.yPx + item.block.heightPx);
+  return bottom;
+}
+
+function sealSegment(page: FlowPage, section: number, columns: ProjectedColumns | undefined): void {
+  let bottom = 0;
+  for (const item of page.items) bottom = Math.max(bottom, item.yPx + item.block.heightPx);
+  page.segments = [
+    {
+      section,
+      ...(columns ? { columns } : {}),
+      topPx: page.items[0]?.yPx ?? 0,
+      bottomPx: bottom,
+      startItem: 0,
+      endItemExclusive: page.items.length,
+    },
+  ];
+}
+
+function hasLaidDrawings(block: LaidOutBlock): boolean {
+  return block.kind === "paragraph" && (block.drawings?.length ?? 0) > 0;
+}
+
+function hasSourceDrawings(block: LayoutBlock): boolean {
+  return block.kind === "paragraph" && (block.drawings?.length ?? 0) > 0;
+}
+
+function hasSourceNoteRefs(block: LayoutBlock): boolean {
+  if (block.kind === "paragraph") {
+    return block.inline.some((item) => item.kind === "text" && item.noteRef?.kind === "footnote");
+  }
+  if (block.kind === "table") {
+    return block.rows.some((row) => row.cells.some((cell) => cell.blocks.some(hasSourceNoteRefs)));
+  }
+  if (block.kind === "group") return block.blocks.some(hasSourceNoteRefs);
+  return false;
+}
+
+function appendSegment(
+  target: FlowPage,
+  source: FlowPage,
+  section: number,
+  columns: ProjectedColumns | undefined,
+  topPx: number,
+): void {
+  const startItem = target.items.length;
+  target.items.push(...source.items);
+  let bottom = topPx;
+  for (const item of target.items.slice(startItem)) {
+    bottom = Math.max(bottom, item.yPx + item.block.heightPx);
+  }
+  target.segments = [
+    ...(target.segments ?? []),
+    {
+      section,
+      ...(columns ? { columns } : {}),
+      topPx,
+      bottomPx: bottom,
+      startItem,
+      endItemExclusive: target.items.length,
+    },
+  ];
 }
 
 /** Footnote separator width in px (Word default: 2 inches = 144 pt = 192 px). */
@@ -394,14 +534,17 @@ class Flow {
   private readonly pageFootnoteIds: number[] = [];
   /** Total height of the current page's footnote area (separator + notes). */
   private pageFootnoteHeight = 0;
+  /** Top of the active section band on the current page — a shared continuous
+   *  band starts below prior content, while fresh pages restart at the inset. */
+  private sectionTopPx = 0;
 
   constructor(
     private readonly opts: FlowOptions,
     private readonly measurer: TextMeasurer,
   ) {
     this.cols = columnBoxesOf(opts.contentWidthPx, opts.columns);
-    // The body starts below the header's push (first page / default slot).
-    this.y = this.insets().topPx;
+    this.sectionTopPx = Math.max(this.insets().topPx, opts.startYPx ?? 0);
+    this.y = this.sectionTopPx;
   }
 
   private get col(): { xPx: number; widthPx: number } {
@@ -602,7 +745,8 @@ class Flow {
     this.pageIndex = this.pages.length;
     this.pageSeq++;
     this.colIndex = 0;
-    this.y = this.insets().topPx;
+    this.sectionTopPx = this.insets().topPx;
+    this.y = this.sectionTopPx;
     this.prevAfter = 0;
     this.firstOnPage = true;
     this.autoBreak = auto;
@@ -625,7 +769,7 @@ class Flow {
       return;
     }
     this.colIndex += 1;
-    this.y = this.insets().topPx;
+    this.y = this.sectionTopPx;
     this.prevAfter = 0;
     this.syncColumnEffects();
   }
@@ -937,7 +1081,7 @@ class Flow {
   private replayPage(): void {
     const ops = this.pageOps.splice(0);
     this.items.length = 0;
-    this.y = this.insets().topPx;
+    this.y = this.sectionTopPx;
     this.prevAfter = 0;
     this.firstOnPage = true;
     this.resyncFootnotes();

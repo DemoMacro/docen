@@ -38,25 +38,37 @@ export function computeLineNumbers(
   let numberedSection = -1;
   for (const [pageIndex, page] of pages.entries()) {
     const sectionIndex = sectionOfPage[pageIndex] ?? 0;
-    const section = sections[sectionIndex];
-    const config = section?.lineNumbers;
     const marks: LineNumberMark[] = [];
-    if (config) {
+    let newPageCounted = false;
+    const segments = page.segments ?? [
+      {
+        section: sectionIndex,
+        topPx: 0,
+        bottomPx: 0,
+        startItem: 0,
+        endItemExclusive: page.items.length,
+      },
+    ];
+    for (const segment of segments) {
+      const section = sections[segment.section];
+      const config = section?.lineNumbers;
+      if (!config) continue;
       const start = Math.max(1, config.start);
       const countBy = Math.max(1, config.countBy);
       // newPage resets every page; newSection resets when the numbered
       // section changes; continuous carries across everything.
       if (
-        config.restart === "newPage" ||
+        (config.restart === "newPage" && !newPageCounted) ||
         (config.restart === "newSection" && sectionIndex !== numberedSection)
       ) {
         counter = 0;
       }
-      numberedSection = sectionIndex;
+      newPageCounted = true;
+      numberedSection = segment.section;
       // The x range of the FIRST column — lines beyond it count unpainted.
-      const boxes = columnBoxesOf(section.flow.contentWidthPx, section.columns);
+      const boxes = columnBoxesOf(section.flow.contentWidthPx, segment.columns ?? section.columns);
       const firstColRight = boxes.length > 1 ? boxes[0]!.xPx + boxes[0]!.widthPx : null;
-      for (const item of page.items) {
+      for (const item of page.items.slice(segment.startItem, segment.endItemExclusive)) {
         if (item.block.kind !== "paragraph" || item.block.suppressLineNumbers) continue;
         // The section-break paragraph paints the double-rule row — Word
         // shows no number there and the row advances no counter.

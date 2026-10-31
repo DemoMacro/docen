@@ -1231,7 +1231,7 @@ export class CanvasStage {
       ctx.hitBoxes = hitBoxes;
       ctx.shapeTextStacks = shapeTextStacks;
       layers.behind.clear();
-      paintScene(layers.behind, items, ctx);
+      paintScene(layers.behind, items, ctx, this.pages[index]?.segments);
       paintGridlines(layers.behind, ctx);
       ctx.layer = "body";
       this.paintBodyItems(layers, items, ctx, hitBoxes, shapeTextStacks);
@@ -1290,7 +1290,7 @@ export class CanvasStage {
         pageLayers.furnitureBody,
         pageLayers.body,
       ]);
-      paintScene(pageLayers.behind, items, ctx);
+      paintScene(pageLayers.behind, items, ctx, this.pages[index]?.segments);
       paintGridlines(pageLayers.behind, ctx);
       ctx.layer = "body";
       ctx.hitBoxes = hitBoxes;
@@ -1314,9 +1314,9 @@ export class CanvasStage {
       // "behind" only emits shading and behind floats (paintParagraph returns
       // before glyphs), which blanked the page instead of graying it.
       ctx.layer = "body";
-      paintScene(tree, items, ctx);
+      paintScene(tree, items, ctx, this.pages[index]?.segments);
       paintLineNumbers(tree, ctx);
-      paintColumnSeparators(tree, ctx);
+      paintColumnSeparators(tree, ctx, this.pages[index]?.segments);
       paintFootnotes(tree, this.pages[index]?.footnotes, ctx);
       // Under the story-edit veil like the rest of the body — the story being
       // edited paints above (opaque) on top.
@@ -1400,6 +1400,7 @@ export class CanvasStage {
         g.x = flow.contentLeftPx + (item.xPx ?? 0);
         g.y = flow.contentTopPx + item.yPx;
         ctx.origin = { x: g.x, y: g.y };
+        ctx.columns = this.columnsForItem(ctx.pageIndex, i);
         const before = hitBoxes.length;
         const beforeStacks = shapeTextStacks.length;
         paintItem(g, item, ctx);
@@ -1433,6 +1434,7 @@ export class CanvasStage {
         x: flow.contentLeftPx + (item.xPx ?? 0),
         y: flow.contentTopPx + item.yPx,
       };
+      ctx.columns = this.columnsForItem(ctx.pageIndex, i);
       paintItem(g, item, ctx);
       layers.itemHitCounts[i] = hitBoxes.length - before;
       layers.itemStackCounts[i] = shapeTextStacks.length - beforeStacks;
@@ -1453,9 +1455,16 @@ export class CanvasStage {
   #paintOverlay(layers: PageLayers, ctx: PaintContext): void {
     layers.overlay.clear();
     paintLineNumbers(layers.overlay, ctx);
-    paintColumnSeparators(layers.overlay, ctx);
+    paintColumnSeparators(layers.overlay, ctx, this.pages[ctx.pageIndex]?.segments);
     paintFootnotes(layers.overlay, this.pages[ctx.pageIndex]?.footnotes, ctx);
     this.#flushDrawings(ctx);
+  }
+
+  private columnsForItem(pageIndex: number, itemIndex: number) {
+    const segment = this.pages[pageIndex]?.segments?.find(
+      (candidate) => itemIndex >= candidate.startItem && itemIndex < candidate.endItemExclusive,
+    );
+    return segment?.columns ?? this.sectionAt(pageIndex).columns;
   }
 
   /** Refresh the page's paragraph list after a body paint, re-pointing the

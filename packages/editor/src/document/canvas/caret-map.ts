@@ -11,6 +11,7 @@ import {
   cssFontOf,
   familyOfSlot,
   type FlowPage,
+  type FlowPageSegment,
   gridPadOf,
   isCjkCodeUnit,
   type ItemGlyphLayout,
@@ -279,6 +280,8 @@ export class CaretMap {
   readonly cellBoxes = new Map<number, SelectionRect[]>();
   /** Every placed table's extent + column/row edges — the selection bars. */
   readonly tableZones: TableZone[] = [];
+  /** Page-local segment bands; only mixed continuous-section pages have them. */
+  private readonly segmentBands = new Map<number, readonly FlowPageSegment[]>();
 
   constructor(
     pages: readonly FlowPage[],
@@ -291,6 +294,16 @@ export class CaretMap {
     const boxDrafts: CellBoxDraft[] = [];
     pages.forEach((p, page) => {
       const origin = originOf(page);
+      if (p.segments) {
+        this.segmentBands.set(
+          page,
+          p.segments.map((segment) => ({
+            ...segment,
+            topPx: origin.contentTopPx + segment.topPx,
+            bottomPx: origin.contentTopPx + segment.bottomPx,
+          })),
+        );
+      }
       collectLayoutParas(
         p.items,
         page,
@@ -685,7 +698,8 @@ export class CaretMap {
     // their extents; a point outside every box (margins, gutter) resolves to
     // the column it just entered, left-preferred (the gutter belongs to the
     // line it left, matching the fallback below).
-    const boxes = this.columnBoxes(page);
+    const segment = this.segmentAt(page, y);
+    const boxes = this.columnBoxes(page, segment);
     const box = boxes.length ? (boxes.findLast((b) => b.left <= x) ?? boxes[0]!) : undefined;
     // Lines at the best (smallest) vertical distance — one band per click.
     let bestDist = Infinity;
@@ -738,10 +752,16 @@ export class CaretMap {
    *  vary a line's span) and never across neighboring ones; a table's cells
    *  merge back into one box per row band, which the band pick treats like
    *  any single column. */
-  private columnBoxes(page: number): { left: number; right: number }[] {
+  private columnBoxes(page: number, segment?: FlowPageSegment): { left: number; right: number }[] {
     const boxes: { left: number; right: number }[] = [];
     for (const entry of this.lines) {
       if (entry.page !== page) continue;
+      if (
+        segment &&
+        (entry.yPx + entry.line.heightPx <= segment.topPx || entry.yPx >= segment.bottomPx)
+      ) {
+        continue;
+      }
       const left = entry.xPx;
       const right = entry.xPx + (entry.line.maxWidthPx ?? 0) + (entry.line.hangPx ?? 0);
       const box = boxes.find((b) => left < b.right && right > b.left);
@@ -753,6 +773,12 @@ export class CaretMap {
       }
     }
     return boxes;
+  }
+
+  private segmentAt(page: number, y: number): FlowPageSegment | undefined {
+    const bands = this.segmentBands.get(page);
+    if (!bands?.length) return undefined;
+    return bands.find((band) => y >= band.topPx && y <= band.bottomPx) ?? bands.at(-1);
   }
 
   /** One line up/down at the same character column (within the paragraph or

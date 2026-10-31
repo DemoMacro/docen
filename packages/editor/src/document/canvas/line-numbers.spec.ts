@@ -182,4 +182,32 @@ describe("computeLineNumbers", () => {
     // Column 2's line (count 3) keeps the count running but paints nothing.
     expect(out.get(0)!.map((m) => m.num)).toEqual([1, 2]);
   });
+
+  it("mixed continuous-section bands use each segment's columns", () => {
+    const twoCol = { count: 2, spacePx: 31, separate: false, equalWidth: true };
+    const item = (sectionEnd = false) => ({
+      yPx: 0,
+      xPx: 0,
+      block: {
+        kind: "paragraph",
+        markSizePx: 14,
+        sectionEnd,
+        lines: [{ yPx: 0, heightPx: 20, naturalPx: 14 }],
+      },
+    });
+    const page = {
+      items: [item(), item(), { ...item(), xPx: 293 }],
+      segments: [
+        { section: 0, topPx: 0, bottomPx: 20, startItem: 0, endItemExclusive: 1 },
+        { section: 1, topPx: 40, bottomPx: 60, startItem: 1, endItemExclusive: 3 },
+      ],
+    } as unknown as FlowPage;
+    const config = { ...CONFIG, restart: "continuous" } as const;
+    const out = computeLineNumbers(
+      [page],
+      [section({ lineNumbers: config }), section({ columns: twoCol, lineNumbers: config })],
+      [0],
+    );
+    expect(out.get(0)!.map((m) => m.num)).toEqual([1, 2]);
+  });
 });

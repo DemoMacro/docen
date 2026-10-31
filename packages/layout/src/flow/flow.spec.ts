@@ -1110,6 +1110,45 @@ describe("layoutFlowSections", () => {
     expect(run.pages[0].items[0].yPx).toBe(30);
     expect(run.pages[1].items[0].yPx).toBe(30);
   });
+
+  it("bands a column-changing continuous section on the same page", () => {
+    const twoCol = { count: 2, spacePx: 20, separate: false, equalWidth: true };
+    const run = layoutFlowSections(
+      [
+        { blocks: [para(1)], opts: { contentWidthPx: 300, contentHeightPx: 100 } },
+        {
+          type: "continuous",
+          blocks: Array.from({ length: 6 }, () => para(1)),
+          opts: { contentWidthPx: 300, contentHeightPx: 100, columns: twoCol },
+        },
+      ],
+      measurer,
+    );
+    expect(run.pages).toHaveLength(1);
+    expect(run.pages[0].items).toHaveLength(7);
+    expect(run.pages[0].items[0].yPx).toBe(0);
+    expect(run.pages[0].items[1].yPx).toBe(20);
+    expect(run.pages[0].items[1].xPx).toBe(0);
+    expect(run.pages[0].items[6].yPx).toBe(40);
+    expect(run.pages[0].items[6].xPx).toBe(160);
+    expect(run.pages[0].segments).toEqual([
+      {
+        section: 0,
+        topPx: 0,
+        bottomPx: 20,
+        startItem: 0,
+        endItemExclusive: 1,
+      },
+      {
+        section: 1,
+        columns: twoCol,
+        topPx: 20,
+        bottomPx: 100,
+        startItem: 1,
+        endItemExclusive: 7,
+      },
+    ]);
+  });
 });
 
 describe("layoutFlow columns", () => {
