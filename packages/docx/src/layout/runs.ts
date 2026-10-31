@@ -396,6 +396,22 @@ export function projectRuns(
         pushRuns(child.sdt.children as readonly unknown[], preset);
         continue;
       }
+      if (isRecord(child.smartTag) && Array.isArray(child.smartTag.children)) {
+        pushRuns(child.smartTag.children as readonly unknown[], preset);
+        continue;
+      }
+      if (isRecord(child.customXml) && Array.isArray(child.customXml.children)) {
+        pushRuns(child.customXml.children as readonly unknown[], preset);
+        continue;
+      }
+      if (isRecord(child.dir) && Array.isArray(child.dir.children)) {
+        pushRuns(child.dir.children as readonly unknown[], preset);
+        continue;
+      }
+      if (isRecord(child.bdo) && Array.isArray(child.bdo.children)) {
+        pushRuns(child.bdo.children as readonly unknown[], preset);
+        continue;
+      }
       // Comment range markers are zero-width: a start opens tinting for every
       // text atom after it, an end closes it. The set lives across paragraphs
       // (the caller's walk), matching Word's range semantics.

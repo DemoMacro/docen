@@ -65,6 +65,42 @@ const doc = (
 const oneSection = (doc: DocumentOptions) => projectDocument(doc).sections[0]!;
 
 describe("projectDocument style cascade", () => {
+  it("projects transparent inline containers as their visible runs", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                smartTag: {
+                  element: "PlaceType",
+                  uri: "urn:schemas-microsoft-com:office:smarttags",
+                  children: [{ text: "Smart" }],
+                },
+              },
+              {
+                customXml: {
+                  element: "PlaceName",
+                  children: [{ text: " Custom" }],
+                },
+              },
+              { dir: { val: "ltr", children: [{ text: " Dir" }] } },
+              { bdo: { val: "ltr", children: [{ text: " Bdo" }] } },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    expect(para?.kind).toBe("paragraph");
+    if (para?.kind !== "paragraph") return;
+    const text = para.inline
+      .filter((item) => item.kind === "text")
+      .map((item) => (item.kind === "text" ? item.text : ""))
+      .join("");
+    expect(text).toBe("Smart Custom Dir Bdo");
+  });
+
   it("resolves spacing/indent per field through the whole cascade", () => {
     const { blocks } = oneSection(doc([{ paragraph: { children: ["hi"] } }]));
     const para = blocks[0];
