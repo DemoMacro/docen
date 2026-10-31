@@ -53,10 +53,14 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
       const center = line.top + line.height / 2;
       const group = groups.find((candidate) => {
         if (candidate.script || line.script || candidate.marker || line.marker) return false;
+        const sameBaseline =
+          candidate.bucketKey !== undefined && candidate.bucketKey === line.bucketKey;
         const gap =
           candidate.source === "table" && line.source === "table"
             ? Math.max(0.002, line.height * 4.3)
-            : 0.1;
+            : sameBaseline
+              ? Number.POSITIVE_INFINITY
+              : 0.1;
         const sameVisualRow =
           Math.abs(candidate.center - center) <= height * 0.3 ||
           Math.abs(candidate.top - line.top) <= Math.min(candidate.height, line.height) * 0.55;
@@ -72,9 +76,9 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
           );
         }
         return (
-          connected &&
           sameVisualRow &&
-          ((candidate.right >= line.left && line.left + line.width >= candidate.left) ||
+          (connected ||
+            sameBaseline ||
             Math.max(candidate.height, line.height) / Math.min(candidate.height, line.height) <=
               1.2) &&
           Math.min(candidate.bottom, line.top + line.height) - Math.max(candidate.top, line.top) >=
