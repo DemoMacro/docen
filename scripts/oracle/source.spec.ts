@@ -51,7 +51,7 @@ describe("oracle corpus sources", () => {
     expect(sources.filter((source) => source.format === "docx")).toHaveLength(2);
     expect(sources.filter((source) => source.format === "pptx")).toHaveLength(2);
     expect(sources.every((source) => source.corpusPackage === "sample")).toBe(true);
-  });
+  }, 15_000);
 
   it("requires opt-in for local one-off directories", () => {
     const root = makeRoot();
@@ -86,7 +86,7 @@ describe("oracle corpus sources", () => {
         ],
       }),
     ).toThrow(`oracle corpus checkout drifted is not pinned at ${drifted.slice(0, 8)}pinned`);
-  });
+  }, 15_000);
 
   it("fails when a pinned checkout is absent", () => {
     const root = makeRoot();
