@@ -479,8 +479,11 @@ export function drawingWrapBox(
     : offsetX;
   const x0 = offset - left;
   const start = Math.max(x0, 0);
-  const widthPx =
-    Math.min(offset + d.width + left + (d.distances?.right ?? 0), columnWidth) - start;
+  // The wrap interval runs from the left-padded drawing edge to the
+  // right-padded drawing edge; the left distance is already in x0, not the
+  // interval's far edge.
+  const endPx = offset + d.width + (d.distances?.right ?? 0);
+  const widthPx = Math.min(endPx, columnWidth) - start;
   if (widthPx <= 0) return undefined;
   // Which side takes the text: "right" forces the right side, "left" keeps
   // the text left no matter what, and both/largest take the wider side —
