@@ -74,11 +74,21 @@ export interface LaidOutMathItem {
   parts?: LayoutMathPart[];
 }
 
+export interface LaidOutHorizontalRuleItem {
+  kind: "horizontalRule";
+  inlineIndex: number;
+  xPx: number;
+  widthPx: number;
+  heightPx: number;
+  color?: string;
+}
+
 export type LaidOutLineItem =
   | LaidOutTextItem
   | LaidOutPictureItem
   | LaidOutTabItem
-  | LaidOutMathItem;
+  | LaidOutMathItem
+  | LaidOutHorizontalRuleItem;
 
 export interface LaidOutLine {
   yPx: number;

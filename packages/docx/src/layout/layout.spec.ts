@@ -555,6 +555,134 @@ describe("projectDocument style cascade", () => {
     });
   });
 
+  it("projects VML horizontal rules as standalone line atoms", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      rect: {
+                        hr: true,
+                        hrstd: true,
+                        hralign: "center",
+                        fillcolor: "#aca899",
+                        stroked: false,
+                        style: { width: 0, height: "1.5pt" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      rect: {
+                        hr: true,
+                        hrstd: true,
+                        hralign: "center",
+                        hrpct: 500,
+                        fillcolor: "#aca899",
+                        stroked: false,
+                        style: { width: "226.8pt", height: "1.5pt" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      rect: {
+                        hr: true,
+                        hrstd: true,
+                        hralign: "right",
+                        hrpct: 250,
+                        fillcolor: "#aca899",
+                        stroked: false,
+                        style: { width: "113.4pt", height: "1.5pt" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      rect: {
+                        hr: true,
+                        hrstd: true,
+                        hrpct: 100,
+                        fillcolor: "#aca899",
+                        stroked: false,
+                        style: { width: "45.35pt", height: "1.5pt" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const rules = blocks.flatMap((block) => (block.kind === "paragraph" ? block.inline : []));
+    expect(rules).toEqual([
+      {
+        kind: "horizontalRule",
+        widthPx: 0,
+        widthPercent: 100,
+        heightPx: 2,
+        color: "#aca899",
+      },
+      {
+        kind: "horizontalRule",
+        widthPx: 0,
+        widthPercent: 50,
+        heightPx: 2,
+        color: "#aca899",
+      },
+      {
+        kind: "horizontalRule",
+        widthPx: 0,
+        widthPercent: 25,
+        heightPx: 2,
+        color: "#aca899",
+      },
+      {
+        kind: "horizontalRule",
+        widthPx: 0,
+        widthPercent: 10,
+        heightPx: 2,
+        color: "#aca899",
+      },
+    ]);
+  });
+
   it("projects an absolute standalone VML textbox at its paragraph anchor", () => {
     const { blocks } = oneSection(
       doc([

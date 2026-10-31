@@ -191,6 +191,7 @@ function groupOf(
   to: number,
   closer: { tab: FlowGroup["tab"]; hardBreak: boolean; closerIndex: number },
   measurer: TextMeasurer,
+  availableWidthPx: number,
 ): FlowGroup {
   const items: RichInlineItem[] = [];
   const itemInline: number[] = [];
@@ -219,10 +220,14 @@ function groupOf(
         });
         itemInline.push(i);
       }
-    } else if (item.kind === "picture" || item.kind === "math") {
+    } else if (item.kind === "picture" || item.kind === "math" || item.kind === "horizontalRule") {
       // An unbreakable atom of known width (the patched pretext keeps
       // empty-text extraWidth items alive).
-      items.push({ text: "", font: "1px serif", break: "never", extraWidth: item.widthPx });
+      const widthPx =
+        item.kind === "horizontalRule" && item.widthPercent != null
+          ? (item.widthPercent / 100) * availableWidthPx
+          : item.widthPx;
+      items.push({ text: "", font: "1px serif", break: "never", extraWidth: widthPx });
       itemInline.push(i);
     }
     // Tab and break atoms carry no item — the group boundary itself jumps
@@ -259,16 +264,46 @@ function groupOf(
  *  with the array when the next transaction re-projects. An inline array's
  *  lifetime spans one projection, hence one layout pass, hence one
  *  measurer — caching per array cannot go stale on fonts. */
-const groupsCache = new WeakMap<LayoutInline[], FlowGroup[]>();
+const groupsCache = new WeakMap<LayoutInline[], Map<number, FlowGroup[]>>();
 
 /** Split the inline flow at tab and break atoms into pretext-prepared
  *  groups; the final group (no closing atom) runs to the flow's end. */
-function buildGroups(inline: LayoutInline[], measurer: TextMeasurer): FlowGroup[] {
-  const cached = groupsCache.get(inline);
+function buildGroups(
+  inline: LayoutInline[],
+  measurer: TextMeasurer,
+  availableWidthPx: number,
+): FlowGroup[] {
+  const cached = groupsCache.get(inline)?.get(availableWidthPx);
   if (cached) return cached;
   const groups: FlowGroup[] = [];
   let start = 0;
   for (let i = 0; i < inline.length; i++) {
+    if (inline[i].kind === "horizontalRule") {
+      if (start < i) {
+        groups.push(
+          groupOf(
+            inline,
+            start,
+            i,
+            { tab: null, hardBreak: true, closerIndex: i - 1 },
+            measurer,
+            availableWidthPx,
+          ),
+        );
+      }
+      groups.push(
+        groupOf(
+          inline,
+          i,
+          i + 1,
+          { tab: null, hardBreak: true, closerIndex: i },
+          measurer,
+          availableWidthPx,
+        ),
+      );
+      start = i + 1;
+      continue;
+    }
     if (inline[i].kind === "tab" || inline[i].kind === "break") {
       groups.push(
         groupOf(
@@ -283,6 +318,7 @@ function buildGroups(inline: LayoutInline[], measurer: TextMeasurer): FlowGroup[
               }
             : { tab: null, hardBreak: true, closerIndex: i },
           measurer,
+          availableWidthPx,
         ),
       );
       start = i + 1;
@@ -295,6 +331,7 @@ function buildGroups(inline: LayoutInline[], measurer: TextMeasurer): FlowGroup[
       inline.length,
       { tab: null, hardBreak: false, closerIndex: inline.length - 1 },
       measurer,
+      availableWidthPx,
     ),
   );
   // Right-stop lookahead: each tabbed group's following width is the natural
@@ -308,7 +345,9 @@ function buildGroups(inline: LayoutInline[], measurer: TextMeasurer): FlowGroup[
     }
     groups[g].followingPx = following;
   }
-  groupsCache.set(inline, groups);
+  const byWidth = groupsCache.get(inline) ?? new Map<number, FlowGroup[]>();
+  byWidth.set(availableWidthPx, groups);
+  groupsCache.set(inline, byWidth);
   return groups;
 }
 
@@ -324,7 +363,7 @@ export function minWidthOfInline(
   maxWidth: number,
 ): number {
   let widest = 0;
-  for (const group of buildGroups(inline, measurer)) {
+  for (const group of buildGroups(inline, measurer, maxWidth)) {
     const w = measureRichInlineStats(group.prepared, maxWidth).maxLineWidth;
     if (w > widest) widest = w;
   }
@@ -571,7 +610,7 @@ function overflowPunctAfter(
 export function packLines(inline: LayoutInline[], opts: PackLinesOptions): PackedLine[] {
   const { measurer } = opts;
   if (inline.length === 0) return [];
-  const groups = buildGroups(inline, measurer);
+  const groups = buildGroups(inline, measurer, opts.width);
   const cursors: (RichInlineCursor | undefined)[] = groups.map(() => undefined);
   const done = groups.map(() => false);
 
@@ -762,6 +801,17 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
                 heightPx: src.heightPx,
                 label: src.label,
                 ...(src.parts ? { parts: src.parts } : {}),
+              });
+              if (src.heightPx > tallestPicturePx) tallestPicturePx = src.heightPx;
+            } else if (src.kind === "horizontalRule") {
+              lineItems.push({
+                kind: "horizontalRule",
+                inlineIndex,
+                xPx: at,
+                widthPx:
+                  src.widthPercent == null ? src.widthPx : (src.widthPercent / 100) * maxWidth,
+                heightPx: src.heightPx,
+                ...(src.color ? { color: src.color } : {}),
               });
               if (src.heightPx > tallestPicturePx) tallestPicturePx = src.heightPx;
             }

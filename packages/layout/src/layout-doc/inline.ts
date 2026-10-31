@@ -143,6 +143,17 @@ export type LayoutInline =
       parts?: LayoutMathPart[];
     }
   | {
+      /** A VML horizontal rule (`o:hr`) as an unbreakable filled box. */
+      kind: "horizontalRule";
+      widthPx: number;
+      /** Explicit percentage width in integer percent (50 = 50%); absent =
+       * `widthPx` is already absolute. */
+      widthPercent?: number;
+      heightPx: number;
+      /** Resolved VML fill color (`#RRGGBB`); absent uses the renderer ink. */
+      color?: string;
+    }
+  | {
       kind: "picture";
       widthPx: number;
       heightPx: number;

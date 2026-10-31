@@ -20,7 +20,7 @@ import { isRecord, measureEmu, num, str, unescapeXml, type Rec } from "./guards"
 import { metafileMembers, pictureSrc } from "./media";
 import { romanNumeral } from "./numbering";
 import { fontAttr, toFamily, runStyleOf } from "./styles";
-import { vmlTexts } from "./vml";
+import { vmlHorizontalRule, vmlTexts } from "./vml";
 
 /** Word display presets merged UNDER a container's runs (explicit run props
  *  win per field): tracked insertions underline and tracked deletions strike
@@ -499,12 +499,23 @@ export function projectRuns(
         });
       }
       if (isRecord(child.picture)) pushPicture(child.picture);
-      if (isRecord(child.pict) && !Array.isArray(child.pict.children)) {
-        const texts = vmlTexts(child.pict);
-        texts.forEach((text, index) => {
-          pushText(text, rPr);
-          if (index < texts.length - 1) out.push({ kind: "break" });
-        });
+      if (isRecord(child.pict)) {
+        const rule = vmlHorizontalRule(child.pict);
+        if (rule) {
+          out.push({
+            kind: "horizontalRule",
+            widthPx: rule.widthPx,
+            ...(rule.widthPercent == null ? {} : { widthPercent: rule.widthPercent }),
+            heightPx: rule.heightPx,
+            ...(rule.color ? { color: rule.color } : {}),
+          });
+        } else if (!Array.isArray(child.pict.children)) {
+          const texts = vmlTexts(child.pict);
+          texts.forEach((text, index) => {
+            pushText(text, rPr);
+            if (index < texts.length - 1) out.push({ kind: "break" });
+          });
+        }
       }
       if (isRecord(child.object)) {
         const object = child.object;

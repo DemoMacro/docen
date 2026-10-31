@@ -573,6 +573,18 @@ export function paintParagraph(
             }),
           );
         }
+      } else if (item.kind === "horizontalRule") {
+        const baselineY = lineY + lineBaselineDepthPx(line);
+        tree.add(
+          new Rect({
+            x: lineX + item.xPx,
+            y: baselineY - item.heightPx,
+            width: item.widthPx,
+            height: item.heightPx,
+            fill: item.color ?? "#1b1b1b",
+            hittable: false,
+          }),
+        );
       } else if (item.kind === "picture" && inline.kind === "picture") {
         // Word treats an inline picture as a single big character: its BOTTOM
         // edge sits ON the text baseline ("in line with text" = baseline

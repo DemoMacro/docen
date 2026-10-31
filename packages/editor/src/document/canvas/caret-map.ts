@@ -613,7 +613,8 @@ export class CaretMap {
           chars += gap;
           spaces.push(gap);
           gapStarts.push(prevTextEnd ?? prevItemEnd);
-          if (item.kind === "picture" || item.kind === "math") chars += 1;
+          if (item.kind === "picture" || item.kind === "math" || item.kind === "horizontalRule")
+            chars += 1;
           prevTextEnd = null;
           prevItemEnd = item.xPx + item.widthPx;
           return;
@@ -1095,7 +1096,8 @@ export class CaretMap {
     };
     push(entry.xPx, this.posOfChar(entry.owner, char));
     for (const [itemIndex, item] of entry.line.items.entries()) {
-      const boxed = item.kind === "picture" || item.kind === "math";
+      const boxed =
+        item.kind === "picture" || item.kind === "math" || item.kind === "horizontalRule";
       if (!boxed && item.kind !== "text") continue;
       // A synthetic item (a list marker) carries no PM characters — its
       // glyphs sit outside the offset space, so skip both its gap and its
@@ -1332,7 +1334,8 @@ export class CaretMap {
   private xOfChar(line: LineEntry, offset: number): number {
     let char = line.startChar;
     for (const [itemIndex, item] of line.line.items.entries()) {
-      const boxed = item.kind === "picture" || item.kind === "math";
+      const boxed =
+        item.kind === "picture" || item.kind === "math" || item.kind === "horizontalRule";
       if (!boxed && item.kind !== "text") continue;
       // A synthetic item (a list marker) sits outside the offset space — its
       // glyphs paint before the paragraph's own characters and never answer

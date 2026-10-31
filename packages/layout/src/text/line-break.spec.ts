@@ -120,6 +120,21 @@ describe("packLines", () => {
     expect(textsOf(lines[1])).toBe("cd");
   });
 
+  it("gives a horizontal rule its own line on both sides", () => {
+    const rule: LayoutInline = {
+      kind: "horizontalRule",
+      widthPx: 100,
+      widthPercent: 50,
+      heightPx: 2,
+    };
+    const lines = pack([text("ab"), rule, text("cd")], 1000);
+    expect(lines).toHaveLength(3);
+    expect(textsOf(lines[0])).toBe("ab");
+    expect(textsOf(lines[1])).toBe("");
+    expect(lines[1].items[0].kind).toBe("horizontalRule");
+    expect(textsOf(lines[2])).toBe("cd");
+  });
+
   it("keeps the boundary space on a soft wrap across inlines", () => {
     // "aaaa" = 32px; the trailing inline's leading space misses the fit at
     // the wrap — normal mode would consume it, pre-wrap keeps it at the
