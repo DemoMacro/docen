@@ -54,9 +54,10 @@ async function ensurePdf(
   outputPath: string,
   engine: "word" | "wps",
   force: boolean,
+  retryFailed: boolean,
 ): Promise<OfficeEngineMetadata | undefined> {
   const metadataPath = `${outputPath}.json`;
-  if (!force && fs.existsSync(`${outputPath}.failed`)) return undefined;
+  if (!force && !retryFailed && fs.existsSync(`${outputPath}.failed`)) return undefined;
   if (!force && fs.existsSync(outputPath) && fs.existsSync(metadataPath)) {
     return JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;
   }
@@ -68,6 +69,7 @@ async function ensurePdf(
       );
       return undefined;
     }
+    fs.rmSync(`${outputPath}.failed`, { force: true });
     fs.writeFileSync(metadataPath, `${JSON.stringify(metadata)}\n`);
     return metadata;
   } catch (error) {
@@ -85,6 +87,7 @@ async function run(): Promise<void> {
   const generate = args.includes("--generate");
   const force = args.includes("--force");
   const strict = args.includes("--strict");
+  const retryFailed = args.includes("--retry-failed");
   const limit = numberArg(args, "--limit");
   const all = loadCorpusSources(SOURCE_ROOT);
   const selected = limit == null ? all : all.slice(0, Math.max(0, limit));
@@ -121,8 +124,8 @@ async function run(): Promise<void> {
     }
     if (generate) {
       fs.mkdirSync(directory, { recursive: true });
-      const wordEngine = await ensurePdf(source, wordPath, "word", force);
-      const wpsEngine = await ensurePdf(source, wpsPath, "wps", force);
+      const wordEngine = await ensurePdf(source, wordPath, "word", force, retryFailed);
+      const wpsEngine = await ensurePdf(source, wpsPath, "wps", force, retryFailed);
       if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) continue;
       const projection = await readProjectionPdf(
         {
