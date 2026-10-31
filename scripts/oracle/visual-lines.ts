@@ -11,6 +11,7 @@ interface LineGroup {
   source?: "table";
   script?: boolean;
   marker?: boolean;
+  bucketKey?: number;
 }
 
 function extendGroup(group: LineGroup, line: StructuredTextLine): void {
@@ -22,6 +23,7 @@ function extendGroup(group: LineGroup, line: StructuredTextLine): void {
   group.center = Math.max(group.center, line.top + line.height / 2);
   group.text.push(line.text);
   group.source = line.source;
+  group.bucketKey = line.bucketKey;
 }
 
 function emit(group: LineGroup, page: number): StructuredTextLine {
@@ -51,6 +53,12 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
       const center = line.top + line.height / 2;
       const group = groups.find((candidate) => {
         if (candidate.script || line.script || candidate.marker || line.marker) return false;
+        if (
+          candidate.bucketKey != null &&
+          line.bucketKey != null &&
+          candidate.bucketKey !== line.bucketKey
+        )
+          return false;
         const gap =
           candidate.source === "table" && line.source === "table"
             ? Math.max(0.002, line.height * 4.3)
@@ -89,6 +97,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         ...(line.source ? { source: line.source } : {}),
         ...(line.script ? { script: line.script } : {}),
         ...(line.marker ? { marker: line.marker } : {}),
+        ...(line.bucketKey == null ? {} : { bucketKey: line.bucketKey }),
       });
     }
 

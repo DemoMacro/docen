@@ -10,6 +10,9 @@ export interface StructuredTextLine {
   source?: "table";
   script?: boolean;
   marker?: boolean;
+  /** The extractor's raw baseline bucket. Projection-only metadata; visual
+   *  coalescing consumes it and strips it from the comparable line. */
+  bucketKey?: number;
 }
 
 export interface StructuredPdf {

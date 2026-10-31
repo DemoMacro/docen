@@ -102,4 +102,45 @@ describe("oracle visual line coalescing", () => {
 
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["A B C"]);
   });
+
+  it("uses extractor baseline buckets when supplied", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        {
+          page: 1,
+          text: "left",
+          left: 0.05,
+          top: 0.2,
+          width: 0.02,
+          height: 0.014,
+          bucketKey: 33,
+        },
+        {
+          page: 1,
+          text: "right",
+          left: 0.2,
+          top: 0.201,
+          width: 0.02,
+          height: 0.014,
+          bucketKey: 33,
+        },
+        {
+          page: 1,
+          text: "next",
+          left: 0.5,
+          top: 0.202,
+          width: 0.02,
+          height: 0.014,
+          bucketKey: 34,
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual([
+      "left right",
+      "next",
+    ]);
+  });
 });

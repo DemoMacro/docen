@@ -96,7 +96,7 @@ function bytesOf(base64) {
   return bytes;
 }
 
-function pushLine(output, page, left, top, width, height, text, source, script) {
+function pushLine(output, page, left, top, width, height, text, source, script, bucketKey) {
   const clean = text.replace(/\\uF0B7/g, "•").replace(/\\s+/g, " ").trim();
   if (!clean || width <= 0 || height <= 0) return;
   output.lines.push({
@@ -108,6 +108,7 @@ function pushLine(output, page, left, top, width, height, text, source, script) 
     text: clean,
     ...(source ? { source } : {}),
     ...(script ? { script } : {}),
+    ...(bucketKey == null ? {} : { bucketKey }),
   });
 }
 
@@ -640,10 +641,11 @@ function collectSmartArt(member, output, page, width, height) {
       ? member.x + box.x + (box.width - textWidth) / 2
       : member.x + box.x + 6;
     const textTop = drawing
-      ? member.y + box.y + box.height / 2 - size * 0.72
+      ? member.y + box.y + box.height / 2 - size * 0.712
       : box.textAnchor != null
         ? member.y + box.y + (box.height - size) / 2
         : member.y + box.y + 4;
+    const bucketKey = Math.round(textTop / Math.max(2, size * 0.59657));
     pushLine(
       output,
       page,
@@ -652,6 +654,9 @@ function collectSmartArt(member, output, page, width, height) {
       textWidth / width,
       size / height,
       box.text,
+      undefined,
+      undefined,
+      bucketKey,
     );
   }
 }
