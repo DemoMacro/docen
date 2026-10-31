@@ -24,7 +24,16 @@ export interface OracleReview {
 }
 
 function normalizedText(value: string): string {
-  return value.replace(/\s+/g, " ").trim().toLowerCase();
+  return (
+    value
+      // PDF extractors often recover extra spaces at glyph boundaries: Word's
+      // "end-user" arrives as "end - user" and a line-final period as " . ".
+      .replace(/\s*([-\u2010-\u2015/'’])\s*/g, "$1")
+      .replace(/\s+([.,;:!?)\]}”]+)$/, "$1")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+  );
 }
 
 function pageRatio(left: StructuredPdf, right: StructuredPdf): number {

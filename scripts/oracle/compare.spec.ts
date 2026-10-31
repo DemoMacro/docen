@@ -31,6 +31,31 @@ describe("structured oracle comparison", () => {
     expect(report).toMatchObject({ pageCount: true, matchedLines: 1, expectedLines: 1 });
   });
 
+  it("ignores extractor-inserted spaces around inline punctuation", () => {
+    const oracle = {
+      pageCount: 1,
+      pages: [page],
+      lines: [
+        {
+          page: 1,
+          text: "built - in end - user UI .",
+          left: 0.1,
+          top: 0.1,
+          width: 0.3,
+          height: 0.02,
+        },
+      ],
+    };
+    const projection = {
+      pageCount: 1,
+      pages: [page],
+      lines: [
+        { page: 1, text: "built-in end-user UI.", left: 0.1, top: 0.1, width: 0.3, height: 0.02 },
+      ],
+    };
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
+  });
+
   it("rejects position drift beyond the tolerance", () => {
     const report = compareStructuredPdf(pdf(0.1), pdf(0.15));
     expect(report.failures.join(" ")).toContain("structured text ratio");
