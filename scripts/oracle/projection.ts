@@ -237,6 +237,7 @@ function collectLaidBlock(
       .map((item) => ({
         ...item,
         style: block.inline?.[item.inlineIndex]?.style,
+        field: block.inline?.[item.inlineIndex]?.field,
       }));
       if (textItems.length === 0) continue;
       const lineLeft = Math.min(...textItems.map((item) => originX + indent + item.xPx));
