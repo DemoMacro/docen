@@ -61,6 +61,10 @@ function materializeSparseCorpus(destination: string, treeish: string): void {
   if (!isSparseCheckout(destination)) return;
   const files = officeFiles(destination, treeish);
   git(["sparse-checkout", "set", "--no-cone", "--stdin"], destination, files.join("\n"));
+  const missing = files.filter((file) => !fs.existsSync(path.join(destination, file)));
+  if (missing.length > 0) {
+    throw new Error(`corpus checkout is incomplete: ${missing.length} office files missing`);
+  }
 }
 
 function setupSource(source: CorpusSource, root: string): void {
@@ -69,14 +73,21 @@ function setupSource(source: CorpusSource, root: string): void {
 
   if (fs.existsSync(path.join(destination, ".git"))) {
     const head = getHead(destination);
+    if (!head) {
+      console.log(`[setup] ${source.id}: incomplete clone — fetching pinned ${source.commit}`);
+      git(["fetch", "--depth=1", "origin", source.commit], destination);
+      git(["checkout", "--quiet", "FETCH_HEAD"], destination);
+      materializeSparseCorpus(destination, source.commit);
+      return;
+    }
     if (head === source.commit) {
       console.log(`[setup] ${source.id}: pinned`);
       materializeSparseCorpus(destination, source.commit);
       return;
     } else {
       git(["fetch", "--depth=1", "origin", source.commit], destination);
-      materializeSparseCorpus(destination, "FETCH_HEAD");
-      git(["checkout", "--quiet", "FETCH_HEAD"], destination);
+      git(["checkout", "--quiet", source.commit], destination);
+      materializeSparseCorpus(destination, source.commit);
       return;
     }
   }
@@ -86,8 +97,8 @@ function setupSource(source: CorpusSource, root: string): void {
   git(["remote", "add", "origin", source.repository], destination);
   git(["sparse-checkout", "init", "--no-cone"], destination);
   git(["fetch", "--depth=1", "origin", source.commit], destination);
-  materializeSparseCorpus(destination, "FETCH_HEAD");
-  git(["checkout", "--quiet", "FETCH_HEAD"], destination);
+  git(["checkout", "--quiet", source.commit], destination);
+  materializeSparseCorpus(destination, source.commit);
 }
 
 const root = path.resolve(

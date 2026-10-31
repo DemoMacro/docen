@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -62,7 +63,15 @@ function walkCorpusFiles(
 }
 
 function isCheckoutReady(root: string, destination: string): boolean {
-  return fs.existsSync(path.join(root, destination, ".git"));
+  try {
+    execFileSync("git", ["rev-parse", "--verify", "--quiet", "HEAD"], {
+      cwd: path.join(root, destination),
+      stdio: ["ignore", "ignore", "ignore"],
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function loadCorpusSources(

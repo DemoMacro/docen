@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -21,6 +22,12 @@ function writeCheckout(root: string, destination: string, files: string[]): void
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, file);
   }
+  const cwd = path.join(root, destination);
+  execFileSync("git", ["init", "--quiet"], { cwd });
+  execFileSync("git", ["config", "user.email", "corpus@example.com"], { cwd });
+  execFileSync("git", ["config", "user.name", "Corpus"], { cwd });
+  execFileSync("git", ["add", "."], { cwd });
+  execFileSync("git", ["commit", "--quiet", "-m", "corpus"], { cwd });
 }
 
 describe("oracle corpus sources", () => {
