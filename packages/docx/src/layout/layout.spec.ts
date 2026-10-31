@@ -718,6 +718,12 @@ describe("projectDocument style cascade", () => {
     expect(member?.width).toBeCloseTo(5101 / 15, 5);
     expect(member?.height).toBeCloseTo(2089 / 15, 5);
     if (member?.kind !== "textBox") throw new Error("expected text box");
+    expect(member.insets).toEqual({
+      left: 0,
+      right: 0,
+      top: member.line?.px ?? 0,
+      bottom: member.line?.px ?? 0,
+    });
     expect(member.blocks[0]).toMatchObject({ inline: [{ kind: "text", text: "Hello frame" }] });
   });
 

@@ -82,11 +82,13 @@ function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undef
     y: 0,
     width: twipToPx(widthTw),
     height: twipToPx(heightTw),
+    // framePr's width bounds the text area and side border spacing expands
+    // outside it; vertical spacing remains inside the declared height.
     insets: {
-      left: px(space("horizontal")),
-      right: px(space("horizontal")),
-      top: px(space("vertical")),
-      bottom: px(space("vertical")),
+      left: 0,
+      right: 0,
+      top: (px(space("vertical")) ?? 0) + (line?.px ?? 0),
+      bottom: (px(space("vertical")) ?? 0) + (line?.px ?? 0),
     },
     line,
     blocks: [{ ...inner, borders: undefined }],
