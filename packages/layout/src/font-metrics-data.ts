@@ -63,6 +63,8 @@ export const WORD_FONT_METRICS: Readonly<Record<string, WordFontMetric>> = {
   "liberation mono": COURIER_NEW,
   carlito: CALIBRI,
   caladea: CAMBRIA,
+  aptos: ARIAL,
+  "aptos display": ARIAL,
   simsun: CJK_LEGACY,
   宋体: CJK_LEGACY,
   nsimsun: CJK_LEGACY,

@@ -30,6 +30,13 @@ describe("word font metrics table", () => {
     expect(cssFamilyOf("Calibri")).toBe('"Calibri", serif');
   });
 
+  it("replaces newer Word theme faces with their measured metric peer", () => {
+    expect(WORD_FONT_METRICS.aptos).toBe(WORD_FONT_METRICS.arial);
+    expect(WORD_FONT_METRICS["aptos display"]).toBe(WORD_FONT_METRICS.arial);
+    expect(cssFamilyOf("Aptos")).toBe('"Arial", serif');
+    expect(cssFamilyOf("Aptos Display")).toBe('"Arial", serif');
+  });
+
   it("serves tabulated faces Word's ratio without probing", () => {
     clearFontMetricCache();
     // Node has no DOM: the probe path returns the 1.2 fallback, so a

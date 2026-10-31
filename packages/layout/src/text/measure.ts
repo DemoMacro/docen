@@ -207,6 +207,15 @@ export function familyOfSlot(family: string | FontSlots, isCjk: boolean): string
   return (isCjk ? (family.eastAsia ?? family.latin) : (family.latin ?? family.eastAsia)) ?? "";
 }
 
+/** Faces Word's own PDFs metric against a legacy peer even when the browser
+ *  exposes the newer family. Aptos is the key case: Word kerns its advances
+ *  to Arial-like widths, while browser canvas uses the un-kerned face and
+ *  inflates line length. */
+const METRIC_FAMILY_REPLACEMENTS: Readonly<Record<string, string>> = {
+  aptos: "Arial",
+  "aptos display": "Arial",
+};
+
 /** Metric-compatible fallbacks for faces Word substitutes by design. They
  *  also cover systems where the originating Linux face is absent. */
 const METRIC_FAMILY_FALLBACKS: Readonly<Record<string, string>> = {
@@ -227,6 +236,8 @@ const METRIC_FAMILY_FALLBACKS: Readonly<Record<string, string>> = {
  *  macOS against Word's font set being the visible case). */
 export function cssFamilyOf(family: string): string {
   if (!family) return "serif";
+  const replacement = METRIC_FAMILY_REPLACEMENTS[family.trim().toLowerCase()];
+  if (replacement) return `"${replacement}", serif`;
   const quoted = `"${family.replace(/"/g, '\\"')}"`;
   const fallback = METRIC_FAMILY_FALLBACKS[family.trim().toLowerCase()];
   return fallback ? `${quoted}, "${fallback}", serif` : `${quoted}, serif`;
