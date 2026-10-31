@@ -207,6 +207,16 @@ export function familyOfSlot(family: string | FontSlots, isCjk: boolean): string
   return (isCjk ? (family.eastAsia ?? family.latin) : (family.latin ?? family.eastAsia)) ?? "";
 }
 
+/** Metric-compatible fallbacks for faces Word substitutes by design. They
+ *  also cover systems where the originating Linux face is absent. */
+const METRIC_FAMILY_FALLBACKS: Readonly<Record<string, string>> = {
+  "liberation serif": "Times New Roman",
+  "liberation sans": "Arial",
+  "liberation mono": "Courier New",
+  carlito: "Calibri",
+  caladea: "Cambria",
+};
+
 /** The CSS family list one face resolves through — `"Family", serif`. Both
  *  measurement (pretext's canvas) and painting (the painter's Leafer Text,
  *  which concatenates fontFamily into its canvas font verbatim) must carry
@@ -216,7 +226,10 @@ export function familyOfSlot(family: string | FontSlots, isCjk: boolean): string
  *  from the laid positions (character overlap on font-missing machines,
  *  macOS against Word's font set being the visible case). */
 export function cssFamilyOf(family: string): string {
-  return family ? `"${family.replace(/"/g, '\\"')}", serif` : "serif";
+  if (!family) return "serif";
+  const quoted = `"${family.replace(/"/g, '\\"')}"`;
+  const fallback = METRIC_FAMILY_FALLBACKS[family.trim().toLowerCase()];
+  return fallback ? `${quoted}, "${fallback}", serif` : `${quoted}, serif`;
 }
 
 /** A CSS font shorthand for one script segment — the string pretext measures

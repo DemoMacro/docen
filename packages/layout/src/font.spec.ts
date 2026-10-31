@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { browserFontMetrics, clearFontMetricCache } from "./font";
 import { WORD_FONT_METRICS, wordLineRatio } from "./font-metrics-data";
+import { cssFamilyOf } from "./text/measure";
 
 describe("word font metrics table", () => {
   it("computes Word's formula ratio from the OS/2 tables", () => {
@@ -20,6 +21,13 @@ describe("word font metrics table", () => {
   it("resolves localized family aliases to the same face", () => {
     expect(WORD_FONT_METRICS["宋体"]).toBe(WORD_FONT_METRICS.simsun);
     expect(WORD_FONT_METRICS["微软雅黑"]).toEqual(WORD_FONT_METRICS["microsoft yahei"]);
+  });
+
+  it("substitutes metric-compatible LibreOffice faces", () => {
+    expect(WORD_FONT_METRICS["liberation serif"]).toBe(WORD_FONT_METRICS["times new roman"]);
+    expect(WORD_FONT_METRICS.carlito).toBe(WORD_FONT_METRICS.calibri);
+    expect(cssFamilyOf("Liberation Serif")).toBe('"Liberation Serif", "Times New Roman", serif');
+    expect(cssFamilyOf("Calibri")).toBe('"Calibri", serif');
   });
 
   it("serves tabulated faces Word's ratio without probing", () => {

@@ -48,7 +48,21 @@ const CJK_LEGACY: WordFontMetric = {
   cjkLeading: true,
 };
 
+const TIMES_NEW_ROMAN: WordFontMetric = { upem: 2048, winAscent: 1825, winDescent: 443 };
+const ARIAL: WordFontMetric = { upem: 2048, winAscent: 1854, winDescent: 434 };
+const COURIER_NEW: WordFontMetric = { upem: 2048, winAscent: 1705, winDescent: 615 };
+const CALIBRI: WordFontMetric = { upem: 2048, winAscent: 1950, winDescent: 550 };
+const CAMBRIA: WordFontMetric = { upem: 2048, winAscent: 1946, winDescent: 455 };
+
 export const WORD_FONT_METRICS: Readonly<Record<string, WordFontMetric>> = {
+  // LibreOffice metric-compatible faces. Word substitutes their Microsoft
+  // peers when the Linux face is absent; giving both names the same vertical
+  // metrics keeps line boxes stable across systems.
+  "liberation serif": TIMES_NEW_ROMAN,
+  "liberation sans": ARIAL,
+  "liberation mono": COURIER_NEW,
+  carlito: CALIBRI,
+  caladea: CAMBRIA,
   simsun: CJK_LEGACY,
   宋体: CJK_LEGACY,
   nsimsun: CJK_LEGACY,
@@ -72,11 +86,11 @@ export const WORD_FONT_METRICS: Readonly<Record<string, WordFontMetric>> = {
   // ratio overrides it.
   dengxian: { upem: 2048, winAscent: 1659, winDescent: 475, wordRatio: 1.4 },
   等线: { upem: 2048, winAscent: 1659, winDescent: 475, wordRatio: 1.4 },
-  "times new roman": { upem: 2048, winAscent: 1825, winDescent: 443 },
-  arial: { upem: 2048, winAscent: 1854, winDescent: 434 },
-  calibri: { upem: 2048, winAscent: 1950, winDescent: 550 },
-  "courier new": { upem: 2048, winAscent: 1705, winDescent: 615 },
-  cambria: { upem: 2048, winAscent: 1946, winDescent: 455 },
+  "times new roman": TIMES_NEW_ROMAN,
+  arial: ARIAL,
+  calibri: CALIBRI,
+  "courier new": COURIER_NEW,
+  cambria: CAMBRIA,
   "segoe ui": { upem: 2048, winAscent: 2210, winDescent: 514 },
   tahoma: { upem: 2048, winAscent: 2049, winDescent: 423 },
   verdana: { upem: 2048, winAscent: 2059, winDescent: 430 },
