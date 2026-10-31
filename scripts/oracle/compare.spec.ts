@@ -79,6 +79,19 @@ describe("structured oracle comparison", () => {
     expect(compareStructuredPdf(oracle, projection).expectedLines).toBe(1);
   });
 
+  it("maps Symbol bullets extracted from WPS to Unicode bullets", () => {
+    const word = pdf(0.1);
+    const wps = pdf(0.1);
+    const projection = pdf(0.1);
+    word.lines[0]!.text = "\u2022 item";
+    wps.lines[0]!.text = "\uF0B7 item";
+    projection.lines[0]!.text = "\u2022 item";
+    const review = reviewOraclePair(word, wps, projection);
+    expect(review.decision).toBe("pass");
+    expect(review.wordVote).toBe(true);
+    expect(review.wpsVote).toBe(true);
+  });
+
   it("ignores projection-only break markers", () => {
     const oracle = pdf(0.1);
     const projection = pdf(0.1);

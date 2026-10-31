@@ -42,7 +42,7 @@ function normalizedText(value: string): string {
  *  recover different code points (and sometimes split them into extra runs).
  *  Compare the surrounding text and treat PUA as glyph-only decoration. */
 function semanticText(value: string): string {
-  return normalizedText(value.replace(/[\uE000-\uF8FF]/g, " "));
+  return normalizedText(value.replace(/\uF0B7/g, "\u2022").replace(/[\uE000-\uF8FF]/g, " "));
 }
 
 function equivalentText(left: string, right: string): boolean {
