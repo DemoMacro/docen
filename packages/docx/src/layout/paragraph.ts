@@ -256,10 +256,9 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     const t = measureTwip(v);
     return t != null ? twipToPx(t) : undefined;
   };
-  const leftPx =
-    charsPx(dInd.leftChars ?? dInd.startChars) ??
-    twPx(dInd.left ?? dInd.start) ??
-    (level?.leftTw != null ? twipToPx(level.leftTw) : undefined) ??
+  const directLeftPx = charsPx(dInd.leftChars ?? dInd.startChars) ?? twPx(dInd.left ?? dInd.start);
+  const levelLeftPx = level?.leftTw != null ? twipToPx(level.leftTw) : undefined;
+  const styleLeftPx =
     charsPx(pick([sInd, docInd], "leftChars") ?? pick([sInd, docInd], "startChars")) ??
     twPx(pick([sInd, docInd], "left") ?? pick([sInd, docInd], "start"));
   const firstLinePx = (() => {
@@ -281,7 +280,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     charsPx(dInd.rightChars ?? dInd.endChars) ??
     twipToPx(measureTwip(ind("right") ?? ind("end")) ?? 0);
   const indent = {
-    leftPx: leftPx || undefined,
+    leftPx: directLeftPx ?? levelLeftPx ?? styleLeftPx ?? undefined,
     rightPx: rightPx || undefined,
     firstLinePx,
   };

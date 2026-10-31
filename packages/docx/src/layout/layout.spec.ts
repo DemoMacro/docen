@@ -911,6 +911,46 @@ describe("projectDocument style cascade", () => {
     ]);
   });
 
+  it("preserves level indentation when only a start is overridden", () => {
+    const { blocks } = oneSection({
+      styles: {
+        paragraphStyles: [{ id: "ListParagraph", paragraph: { indent: { left: 720 } } }],
+      },
+      numbering: {
+        abstractNumberings: [
+          {
+            reference: "primary",
+            levels: [
+              {
+                level: 0,
+                format: "decimal",
+                text: "%1.",
+                paragraph: { indent: { left: 360, hanging: 360 } },
+              },
+            ],
+            overrideLevels: [{ num: 0, start: 10 }],
+          },
+        ],
+      },
+      sections: [
+        {
+          children: [
+            {
+              paragraph: {
+                style: "ListParagraph",
+                numbering: { reference: "primary", level: 0 },
+                children: ["item"],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const block = blocks[0];
+    if (block?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(block.indent).toEqual({ leftPx: 24, firstLinePx: -24 });
+  });
+
   it("displays an unreached ancestor level at its start value", () => {
     const child = (level: number): SectionChild => ({
       paragraph: { numbering: { reference: "primary", level }, children: ["item"] },

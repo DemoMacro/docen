@@ -81,6 +81,7 @@ export function indexNumberings(numbering: unknown): NumberingIndex {
             : {};
         const previous = levels[levelIndex] ?? {};
         const next: NumberingLevel = {
+          ...previous,
           format:
             typeof replacement?.format === "string"
               ? replacement.format
