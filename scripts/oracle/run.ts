@@ -89,10 +89,20 @@ async function run(): Promise<void> {
   const force = args.includes("--force");
   const strict = args.includes("--strict");
   const retryFailed = args.includes("--retry-failed");
+  const existing = args.includes("--existing");
   const local = args.includes("--local");
   const limit = numberArg(args, "--limit");
+  const id = stringArg(args, "--id");
   const all = loadCorpusSources(SOURCE_ROOT, { allowLocal: local });
-  const selected = limit == null ? all : all.slice(0, Math.max(0, limit));
+  const selected = (limit == null ? all : all.slice(0, Math.max(0, limit))).filter((source) => {
+    if (id !== undefined && source.id !== id) return false;
+    if (!existing) return true;
+    const directory = path.join(OUTPUT_ROOT, source.id);
+    return (
+      fs.existsSync(path.join(directory, "word.pdf")) &&
+      fs.existsSync(path.join(directory, "wps.pdf"))
+    );
+  });
   const reports: FileReport[] = [];
 
   for (const [index, source] of selected.entries()) {
@@ -180,6 +190,11 @@ async function run(): Promise<void> {
   );
   console.log(`oracle report: ${path.relative(ROOT_DIR, REPORT_PATH)}`);
   if (failed > 0 || missing > 0 || (strict && split > 0)) process.exitCode = 1;
+}
+
+function stringArg(args: readonly string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : undefined;
 }
 
 await run();

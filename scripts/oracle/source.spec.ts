@@ -53,6 +53,21 @@ describe("oracle corpus sources", () => {
     expect(sources.every((source) => source.corpusPackage === "sample")).toBe(true);
   }, 15_000);
 
+  it("gives path-unique ids to byte-identical corpus files", () => {
+    const root = makeRoot();
+    writeCheckout(root, "sample", ["first/same.docx", "second/same.docx"]);
+    fs.writeFileSync(
+      path.join(root, "sample", "second", "same.docx"),
+      fs.readFileSync(path.join(root, "sample", "first", "same.docx")),
+    );
+
+    const sources = loadCorpusSources(root, {
+      sources: [{ id: "sample", destination: "sample" }],
+    });
+    expect(sources).toHaveLength(2);
+    expect(new Set(sources.map((source) => source.id)).size).toBe(2);
+  });
+
   it("requires opt-in for local one-off directories", () => {
     const root = makeRoot();
     fs.mkdirSync(path.join(root, ".git"), { recursive: true });

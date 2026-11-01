@@ -21,6 +21,90 @@ export interface StructuredPdf {
   lines: StructuredTextLine[];
 }
 
+interface RawTextItem {
+  text: string;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  baseline: number;
+  height: number;
+}
+
+interface RawTextLine {
+  text: string;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+interface BaselineBucket extends Omit<RawTextLine, "text"> {
+  text: { text: string; left: number }[];
+  baselineSum: number;
+  height: number;
+  itemCount: number;
+}
+
+/** Cluster glyph runs by their actual baseline, not a quantized top edge. A
+ *  fixed top/h bucket aliases when large and small type share a page, turning
+ *  separate visual rows into one impossible interleaved line. */
+export function bucketPdfTextItems(items: readonly RawTextItem[]): RawTextLine[] {
+  const buckets: BaselineBucket[] = [];
+  for (const item of items) {
+    let bucket: BaselineBucket | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const candidate of buckets) {
+      const distance = Math.abs(candidate.baselineSum / candidate.itemCount - item.baseline);
+      const tolerance = Math.max(1, Math.min(candidate.height, item.height) * 0.45);
+      if (distance <= tolerance && distance < bestDistance) {
+        bucket = candidate;
+        bestDistance = distance;
+      }
+    }
+    if (bucket) {
+      bucket.text.push({ text: item.text, left: item.left });
+      bucket.left = Math.min(bucket.left, item.left);
+      bucket.right = Math.max(bucket.right, item.right);
+      bucket.top = Math.min(bucket.top, item.top);
+      bucket.bottom = Math.max(bucket.bottom, item.bottom);
+      bucket.baselineSum += item.baseline;
+      bucket.height = Math.max(bucket.height, item.height);
+      bucket.itemCount += 1;
+      continue;
+    }
+    buckets.push({
+      text: [{ text: item.text, left: item.left }],
+      left: item.left,
+      right: item.right,
+      top: item.top,
+      bottom: item.bottom,
+      baselineSum: item.baseline,
+      height: item.height,
+      itemCount: 1,
+    });
+  }
+
+  return buckets
+    .sort(
+      (left, right) =>
+        left.baselineSum / left.itemCount - right.baselineSum / right.itemCount ||
+        left.left - right.left,
+    )
+    .map((bucket) => ({
+      text: bucket.text
+        .sort((left, right) => left.left - right.left)
+        .map((item) => item.text)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim(),
+      left: bucket.left,
+      right: bucket.right,
+      top: bucket.top,
+      bottom: bucket.bottom,
+    }));
+}
+
 export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const pdf = await getDocument({
@@ -35,41 +119,17 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
     const page = await pdf.getPage(pageNumber);
     const viewport = page.getViewport({ scale: 1 });
     const content = await page.getTextContent();
-    const buckets = new Map<
-      number,
-      {
-        text: { text: string; left: number }[];
-        left: number;
-        right: number;
-        top: number;
-        bottom: number;
-      }
-    >();
+    const items: RawTextItem[] = [];
 
     for (const item of content.items) {
       if (!("str" in item) || item.str.trim() === "") continue;
       const height = Math.hypot(item.transform[2]!, item.transform[3]!);
-      const top = viewport.height - item.transform[5]! - item.height;
+      const baseline = viewport.height - item.transform[5]!;
+      const top = baseline - item.height;
       const left = item.transform[4]!;
       const right = left + item.width;
       const bottom = top + Math.max(item.height, height);
-      const key = Math.round(top / Math.max(2, height * 0.6));
-      const bucket = buckets.get(key);
-      if (bucket) {
-        bucket.text.push({ text: item.str, left });
-        bucket.left = Math.min(bucket.left, left);
-        bucket.right = Math.max(bucket.right, right);
-        bucket.top = Math.min(bucket.top, top);
-        bucket.bottom = Math.max(bucket.bottom, bottom);
-      } else {
-        buckets.set(key, {
-          text: [{ text: item.str, left }],
-          left,
-          right,
-          top,
-          bottom,
-        });
-      }
+      items.push({ text: item.str, left, right, top, bottom, baseline, height });
     }
 
     pages.push({
@@ -77,16 +137,11 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
       width: viewport.width,
       height: viewport.height,
     });
-    for (const bucket of [...buckets.values()].sort((left, right) => left.top - right.top)) {
+    for (const bucket of bucketPdfTextItems(items)) {
       lines.push({
         page: pageNumber,
-        text: bucket.text
-          .sort((left, right) => left.left - right.left)
-          .map((item) => item.text)
-          .join(" ")
-          .replace(/\s+/g, " ")
-          .trim(),
         left: bucket.left / viewport.width,
+        text: bucket.text,
         top: bucket.top / viewport.height,
         width: (bucket.right - bucket.left) / viewport.width,
         height: (bucket.bottom - bucket.top) / viewport.height,

@@ -38,14 +38,20 @@ const ARCHIVE_FAMILIES: Record<string, OracleFormat> = {
 
 const LOCKED_SOURCES = sourceManifest.sources as CorpusSourceDefinition[];
 
-function sourceId(sourcePath: string): string {
-  return createHash("sha256").update(fs.readFileSync(sourcePath)).digest("hex").slice(0, 16);
+function sourceId(root: string, corpusPackage: string, sourcePath: string): string {
+  const relativePath = path.relative(root, sourcePath).replaceAll("\\", "/");
+  const fileHash = createHash("sha256").update(fs.readFileSync(sourcePath)).digest("hex");
+  return createHash("sha256")
+    .update(`${corpusPackage}:${relativePath}:${fileHash}`)
+    .digest("hex")
+    .slice(0, 16);
 }
 
 function walkCorpusFiles(
   root: string,
   corpusPackage: string,
   out: OracleSource[] = [],
+  libraryRoot: string = root,
 ): OracleSource[] {
   let entries: fs.Dirent[];
   try {
@@ -57,13 +63,18 @@ function walkCorpusFiles(
     const item = path.join(root, entry.name);
     if (entry.isDirectory()) {
       if (entry.name !== ".git" && entry.name !== "node_modules") {
-        walkCorpusFiles(item, corpusPackage, out);
+        walkCorpusFiles(item, corpusPackage, out, libraryRoot);
       }
       continue;
     }
     const format = ARCHIVE_FAMILIES[path.extname(entry.name).toLowerCase()];
     if (!format) continue;
-    out.push({ path: item, format, corpusPackage, id: sourceId(item) });
+    out.push({
+      path: item,
+      format,
+      corpusPackage,
+      id: sourceId(libraryRoot, corpusPackage, item),
+    });
   }
   return out;
 }
