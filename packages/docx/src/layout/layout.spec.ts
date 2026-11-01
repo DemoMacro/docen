@@ -101,6 +101,38 @@ describe("projectDocument style cascade", () => {
     expect(text).toBe("Smart Custom Dir Bdo");
   });
 
+  it("resolves core-property data bindings in content controls", () => {
+    const { blocks } = oneSection({
+      ...doc([
+        {
+          sdt: {
+            properties: {
+              dataBinding: {
+                xpath: "/ns1:coreProperties[1]/ns0:description[1]",
+                storeItemID: "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}",
+              },
+              text: { multiLine: true },
+            },
+            children: [{ paragraph: "placeholder" }],
+          },
+        },
+      ]),
+      description: "bound first\nbound second",
+    });
+    expect(
+      blocks.flatMap((block) =>
+        block.kind === "paragraph"
+          ? [
+              block.inline
+                .filter((item) => item.kind === "text")
+                .map((item) => (item.kind === "text" ? item.text : ""))
+                .join(""),
+            ]
+          : [],
+      ),
+    ).toEqual(["bound first", "bound second"]);
+  });
+
   it("resolves spacing/indent per field through the whole cascade", () => {
     const { blocks } = oneSection(doc([{ paragraph: { children: ["hi"] } }]));
     const para = blocks[0];

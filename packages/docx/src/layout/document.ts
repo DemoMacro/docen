@@ -20,7 +20,7 @@ import type {
   ProjectedPageNumbering,
 } from "@docen/layout";
 import { twipToPx } from "@docen/layout";
-import type { DocumentOptions, SectionPropertiesOptions } from "@office-open/docx";
+import type { DocumentOptions, SectionChild, SectionPropertiesOptions } from "@office-open/docx";
 
 import { themeColorsOf, themeFontsOf } from "../extensions/utils";
 import { indexCharacterStyles } from "../style-cascade";
@@ -96,6 +96,87 @@ function projectNoteBlocks(
   return blocks;
 }
 
+const CORE_PROPERTY_STORE_ID = "{6C3C8BC8-F283-45AE-878A-BAB7291924A1}";
+
+function corePropertyValue(doc: DocumentOptions, propertyName: string): string | undefined {
+  switch (propertyName) {
+    case "title":
+      return doc.title;
+    case "subject":
+      return doc.subject;
+    case "creator":
+      return doc.creator;
+    case "keywords":
+      return doc.keywords;
+    case "description":
+      return doc.description;
+    case "lastModifiedBy":
+      return doc.lastModifiedBy;
+    case "lastPrinted":
+      return doc.lastPrinted;
+    case "category":
+      return doc.category;
+    case "contentStatus":
+      return doc.contentStatus;
+    case "contentType":
+      return doc.contentType;
+    case "identifier":
+      return doc.identifier;
+    case "language":
+      return doc.language;
+    case "version":
+      return doc.version;
+    case "application":
+      return doc.application;
+    case "printedBy":
+      return doc.printedBy;
+    case "revision":
+      return doc.revision == null ? undefined : String(doc.revision);
+    default:
+      return undefined;
+  }
+}
+
+function dataBoundParagraphs(
+  doc: DocumentOptions,
+  child: Extract<SectionChild, { sdt: unknown }>,
+): SectionChild[] | undefined {
+  const binding = child.sdt.properties.dataBinding ?? child.sdt.properties.w15DataBinding;
+  if (binding?.storeItemID.toUpperCase() !== CORE_PROPERTY_STORE_ID) return undefined;
+  const propertyName = binding.xpath
+    .split(/[/@]/)
+    .filter(Boolean)
+    .at(-1)
+    ?.split(":")
+    .at(-1)
+    ?.replace(/\[.*\]$/, "");
+  const value = propertyName == null ? undefined : corePropertyValue(doc, propertyName);
+  if (value == null) return undefined;
+  const lines = value.split(/\r\n|\n|\r/);
+  if (child.sdt.properties.text?.multiLine === true) {
+    return lines.filter((line) => line !== "").map((line) => ({ paragraph: { text: line } }));
+  }
+  return [{ paragraph: { text: lines.join(" ") } }];
+}
+
+function resolveDataBoundSdt(
+  children: readonly SectionChild[],
+  doc: DocumentOptions,
+): SectionChild[] {
+  const resolved: SectionChild[] = [];
+  for (const child of children) {
+    if ("sdt" in child) {
+      const bound = dataBoundParagraphs(doc, child);
+      if (bound) {
+        resolved.push(...bound);
+        continue;
+      }
+    }
+    resolved.push(child);
+  }
+  return resolved;
+}
+
 /** Project a full DocumentOptions into the engine's input: one
  *  {@link ProjectedSection} per document section plus the page background
  *  (document-wide). Sections paginate in order — see
@@ -135,7 +216,7 @@ export function projectDocument(
   };
   const sectionBlocks = (doc.sections ?? []).map((section) => {
     const blocks: LayoutBlock[] = [];
-    for (const child of section.children ?? []) {
+    for (const child of resolveDataBoundSdt(section.children ?? [], doc)) {
       const block = projectChild(child, ctx);
       if (Array.isArray(block)) blocks.push(...block);
       else if (block) blocks.push(block);
