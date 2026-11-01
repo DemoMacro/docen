@@ -198,6 +198,24 @@ describe("layoutParagraph line-height semantics", () => {
     if (natural.kind === "paragraph") expect(natural.heightPx).toBeCloseTo(NATURAL, 4);
   });
 
+  it("adds the paragraph-mark line after a default-width rule", () => {
+    const out = layoutBlock(
+      para({
+        inline: [{ kind: "horizontalRule", widthPx: 0, widthPercent: 100, heightPx: 2 }],
+        markSizePx: 24,
+      }),
+      500,
+      undefined,
+      measurer,
+    );
+    if (out.kind === "paragraph") {
+      expect(out.lines).toHaveLength(2);
+      expect(out.lines[0].heightPx).toBeCloseTo(80 / 3);
+      expect(out.lines[1]).toMatchObject({ items: [], heightPx: 24 });
+      expect(out.heightPx).toBeCloseTo(80 / 3 + 24);
+    }
+  });
+
   it("carries w:suppressLineNumbers to the laid block", () => {
     const out = layoutBlock(para({ suppressLineNumbers: true }), 500, undefined, measurer);
     if (out.kind === "paragraph") expect(out.suppressLineNumbers).toBe(true);

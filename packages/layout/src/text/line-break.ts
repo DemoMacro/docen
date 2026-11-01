@@ -172,6 +172,8 @@ const PREPARED_CACHE_LIMIT = 4000;
  *  caret cell each), and the breaker keeps preserved spaces at line start
  *  and hangs them past the wrap width at line end. */
 const DOCEN_WHITE_SPACE = "pre-wrap" as const;
+// Word reserves a fixed 20pt line box for a standalone VML horizontal rule.
+const HORIZONTAL_RULE_LINE_HEIGHT_PX = 80 / 3;
 
 /** One tab/break-delimited stretch of the inline flow. */
 interface FlowGroup {
@@ -728,6 +730,7 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
     const lineItems: LaidOutLineItem[] = [];
     let xLine = 0;
     let naturalPx = 0;
+    let hasDefaultWidthRule = false;
     let textEmPx: number | undefined;
     let baselinePadPx = 0;
     let hasCjk = false;
@@ -928,6 +931,7 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
               });
               if (src.heightPx > tallestPicturePx) tallestPicturePx = src.heightPx;
             } else if (src.kind === "horizontalRule") {
+              hasDefaultWidthRule ||= src.widthPx === 0 && src.widthPercent === 100;
               lineItems.push({
                 kind: "horizontalRule",
                 inlineIndex,
@@ -986,6 +990,7 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
     // all bottoms at the paragraph strut (the ¶-mark line box).
     let height = opts.lineHeight({ naturalPx, hasCjk });
     if (!hasText && opts.strutPx != null && opts.strutPx > height) height = opts.strutPx;
+    if (hasDefaultWidthRule) height = Math.max(height, HORIZONTAL_RULE_LINE_HEIGHT_PX);
     const pictureFloored = tallestPicturePx > height;
     if (tallestPicturePx > height) height = tallestPicturePx;
     // A picture is line content: its height is part of the line's natural

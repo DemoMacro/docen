@@ -161,6 +161,22 @@ describe("packLines", () => {
     expect(textsOf(lines[2])).toBe("cd");
   });
 
+  it("gives a default-width rule its fixed Word line box", () => {
+    const lines = pack(
+      [
+        {
+          kind: "horizontalRule",
+          widthPx: 0,
+          widthPercent: 100,
+          heightPx: 2,
+        },
+      ],
+      1000,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0].heightPx).toBeCloseTo(80 / 3);
+  });
+
   it("keeps the boundary space on a soft wrap across inlines", () => {
     // "aaaa" = 32px; the trailing inline's leading space misses the fit at
     // the wrap — normal mode would consume it, pre-wrap keeps it at the

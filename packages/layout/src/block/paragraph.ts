@@ -117,6 +117,23 @@ export function layoutParagraph(
       naturalPx: strutNatural,
     });
   }
+  // A standalone VML rule is Word's rule line plus the following ¶ mark line.
+  if (
+    para.inline.length > 0 &&
+    para.inline.every(
+      (item) => item.kind === "horizontalRule" && item.widthPx === 0 && item.widthPercent === 100,
+    ) &&
+    packed.length > 0
+  ) {
+    packed.push({
+      items: [],
+      endInlineIndex: para.inline.length - 1,
+      final: true,
+      maxWidthPx: usable,
+      heightPx: emptyStrutPx,
+      naturalPx: strutNatural,
+    });
+  }
 
   // w:jc — horizontal alignment, one pass over the packed lines (the layout
   // owns the geometry; the painter places what it is given):
