@@ -1274,6 +1274,41 @@ describe("projectDocument style cascade", () => {
     expect(align("end")).toBe("left");
   });
 
+  it("resolves numbering indentation from canonical start aliases", () => {
+    const { blocks } = oneSection({
+      numbering: {
+        abstractNumberings: [
+          {
+            reference: "primary",
+            levels: [
+              {
+                level: 0,
+                format: "bullet",
+                text: "•",
+                paragraph: { indent: { start: 360, hanging: 360 } },
+              },
+            ],
+          },
+        ],
+      },
+      sections: [
+        {
+          children: [
+            {
+              paragraph: {
+                numbering: { reference: "primary", level: 0 },
+                children: ["item"],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const block = blocks[0];
+    if (block?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(block.indent).toEqual({ leftPx: 24, firstLinePx: -24 });
+  });
+
   it("displays an unreached ancestor level at its start value", () => {
     const child = (level: number): SectionChild => ({
       paragraph: { numbering: { reference: "primary", level }, children: ["item"] },

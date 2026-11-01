@@ -61,7 +61,7 @@ export function indexNumberings(numbering: unknown): NumberingIndex {
         levels[num(lvl.level) ?? 0] = {
           format: typeof lvl.format === "string" ? lvl.format : "bullet",
           text: typeof lvl.text === "string" ? lvl.text : "",
-          leftTw: measureTwip(ind.left),
+          leftTw: measureTwip(ind.left ?? ind.start),
           hangingTw: measureTwip(ind.hanging),
           start: num(lvl.start),
           suffix: lvl.suffix === "nothing" || lvl.suffix === "space" ? lvl.suffix : "tab",
@@ -89,7 +89,8 @@ export function indexNumberings(numbering: unknown): NumberingIndex {
           text: typeof replacement?.text === "string" ? replacement.text : (previous.text ?? ""),
           ...(replacement?.paragraph
             ? {
-                leftTw: measureTwip(replacementIndent.left) ?? previous.leftTw,
+                leftTw:
+                  measureTwip(replacementIndent.left ?? replacementIndent.start) ?? previous.leftTw,
                 hangingTw: measureTwip(replacementIndent.hanging) ?? previous.hangingTw,
               }
             : {}),
