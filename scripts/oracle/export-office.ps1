@@ -13,6 +13,14 @@ $document = $null
 $canQuit = $false
 $script:StartedOfficeProcess = $null
 
+function TestSameFullPath([string]$left, [string]$right) {
+  try {
+    return [System.IO.Path]::GetFullPath($left) -eq [System.IO.Path]::GetFullPath($right)
+  } catch {
+    return $false
+  }
+}
+
 function ReleaseCom([object]$value) {
   if ($null -ne $value) {
     $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($value)
@@ -26,7 +34,13 @@ function UseInstalledOfficeApplication(
 ) {
   $executable = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$executableName" -ErrorAction Stop)."(default)"
   $running = Get-Process $processName -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and [System.IO.Path]::GetFullPath($_.Path) -eq [System.IO.Path]::GetFullPath($executable) }
+    Where-Object {
+      try {
+        $_.Path -and (TestSameFullPath $_.Path $executable)
+      } catch {
+        $false
+      }
+    }
   if (-not $running) {
     $script:StartedOfficeProcess = Start-Process -FilePath $executable -ArgumentList "/automation" -WindowStyle Hidden -PassThru
     for ($attempt = 0; $attempt -lt 40; $attempt++) {
@@ -38,7 +52,7 @@ function UseInstalledOfficeApplication(
       throw "$processName did not start for automation"
     }
   }
-  for ($attempt = 0; $attempt -lt 20; $attempt++) {
+  for ($attempt = 0; $attempt -lt 80; $attempt++) {
     try {
       return [System.Runtime.InteropServices.Marshal]::GetActiveObject($programId)
     } catch {
