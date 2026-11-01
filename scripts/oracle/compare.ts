@@ -3,6 +3,9 @@ import type { StructuredPdf, StructuredTextLine } from "./pdf";
 export const ORACLE_CONSENSUS_RATIO = 0.95;
 export const DOCUMENT_PASS_RATIO = 0.95;
 export const POSITION_TOLERANCE = 0.03;
+/** A coalesced oracle row starts at its bullet; a projection extractor may emit
+ *  that bullet separately, so its text row starts at the bullet's right edge. */
+const BULLET_PREFIX_TOLERANCE = 0.05;
 
 export interface DocumentComparison {
   score: number;
@@ -47,11 +50,15 @@ function semanticText(value: string): string {
 
 function equivalentText(left: string, right: string): boolean {
   if (semanticText(left) === semanticText(right)) return true;
-  const stripBullet = (value: string) => value.replace(/^\s*[•\uF0B7]\s*/, "");
+  const stripBullet = (value: string) => value.replace(/^\s*[•\u26AB\uE000-\uF8FF]\s*/, "");
   if (stripBullet(left) !== left || stripBullet(right) !== right) {
     if (semanticText(stripBullet(left)) === semanticText(stripBullet(right))) return true;
   }
   return left.replace(/\s+/g, "") === right.replace(/\s+/g, "");
+}
+
+function isBulletPrefixProjection(expected: string): boolean {
+  return /^\s*[•\u26AB\uE000-\uF8FF]/.test(expected);
 }
 
 function comparableLines(lines: readonly StructuredTextLine[]): StructuredTextLine[] {
@@ -93,7 +100,10 @@ function matchLines(
       if (!equivalentText(line.text, candidate.text)) return;
       const leftDelta = Math.abs(line.left - candidate.left);
       const topDelta = Math.abs(line.top - candidate.top);
-      if (leftDelta > POSITION_TOLERANCE || topDelta > POSITION_TOLERANCE) return;
+      const leftTolerance = isBulletPrefixProjection(line.text)
+        ? POSITION_TOLERANCE + BULLET_PREFIX_TOLERANCE
+        : POSITION_TOLERANCE;
+      if (leftDelta > leftTolerance || topDelta > POSITION_TOLERANCE) return;
       const distance = leftDelta * leftDelta + topDelta * topDelta;
       if (distance < bestDistance) {
         bestDistance = distance;

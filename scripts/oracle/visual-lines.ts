@@ -60,17 +60,15 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
           line.left + line.width <= candidate.right;
         if (candidate.source === "drawing" || line.source === "drawing") {
           const closeBaseline =
-            Math.abs(candidate.top - line.top) <= Math.min(candidate.height, line.height) * 0.25;
+            Math.abs(candidate.top - line.top) <= Math.min(candidate.height, line.height) * 0.5;
           if (!sameBaseline && !closeBaseline) return false;
         }
-        const gap =
-          candidate.source === "table" && line.source === "table"
-            ? Math.max(0.002, line.height * 4.3)
-            : candidate.source === "drawing" || line.source === "drawing"
-              ? Math.max(0.1, Math.max(candidate.height, line.height) * 8)
-              : sameBaseline
-                ? Number.POSITIVE_INFINITY
-                : 0.1;
+        let gap = 0.1;
+        if (candidate.source === "table" && line.source === "table") {
+          gap = Math.max(0.002, line.height * 4.3);
+        } else if ((candidate.source === "drawing" && line.source === "drawing") || sameBaseline) {
+          gap = Number.POSITIVE_INFINITY;
+        }
         const sameVisualRow =
           Math.abs(candidate.center - center) <= height * 0.3 ||
           Math.abs(candidate.top - line.top) <= Math.min(candidate.height, line.height) * 0.55;

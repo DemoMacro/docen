@@ -136,6 +136,34 @@ describe("structured oracle comparison", () => {
     });
   });
 
+  it("matches bullet-prefix rows when projection extracts markers separately", () => {
+    const oracle = pdf(0.1);
+    oracle.lines[0]!.text = "⚫ First level";
+    oracle.lines[0]!.left = 0.156;
+    const projection = {
+      pageCount: 1,
+      pages: [page],
+      lines: [
+        { page: 1, text: "First level", left: 0.188, top: 0.1, width: 0.088, height: 0.04 },
+        {
+          page: 1,
+          text: "⚫",
+          left: 0.156,
+          top: 0.116,
+          width: 0.008,
+          height: 0.018,
+          marker: true,
+          markerKind: "bullet",
+        },
+      ],
+    } satisfies StructuredPdf;
+
+    expect(compareStructuredPdf(oracle, projection)).toMatchObject({
+      matchedLines: 1,
+      expectedLines: 1,
+    });
+  });
+
   it("rejects position drift beyond the tolerance", () => {
     const report = compareStructuredPdf(pdf(0.1), pdf(0.15));
     expect(report.failures.join(" ")).toContain("structured text ratio");

@@ -206,6 +206,37 @@ describe("oracle visual line coalescing", () => {
     ]);
   });
 
+  it("joins drawing controls across the full shared visual row", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        {
+          page: 1,
+          text: "outside",
+          left: 0.29,
+          top: 0.2,
+          width: 0.06,
+          height: 0.014,
+          source: "drawing",
+          bucketKey: 21,
+        },
+        {
+          page: 1,
+          text: "inside",
+          left: 0.79,
+          top: 0.201,
+          width: 0.05,
+          height: 0.014,
+          source: "drawing",
+          bucketKey: 22,
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["outside inside"]);
+  });
+
   it("prefers the shared visual row when extractor buckets differ", () => {
     const input: StructuredPdf = {
       pageCount: 1,

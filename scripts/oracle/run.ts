@@ -9,6 +9,7 @@ import { readStructuredPdf } from "./pdf";
 import { readProjectionPdf } from "./projection";
 import { loadCorpusSources, type OracleSource } from "./source";
 import { summarizeOracleReports } from "./summary";
+import { coalesceVisualLines } from "./visual-lines";
 
 interface FileReport {
   id: string;
@@ -153,8 +154,8 @@ async function run(): Promise<void> {
       continue;
     }
     const [word, wps] = await Promise.all([
-      readStructuredPdf(wordPath),
-      readStructuredPdf(wpsPath),
+      readStructuredPdf(wordPath).then(coalesceVisualLines),
+      readStructuredPdf(wpsPath).then(coalesceVisualLines),
     ]);
     const projection = JSON.parse(fs.readFileSync(projectionPath, "utf8")) as typeof word;
     const review = reviewOraclePair(word, wps, projection);
