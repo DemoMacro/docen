@@ -199,9 +199,13 @@ async function run(): Promise<void> {
   const nextBaseline = createOracleBaseline(summary);
   const baseline = loadOracleBaseline();
   const baselineFailures = compareOracleBaseline(summary, baseline);
+  if (existing && selected.length === 0) {
+    process.stderr.write("oracle baseline regression: no matching existing artifacts\n");
+    process.exitCode = 1;
+  }
   for (const group of summary.groups) {
     console.log(
-      `  [${group.corpusPackage}] ${group.format}: ${group.pass} pass, ${group.oracleSplit} split, ${group.fail} fail, ${group.malformed} malformed (${group.encrypted} encrypted), ${group.missing} missing`,
+      `  [${group.corpusPackage}] ${group.format}: ${group.selected} selected, ${group.missing} missing, ${group.pass} pass, ${group.oracleSplit} split, ${group.fail} fail, ${group.malformed} malformed (${group.encrypted} encrypted)`,
     );
   }
   console.log(

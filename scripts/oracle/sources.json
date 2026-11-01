@@ -15,7 +15,7 @@
     {
       "id": "closedxml",
       "repository": "https://github.com/ClosedXML/ClosedXML.git",
-      "destination": "ClosedXML",
+      "destination": "closedxml",
       "commit": "09f2f21a60e821ce7fb18ca3576b272e5dd6d921"
     },
     {
