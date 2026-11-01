@@ -285,17 +285,33 @@ function collectLaidBlock(
       }];
     });
       if (textItems.length === 0) continue;
-      const lineLeft = Math.min(...textItems.map((item) => originX + indent + item.xPx));
+      for (const marker of textItems.filter((item) => item.synthetic)) {
+        const markerSize = marker.style?.sizePx ?? line.textEmPx ?? line.naturalPx;
+        pushMarker(
+          output,
+          page,
+          (originX + indent + marker.xPx) / width,
+          (originY + line.yPx +
+            (line.baselinePadPx ?? markerSize * 0.85) - markerSize) / height,
+          marker.widthPx * 0.55 / width,
+          markerSize / height,
+          marker.text,
+          "bullet",
+        );
+      }
+      const bodyTextItems = textItems.filter((item) => !item.synthetic);
+      if (bodyTextItems.length === 0) continue;
+      const lineLeft = Math.min(...bodyTextItems.map((item) => originX + indent + item.xPx));
       const right = Math.max(
-        ...textItems.map((item) => originX + indent + item.xPx + item.widthPx),
+        ...bodyTextItems.map((item) => originX + indent + item.xPx + item.widthPx),
       );
       const size = Math.max(
-        ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
+        ...bodyTextItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
       );
       const normalSize = Math.max(
-        ...textItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
+        ...bodyTextItems.map((item) => item.style?.sizePx ?? line.textEmPx ?? line.naturalPx),
       );
-      for (const segment of inlineSegments(textItems, size)) {
+      for (const segment of inlineSegments(bodyTextItems, size)) {
         const segmentLeft = Math.min(...segment.map((item) => originX + indent + item.xPx));
         const segmentRight = Math.max(
           ...segment.map((item) => originX + indent + item.xPx + item.widthPx),

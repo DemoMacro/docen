@@ -164,6 +164,22 @@ describe("structured oracle comparison", () => {
     });
   });
 
+  it("matches plain oracle text against a projection bullet-marker row", () => {
+    const oracle = pdf(0.1);
+    oracle.lines[0]!.text = "First level";
+    oracle.lines[0]!.left = 0.156;
+    const projection = pdf(0.1);
+    projection.lines[0]!.text = "First level";
+    projection.lines[0]!.left = 0.125;
+    projection.lines[0]!.marker = true;
+    projection.lines[0]!.markerKind = "bullet";
+
+    expect(compareStructuredPdf(oracle, projection)).toMatchObject({
+      matchedLines: 1,
+      expectedLines: 1,
+    });
+  });
+
   it("rejects position drift beyond the tolerance", () => {
     const report = compareStructuredPdf(pdf(0.1), pdf(0.15));
     expect(report.failures.join(" ")).toContain("structured text ratio");

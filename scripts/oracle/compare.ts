@@ -100,9 +100,14 @@ function matchLines(
       if (!equivalentText(line.text, candidate.text)) return;
       const leftDelta = Math.abs(line.left - candidate.left);
       const topDelta = Math.abs(line.top - candidate.top);
-      const leftTolerance = isBulletPrefixProjection(line.text)
-        ? POSITION_TOLERANCE + BULLET_PREFIX_TOLERANCE
-        : POSITION_TOLERANCE;
+      const candidateIsBulletMarker =
+        candidate.marker &&
+        (candidate.markerKind ??
+          (/^(page|column) break$/.test(candidate.text) ? "break" : "bullet")) === "bullet";
+      const leftTolerance =
+        isBulletPrefixProjection(line.text) || candidateIsBulletMarker
+          ? POSITION_TOLERANCE + BULLET_PREFIX_TOLERANCE
+          : POSITION_TOLERANCE;
       if (leftDelta > leftTolerance || topDelta > POSITION_TOLERANCE) return;
       const distance = leftDelta * leftDelta + topDelta * topDelta;
       if (distance < bestDistance) {

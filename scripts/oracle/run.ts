@@ -73,10 +73,10 @@ async function ensurePdf(
   retryFailed: boolean,
 ): Promise<OfficeEngineMetadata | undefined> {
   const metadataPath = `${outputPath}.json`;
-  if (!force && !retryFailed && fs.existsSync(`${outputPath}.failed`)) return undefined;
   if (!force && fs.existsSync(outputPath) && fs.existsSync(metadataPath)) {
     return JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;
   }
+  if (!force && !retryFailed && fs.existsSync(`${outputPath}.failed`)) return undefined;
   try {
     const metadata = await exportOfficePdf(source.path, outputPath, engine, { timeoutMs: 60_000 });
     if (!isExpectedEngine(metadata, engine)) {
