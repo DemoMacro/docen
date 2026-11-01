@@ -107,4 +107,14 @@ const root = path.resolve(
   process.env.DOCEN_ORACLE_ROOT ?? path.join(".temp", "corpus"),
 );
 
-for (const source of sources) setupSource(source, root);
+const args = process.argv.slice(2);
+const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : undefined;
+const selectedSources = only ? sources.filter((source) => source.id === only) : sources;
+if (only && selectedSources.length === 0) {
+  console.error(
+    `unknown corpus source "${only}" — ids: ${sources.map((source) => source.id).join(", ")}`,
+  );
+  process.exit(1);
+}
+
+for (const source of selectedSources) setupSource(source, root);

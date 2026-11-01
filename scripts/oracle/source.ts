@@ -17,6 +17,7 @@ export interface OracleSource {
 export interface CorpusSourceOptions {
   sources?: readonly CorpusSourceDefinition[];
   allowLocal?: boolean;
+  only?: string;
 }
 
 interface CorpusSourceDefinition {
@@ -98,7 +99,14 @@ function checkoutCommit(root: string, destination: string): string {
 }
 
 export function loadCorpusSources(root: string, options: CorpusSourceOptions = {}): OracleSource[] {
-  const sources = options.sources ?? LOCKED_SOURCES;
+  const definitions = options.sources ?? LOCKED_SOURCES;
+  const sources = options.only
+    ? definitions.filter((source) => source.id === options.only)
+    : definitions;
+  if (options.only && sources.length === 0) {
+    const ids = definitions.map((source) => source.id).join(", ");
+    throw new Error(`unknown oracle corpus source "${options.only}" — ids: ${ids}`);
+  }
   if (options.allowLocal) {
     return walkCorpusFiles(root, "local").sort(
       (left, right) => left.id.localeCompare(right.id) || left.path.localeCompare(right.path),

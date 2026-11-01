@@ -127,6 +127,8 @@ export function summarizeOracleReports(
     }
   }
 
+  for (const group of groups.values()) group.missing = group.selected - group.reviewed;
+
   const total = counts(selected.length);
   for (const group of groups.values()) {
     total.reviewed += group.reviewed;

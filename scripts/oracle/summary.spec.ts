@@ -47,6 +47,18 @@ describe("oracle report summary", () => {
     ]);
   });
 
+  it("keeps per-group missing coverage visible", () => {
+    const summary = summarizeOracleReports(
+      [
+        { format: "docx", corpusPackage: "sample" },
+        { format: "docx", corpusPackage: "sample" },
+      ],
+      [{ decision: "pass", format: "docx", corpusPackage: "sample" }],
+    );
+
+    expect(summary.groups[0]).toMatchObject({ selected: 2, reviewed: 1, missing: 1 });
+  });
+
   it("detects oracle regressions without rejecting improvements", () => {
     const selected = [
       { format: "docx", corpusPackage: "sample" },

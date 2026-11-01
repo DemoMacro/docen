@@ -77,6 +77,23 @@ describe("oracle corpus sources", () => {
     ).toEqual(sources.map((source) => source.id));
   });
 
+  it("narrows discovery to one configured source", () => {
+    const root = makeRoot();
+    writeCheckout(root, "first", ["first.docx"]);
+    writeCheckout(root, "second", ["second.pptx"]);
+    const sources = [
+      { id: "first", destination: "first" },
+      { id: "second", destination: "second" },
+    ] as const;
+
+    expect(
+      loadCorpusSources(root, { sources, only: "second" }).map((source) => source.format),
+    ).toEqual(["pptx"]);
+    expect(() => loadCorpusSources(root, { sources, only: "missing" })).toThrow(
+      'unknown oracle corpus source "missing" — ids: first, second',
+    );
+  });
+
   it("requires opt-in for local one-off directories", () => {
     const root = makeRoot();
     fs.mkdirSync(path.join(root, ".git"), { recursive: true });

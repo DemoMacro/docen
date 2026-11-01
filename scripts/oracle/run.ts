@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { reviewOraclePair } from "./compare";
+import { reviewOraclePair, type DocumentComparison } from "./compare";
 import { exportOfficePdf, type OfficeEngineMetadata } from "./office";
 import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
@@ -29,6 +29,9 @@ interface FileReport {
   corpusPackage: string;
   packageStatus?: Exclude<ReturnType<typeof reviewOraclePackage>["status"], "valid">;
   packageReason?: string;
+  primaryPart?: string;
+  wordComparison?: DocumentComparison;
+  wpsComparison?: DocumentComparison;
 }
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -107,13 +110,26 @@ async function run(): Promise<void> {
   const existing = args.includes("--existing");
   const updateBaseline = args.includes("--update-baseline");
   const local = args.includes("--local");
+  const only = stringArg(args, "--only");
+  const formatArg = stringArg(args, "--format");
+  if (formatArg !== undefined && formatArg !== "docx" && formatArg !== "pptx") {
+    process.stderr.write(`unknown oracle format "${formatArg}" — formats: docx, pptx\n`);
+    process.exitCode = 1;
+    return;
+  }
+  const reportFlagIndex = args.indexOf("--report-json");
+  const reportPath =
+    reportFlagIndex >= 0
+      ? path.resolve(ROOT_DIR, args[reportFlagIndex + 1] ?? REPORT_PATH)
+      : REPORT_PATH;
   const limit = numberArg(args, "--limit");
   const offset = numberArg(args, "--offset") ?? 0;
   const id = stringArg(args, "--id");
-  const all = loadCorpusSources(SOURCE_ROOT, { allowLocal: local });
-  const selected = (limit == null ? all : all.slice(offset, offset + Math.max(0, limit))).filter(
-    (source) => id === undefined || source.id === id,
-  );
+  const all = loadCorpusSources(SOURCE_ROOT, { allowLocal: local, only });
+  const scoped = all.filter((source) => formatArg === undefined || source.format === formatArg);
+  const selected = (
+    limit == null ? scoped : scoped.slice(offset, offset + Math.max(0, limit))
+  ).filter((source) => id === undefined || source.id === id);
   const reports: FileReport[] = [];
 
   for (const [index, source] of selected.entries()) {
@@ -148,6 +164,7 @@ async function run(): Promise<void> {
         corpusPackage: source.corpusPackage,
         packageStatus: packageReview.status,
         packageReason: packageReview.reason,
+        primaryPart: packageReview.primaryPart,
       });
       continue;
     }
@@ -186,11 +203,14 @@ async function run(): Promise<void> {
       wordFailures: review.word.failures,
       wpsFailures: review.wps.failures,
       corpusPackage: source.corpusPackage,
+      wordComparison: review.word,
+      wpsComparison: review.wps,
     });
   }
 
   fs.mkdirSync(OUTPUT_ROOT, { recursive: true });
-  fs.writeFileSync(REPORT_PATH, `${JSON.stringify({ reports }, null, 2)}\n`);
+  fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+  fs.writeFileSync(reportPath, `${JSON.stringify({ reports }, null, 2)}\n`);
   const passed = reports.filter((report) => report.decision === "pass").length;
   const split = reports.filter((report) => report.decision === "oracle-split").length;
   const failed = reports.filter((report) => report.decision === "fail").length;
@@ -212,7 +232,7 @@ async function run(): Promise<void> {
   console.log(
     `\noracle gate: ${passed} pass, ${split} oracle-split, ${failed} fail, ${malformed} malformed, ${missing} missing (${reports.length} reviewed)`,
   );
-  console.log(`oracle report: ${path.relative(ROOT_DIR, REPORT_PATH)}`);
+  console.log(`oracle report: ${path.relative(ROOT_DIR, reportPath)}`);
   if (baselineFailures.length > 0) {
     for (const failure of baselineFailures) console.error(`oracle baseline regression: ${failure}`);
   }
