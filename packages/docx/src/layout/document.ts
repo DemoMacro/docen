@@ -20,12 +20,17 @@ import type {
   ProjectedPageNumbering,
 } from "@docen/layout";
 import { twipToPx } from "@docen/layout";
-import type { DocumentOptions, SectionChild, SectionPropertiesOptions } from "@office-open/docx";
+import type {
+  DocumentOptions,
+  ParagraphOptions,
+  SectionChild,
+  SectionPropertiesOptions,
+} from "@office-open/docx";
 
 import { themeColorsOf, themeFontsOf } from "../extensions/utils";
 import { indexCharacterStyles } from "../style-cascade";
 import type { MarkupDisplay, ProjectContext } from "./context";
-import { isRecord, measureTwip, type BodyParagraph } from "./guards";
+import { isRecord, measureTwip, type BodyParagraph, type Rec } from "./guards";
 import { indexNumberings } from "./numbering";
 import {
   inheritFurnitureSlots,
@@ -216,7 +221,10 @@ export function projectDocument(
   };
   const sectionBlocks = (doc.sections ?? []).map((section) => {
     const blocks: LayoutBlock[] = [];
-    for (const child of resolveDataBoundSdt(section.children ?? [], doc)) {
+    for (const child of deletedParagraphMarksMerged(
+      resolveDataBoundSdt(section.children ?? [], doc),
+      ctx,
+    )) {
       const block = projectChild(child, ctx);
       if (Array.isArray(block)) blocks.push(...block);
       else if (block) blocks.push(block);
@@ -364,4 +372,45 @@ export function projectDocument(
           ],
     background: projectPageBackground(doc, ctx.themeColors),
   };
+}
+
+/** A tracked deletion on the paragraph mark removes that paragraph boundary.
+ *  Keep the marked paragraph's visible content, but let the following
+ *  paragraph own the merged block; "original" intentionally restores the old
+ *  boundary. */
+function deletedParagraphMarksMerged(
+  children: readonly SectionChild[],
+  ctx: ProjectContext,
+): SectionChild[] {
+  const resolved: SectionChild[] = [];
+  let pending: { options: ParagraphOptions } | undefined;
+  for (const child of children) {
+    const paragraph =
+      "paragraph" in child && isRecord(child.paragraph) ? child.paragraph : undefined;
+    if (paragraph && pending) {
+      paragraph.children = [
+        ...(Array.isArray(pending.options.children) ? pending.options.children : []),
+        ...(Array.isArray(paragraph.children) ? paragraph.children : []),
+      ];
+      pending = undefined;
+    }
+    const mark = paragraph && isRecord(paragraph.run) ? paragraph.run.deletion : undefined;
+    if (paragraph && isRecord(mark) && deletionShown(ctx.markup, mark)) {
+      pending = { options: paragraph };
+      continue;
+    }
+    if (paragraph == null && pending) resolved.push({ paragraph: pending.options });
+    pending = undefined;
+    resolved.push(child);
+  }
+  if (pending) resolved.push({ paragraph: pending.options });
+  return resolved;
+}
+
+function deletionShown(markup: MarkupDisplay | undefined, mark: Rec): boolean {
+  const view = markup?.view ?? "all";
+  if (view === "simple" || view === "none") return true;
+  const authors = markup?.authors;
+  if (!authors || authors.length === 0) return view === "all";
+  return authors.includes(typeof mark.author === "string" ? mark.author : "");
 }

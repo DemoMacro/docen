@@ -2931,6 +2931,30 @@ describe("projectDocument inline containers", () => {
       style: { strikethrough: true, color: "008000" },
     });
   });
+
+  it("merges a paragraph whose mark is tracked as deleted", () => {
+    const children: SectionChild[] = [
+      { paragraph: { children: [{ text: "split" }] } },
+      { paragraph: { children: [{ text: "Paragraph." }] } },
+    ];
+    const first = children[0];
+    if (!("paragraph" in first) || typeof first.paragraph === "string") {
+      throw new Error("expected paragraph child");
+    }
+    first.paragraph.run = {
+      deletion: { id: 4, author: "A", date: "2026-01-01T00:00:00Z" },
+    };
+    const merged = oneSection(doc(children)).blocks;
+    expect(merged).toHaveLength(1);
+    if (merged[0]?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(merged[0].inline.map((item) => (item.kind === "text" ? item.text : ""))).toEqual([
+      "split",
+      "Paragraph.",
+    ]);
+
+    const original = projectDocument(doc(children), { view: "original" }).sections[0]!.blocks;
+    expect(original).toHaveLength(2);
+  });
 });
 
 describe("projectDocument comment ranges", () => {
