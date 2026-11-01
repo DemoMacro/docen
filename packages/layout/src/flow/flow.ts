@@ -1084,7 +1084,9 @@ class Flow {
    *  The replay never triggers another one (locked): positions lock to the
    *  first resolution, one pass per page. */
   private replayPage(): void {
-    const ops = this.pageOps.splice(0);
+    let ops = this.pageOps.splice(0);
+    let replayPageSeq = this.pageSeq;
+    let opIndex = 0;
     this.items.length = 0;
     this.y = this.sectionTopPx;
     this.prevAfter = 0;
@@ -1092,9 +1094,17 @@ class Flow {
     this.resyncFootnotes();
     this.syncColumnEffects();
     this.locked = true;
-    for (const op of ops) {
+    while (opIndex < ops.length) {
+      if (this.pageSeq !== replayPageSeq) {
+        replayPageSeq = this.pageSeq;
+        ops = ops.slice(opIndex + 1);
+        opIndex = 0;
+        this.locked = true;
+      }
+      const op = ops[opIndex];
       if ("raw" in op) this.push(op.raw);
       else this.pushLaid(op.laid);
+      opIndex++;
     }
   }
 

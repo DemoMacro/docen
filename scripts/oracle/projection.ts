@@ -386,14 +386,18 @@ function collectLaidBlock(
     const colX = [0];
     const rowY = [0];
     for (const value of block.columnWidthsPx) colX.push(colX.at(-1) + value);
+    const columnCount = block.columnWidthsPx.length;
     for (const row of block.rows) rowY.push(rowY.at(-1) + row.heightPx);
     const occupied = block.rows.map(() => []);
     block.rows.forEach((row, rowIndex) => {
       let col = 0;
       for (const cell of row.cells) {
-        while (occupied[rowIndex][col]) col++;
-        for (let dy = 0; dy < (cell.rowspan ?? 1); dy++) {
-          for (let dx = 0; dx < cell.colspan; dx++) occupied[rowIndex + dy][col + dx] = true;
+        while (col < columnCount && occupied[rowIndex][col]) col++;
+        if (col >= columnCount) break;
+        const colspan = Math.min(cell.colspan, columnCount - col);
+        const rowspan = Math.min(cell.rowspan ?? 1, block.rows.length - rowIndex);
+        for (let dy = 0; dy < rowspan; dy++) {
+          for (let dx = 0; dx < colspan; dx++) occupied[rowIndex + dy][col + dx] = true;
         }
         const cellX = originX + colX[col] + (cell.insets?.left ?? 0);
         const cellY = originY + rowY[rowIndex] + (cell.insets?.top ?? 0) +
@@ -413,7 +417,7 @@ function collectLaidBlock(
           rowIndex,
           columnKey,
         );
-        col += cell.colspan;
+        col += colspan;
       }
     });
     return;

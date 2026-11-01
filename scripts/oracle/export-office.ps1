@@ -12,6 +12,10 @@ $application = $null
 $document = $null
 $canQuit = $false
 $script:StartedOfficeProcess = $null
+$script:InstalledOfficeExecutable = $null
+$script:LaunchedOfficeProcesses = @()
+$script:ComMutex = [System.Threading.Mutex]::new($false, "Global\docen-office-com-export")
+$script:OwnsComMutex = $false
 
 function TestSameFullPath([string]$left, [string]$right) {
   try {
@@ -44,6 +48,7 @@ function UseInstalledOfficeApplication(
   if (-not $executable) {
     throw "App Paths registration not found for $executableName"
   }
+  $script:InstalledOfficeExecutable = $executable
   $running = Get-Process $processName -ErrorAction SilentlyContinue |
     Where-Object {
       try {
@@ -53,7 +58,9 @@ function UseInstalledOfficeApplication(
       }
     }
   if (-not $running) {
-    $script:StartedOfficeProcess = Start-Process -FilePath $executable -ArgumentList "/automation" -WindowStyle Hidden -PassThru
+    $started = Start-Process -FilePath $executable -ArgumentList "/automation" -WindowStyle Hidden -PassThru
+    $script:StartedOfficeProcess = $started
+    $script:LaunchedOfficeProcesses += $started
     for ($attempt = 0; $attempt -lt 40; $attempt++) {
       $running = Get-Process $processName -ErrorAction SilentlyContinue
       if ($running) { break }
@@ -88,31 +95,52 @@ function InvokeComWithRetry([scriptblock]$Action) {
 }
 
 try {
+  try {
+    $script:OwnsComMutex = $script:ComMutex.WaitOne([System.Threading.Timeout]::InfiniteTimeSpan)
+  } catch [System.Threading.AbandonedMutexException] {
+    $script:OwnsComMutex = $true
+  }
   $extension = [System.IO.Path]::GetExtension($inputPath).ToLowerInvariant()
   if (".docx", ".docm", ".dotx", ".dotm" -contains $extension) {
     $progId = if ($Engine -eq "word") { "Word.Application" } else { "KWPS.Application" }
+    $processesBefore = Get-Process wps -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id
+    if (-not $processesBefore) { $processesBefore = @() }
     $application = if ($Engine -eq "word") {
       UseInstalledOfficeApplication "WINWORD" $progId "Winword.exe"
     } else {
       InvokeComWithRetry { New-Object -ComObject $progId }
     }
-    $canQuit = $null -ne $script:StartedOfficeProcess
+    $script:LaunchedOfficeProcesses += @(
+      Get-Process wps -ErrorAction SilentlyContinue |
+        Where-Object { $processesBefore -notcontains $_.Id }
+    )
+    $canQuit = $script:LaunchedOfficeProcesses.Count -gt 0
     if ($canQuit) {
       $application.Visible = $false
       $application.DisplayAlerts = 0
     }
-    $document = InvokeComWithRetry {
-      $application.Documents.Open($inputPath, $false, $true, $false)
+    try {
+      $document = InvokeComWithRetry {
+        $application.Documents.Open($inputPath, $false, $true, $false)
+      }
+    } catch {
+      throw "document-open-failed:$($_.Exception.HResult)"
     }
     InvokeComWithRetry { $document.ExportAsFixedFormat($outputPath, 17) }
   } elseif (".pptx", ".pptm", ".potx", ".potm" -contains $extension) {
     $progId = if ($Engine -eq "word") { "PowerPoint.Application" } else { "KWPP.Application" }
+    $processesBefore = Get-Process wpp -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id
+    if (-not $processesBefore) { $processesBefore = @() }
     $application = if ($Engine -eq "word") {
       UseInstalledOfficeApplication "POWERPNT" $progId "POWERPNT.EXE"
     } else {
       InvokeComWithRetry { New-Object -ComObject $progId }
     }
-    $canQuit = $null -ne $script:StartedOfficeProcess
+    $script:LaunchedOfficeProcesses += @(
+      Get-Process wpp -ErrorAction SilentlyContinue |
+        Where-Object { $processesBefore -notcontains $_.Id }
+    )
+    $canQuit = $script:LaunchedOfficeProcesses.Count -gt 0
     $document = InvokeComWithRetry {
       $application.Presentations.Open($inputPath, $true, $false, $false)
     }
@@ -126,7 +154,11 @@ try {
   [ordered]@{
     name = $application.Name
     version = $application.Version
-    path = $application.Path
+    path = if ($Engine -eq "word") {
+      [System.IO.Path]::GetDirectoryName($script:InstalledOfficeExecutable)
+    } else {
+      $application.Path
+    }
   } | ConvertTo-Json -Compress
 } finally {
   if ($null -ne $document) {
@@ -143,12 +175,16 @@ try {
   if ($null -ne $application) {
     ReleaseCom $application
   }
-  if ($null -ne $script:StartedOfficeProcess -and -not $canQuit) {
-    $process = Get-Process -Id $script:StartedOfficeProcess.Id -ErrorAction SilentlyContinue
-    if ($process) {
-      Stop-Process -Id $process.Id -Force
+  foreach ($process in $script:LaunchedOfficeProcesses) {
+    $running = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+    if ($running) {
+      Stop-Process -Id $running.Id -Force
     }
   }
+  if ($script:OwnsComMutex) {
+    $script:ComMutex.ReleaseMutex()
+  }
+  $script:ComMutex.Dispose()
   [GC]::Collect()
   [GC]::WaitForPendingFinalizers()
 }

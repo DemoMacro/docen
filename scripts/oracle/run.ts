@@ -28,7 +28,7 @@ interface FileReport {
   wordFailures: string[];
   wpsFailures: string[];
   corpusPackage: string;
-  packageStatus?: Exclude<ReturnType<typeof reviewOraclePackage>["status"], "valid">;
+  packageStatus?: Exclude<ReturnType<typeof reviewOraclePackage>["status"], "valid"> | "malformed";
   packageReason?: string;
   primaryPart?: string;
   projectionError?: string;
@@ -46,6 +46,7 @@ const REPORT_PATH = path.join(OUTPUT_ROOT, "report.json");
 const BASELINE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "baseline.json");
 
 const PDF_CACHE_VERSION = "2";
+const DOCUMENT_OPEN_FAILURE = "document-open-failed:-2146822496";
 
 function loadOracleBaseline(): OracleBaseline {
   try {
@@ -119,6 +120,16 @@ function isSameEngine(left: OfficeEngineMetadata, right: OfficeEngineMetadata): 
 
 function isExpectedEngine(metadata: OfficeEngineMetadata, engine: "word" | "wps"): boolean {
   return engine === "word" ? metadata.vendor === "microsoft" : metadata.vendor === "kingsoft";
+}
+
+function hasMalformedExport(outputPaths: readonly string[]): boolean {
+  return outputPaths.some((outputPath) => {
+    try {
+      return fs.readFileSync(`${outputPath}.failed`, "utf8").includes(DOCUMENT_OPEN_FAILURE);
+    } catch {
+      return false;
+    }
+  });
 }
 
 async function ensurePdf(
@@ -245,11 +256,28 @@ async function run(): Promise<void> {
               format: source.format,
               bytes: sourceBytes,
             });
-        const [wordEngine, wpsEngine] = await Promise.all([
-          ensurePdf(source, wordPath, "word", force, retryFailed),
-          ensurePdf(source, wpsPath, "wps", force, retryFailed),
-        ]);
-        if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) continue;
+        const wordEngine = await ensurePdf(source, wordPath, "word", force, retryFailed);
+        const wpsEngine = await ensurePdf(source, wpsPath, "wps", force, retryFailed);
+        if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) {
+          if (hasMalformedExport([wordPath, wpsPath])) {
+            reports.push({
+              id: source.id,
+              source: path.relative(SOURCE_ROOT, source.path),
+              format: source.format,
+              decision: "malformed",
+              oracleAgreement: 0,
+              wordVote: false,
+              wpsVote: false,
+              wordFailures: [],
+              wpsFailures: [],
+              corpusPackage: source.corpusPackage,
+              packageStatus: "malformed",
+              packageReason: DOCUMENT_OPEN_FAILURE,
+              primaryPart: source.format === "docx" ? "word/document.xml" : "ppt/presentation.xml",
+            });
+          }
+          continue;
+        }
         cachedPdfs = true;
         if (projectionTask) {
           let projection;
