@@ -998,7 +998,7 @@ async function pptxFeatures(bytes) {
                   .sort((left, right) => left.xPx - right.xPx)
                   .map((text) => text.text)
                   .join(" "),
-                undefined,
+                "drawing",
                 script,
                 Math.round((item.yPx + line.yPx + baselineDepth) * 4),
               );

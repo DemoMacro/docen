@@ -173,6 +173,39 @@ describe("oracle visual line coalescing", () => {
     ]);
   });
 
+  it("joins nearby drawing controls that share a row", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        {
+          page: 1,
+          text: "Name",
+          left: 0.09,
+          top: 0.176,
+          width: 0.045,
+          height: 0.026,
+          source: "drawing",
+          bucketKey: 64,
+        },
+        {
+          page: 1,
+          text: "Custom Label",
+          left: 0.316,
+          top: 0.175,
+          width: 0.118,
+          height: 0.037,
+          source: "drawing",
+          bucketKey: 92,
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual([
+      "Name Custom Label",
+    ]);
+  });
+
   it("prefers the shared visual row when extractor buckets differ", () => {
     const input: StructuredPdf = {
       pageCount: 1,
