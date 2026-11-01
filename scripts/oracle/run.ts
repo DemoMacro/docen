@@ -110,15 +110,9 @@ async function run(): Promise<void> {
   const limit = numberArg(args, "--limit");
   const id = stringArg(args, "--id");
   const all = loadCorpusSources(SOURCE_ROOT, { allowLocal: local });
-  const selected = (limit == null ? all : all.slice(0, Math.max(0, limit))).filter((source) => {
-    if (id !== undefined && source.id !== id) return false;
-    if (!existing) return true;
-    const directory = path.join(OUTPUT_ROOT, source.id);
-    return (
-      fs.existsSync(path.join(directory, "word.pdf")) &&
-      fs.existsSync(path.join(directory, "wps.pdf"))
-    );
-  });
+  const selected = (limit == null ? all : all.slice(0, Math.max(0, limit))).filter(
+    (source) => id === undefined || source.id === id,
+  );
   const reports: FileReport[] = [];
 
   for (const [index, source] of selected.entries()) {
@@ -126,6 +120,12 @@ async function run(): Promise<void> {
     const wordPath = path.join(directory, "word.pdf");
     const wpsPath = path.join(directory, "wps.pdf");
     const projectionPath = path.join(directory, "projection.json");
+    if (
+      existing &&
+      !(fs.existsSync(wordPath) && fs.existsSync(wpsPath) && fs.existsSync(projectionPath))
+    ) {
+      continue;
+    }
     process.stdout.write(
       `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
     );

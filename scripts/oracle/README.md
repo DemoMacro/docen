@@ -10,7 +10,7 @@ pnpm oracle:check
 
 `oracle:setup` creates sparse checkouts for the same pinned revisions used by office-open and materializes only DOCX and PPTX corpus files. Set `DOCEN_ORACLE_ROOT` before setup to place them outside the repository.
 
-`oracle:generate` fills `.temp/oracle`; `oracle:check` reuses those artifacts and reports pass, oracle-split, fail, and missing counts. A missing sample fails the gate because a quiet gap would otherwise look like success. Add `--existing` to project and review only samples that already have both oracle PDFs; use it for repeatable regression runs without triggering exports for the still-missing corpus.
+`oracle:generate` fills `.temp/oracle`; `oracle:check` reuses those artifacts and reports pass, oracle-split, fail, and missing counts. A missing sample fails the gate because a quiet gap would otherwise look like success. Add `--existing` to reuse completed oracle PDFs without triggering exports; it still counts unfinished samples as missing so a partial artifact cache cannot narrow the gate.
 
 When both desktop engines agree, the projection must match both votes. When their exports disagree, matching either engine is reported as `oracle-split`; use `--strict` to fail split decisions. The script records each export's application name, version, and executable path so a compatibility ProgId cannot masquerade as a second oracle.
 
