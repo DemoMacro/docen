@@ -61,6 +61,13 @@ function dropCapSize(
 ): { width: number; height: number } | undefined {
   const lines = num(frame.lines) ?? (str(frame.dropCap) ? 1 : undefined);
   if (!lines || lines <= 0) return undefined;
+  const lineHeight = inner.spacing?.lineHeight;
+  const lineHeightPx =
+    lineHeight == null
+      ? undefined
+      : lineHeight.rule === "multiple"
+        ? lineHeight.factor * (inner.defaultTextStyle?.sizePx ?? ptToPx(12))
+        : lineHeight.px;
   let units = 0;
   for (const item of inner.inline) {
     if (item.kind !== "text") continue;
@@ -77,7 +84,7 @@ function dropCapSize(
   const capSize = inner.inline.find((item) => item.kind === "text")?.style.sizePx ?? ptToPx(12);
   return {
     width: units * capSize,
-    height: capSize,
+    height: lineHeightPx == null ? capSize : lines * lineHeightPx,
   };
 }
 
@@ -101,6 +108,7 @@ function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undef
     if (!isRecord(frame.space)) return undefined;
     return measureTwip(frame.space[axis]);
   };
+  const horizontalSpace = px(space("horizontal")) ?? 0;
   const horizontal = str(anchor.horizontal);
   const vertical = str(anchor.vertical);
   const alignment = isRecord(frame.alignment) ? frame.alignment : {};
@@ -159,6 +167,9 @@ function frameDrawing(frame: Rec, inner: LayoutParagraph): LayoutDrawing | undef
     width: widthPx,
     height: heightPx,
     members: [member],
+    ...(dropCap && horizontalSpace > 0
+      ? { distances: { left: horizontalSpace, right: horizontalSpace } }
+      : {}),
     wrap:
       frame.wrap === "notBeside"
         ? "topAndBottom"

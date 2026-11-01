@@ -1061,12 +1061,35 @@ describe("projectDocument style cascade", () => {
     expect(paragraph.inline).toHaveLength(0);
     const drawing = paragraph.drawings?.[0];
     expect(drawing?.width).toBeCloseTo(64 * 0.62, 5);
-    expect(drawing?.height).toBeCloseTo(64, 5);
+    expect(drawing?.height).toBeCloseTo(72, 5);
     const member = drawing?.members[0];
     if (member?.kind !== "textBox") throw new Error("expected text box");
     expect(member.width).toBeCloseTo(64 * 0.62, 5);
-    expect(member.height).toBeCloseTo(64, 5);
+    expect(member.height).toBeCloseTo(72, 5);
     expect(member.blocks[0]).toMatchObject({ inline: [{ kind: "text", text: "T" }] });
+  });
+
+  it("sizes drop caps by their span and wraps text at frame spacing", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [{ text: "T", size: 48 }],
+            spacing: { line: 300, lineRule: "exact" },
+            frame: {
+              type: "mixed",
+              anchor: { horizontal: "text", vertical: "text" },
+              dropCap: "drop",
+              lines: 3,
+              wrap: "around",
+              space: { horizontal: 300, vertical: 0 },
+            } satisfies FrameOptions,
+          },
+        },
+      ]),
+    );
+    const drawing = blocks[0]?.kind === "paragraph" ? blocks[0].drawings?.[0] : undefined;
+    expect(drawing).toMatchObject({ height: 60, distances: { left: 20, right: 20 } });
   });
 
   it("maps aligned frames and notBeside wrap to top-and-bottom flow", () => {
