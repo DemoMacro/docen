@@ -47,6 +47,10 @@ function semanticText(value: string): string {
 
 function equivalentText(left: string, right: string): boolean {
   if (semanticText(left) === semanticText(right)) return true;
+  const stripBullet = (value: string) => value.replace(/^\s*[•\uF0B7]\s*/, "");
+  if (stripBullet(left) !== left || stripBullet(right) !== right) {
+    if (semanticText(stripBullet(left)) === semanticText(stripBullet(right))) return true;
+  }
   return left.replace(/\s+/g, "") === right.replace(/\s+/g, "");
 }
 

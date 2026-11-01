@@ -92,6 +92,19 @@ describe("structured oracle comparison", () => {
     expect(review.wpsVote).toBe(true);
   });
 
+  it("accepts bullets omitted by a PDF extractor", () => {
+    const word = pdf(0.1);
+    const wps = pdf(0.1);
+    const projection = pdf(0.1);
+    word.lines[0]!.text = "• item";
+    wps.lines[0]!.text = " item";
+    projection.lines[0]!.text = "• item";
+    const review = reviewOraclePair(word, wps, projection);
+    expect(review.decision).toBe("pass");
+    expect(review.wordVote).toBe(true);
+    expect(review.wpsVote).toBe(true);
+  });
+
   it("ignores projection-only break markers", () => {
     const oracle = pdf(0.1);
     const projection = pdf(0.1);
