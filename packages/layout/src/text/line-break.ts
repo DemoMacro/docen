@@ -633,6 +633,70 @@ function leadingClosingPunctAfter(
   };
 }
 
+/** The advance of the preserved spaces that currently end a prospective line.
+ * Word and CSS pre-wrap let those spaces hang without consuming the wrapping
+ * budget, so the next word can still fit in the space's nominal width. */
+function trailingWhitespaceAdvance(group: FlowGroup, range: RichInlineLineRange): number {
+  const fragments = materializeRichInlineLineRange(group.prepared, range).fragments;
+  let advancePx = 0;
+  for (let index = fragments.length - 1; index >= 0; index--) {
+    const fragment = fragments[index]!;
+    const trailing = / +$/.exec(fragment.text)?.[0] ?? "";
+    if (trailing.length === 0) break;
+    const source = group.items[fragment.itemIndex];
+    if (!source) break;
+    for (const character of trailing) {
+      advancePx += advanceOfGrapheme(character, source.font, source.letterSpacing);
+    }
+    if (trailing.length !== fragment.text.length) break;
+  }
+  return advancePx;
+}
+
+/** The width of the next break unit after a prospective break. Latin tokens
+ * run to whitespace; CJK advances one grapheme. The probe is bounded by the
+ * wrapping budget, so long tails never make line breaking quadratic. */
+function leadingContentAdvanceAfter(
+  group: FlowGroup,
+  range: RichInlineLineRange,
+  query: number,
+): number {
+  const whitespacePx = trailingWhitespaceAdvance(group, range);
+  const probe = layoutNextRichInlineLineRange(group.prepared, query + whitespacePx, range.end);
+  if (!probe) return 0;
+  const fragments = materializeRichInlineLineRange(group.prepared, probe).fragments;
+  let advancePx = 0;
+  outer: for (const fragment of fragments) {
+    const source = group.items[fragment.itemIndex];
+    if (!source) break;
+    for (const character of fragment.text) {
+      if (/\s/.test(character)) break outer;
+      advancePx += advanceOfGrapheme(character, source.font, source.letterSpacing);
+      if (CJK_TEXT.test(character)) break outer;
+    }
+  }
+  return advancePx;
+}
+
+/** Re-fit the next break unit when a prospective line's trailing spaces can
+ * hang. The visible line must fit without those spaces; only then is the
+ * extended greedy range accepted. */
+function candidateAfterHangingSpaces(
+  group: FlowGroup,
+  range: RichInlineLineRange,
+  query: number,
+  start: RichInlineCursor | undefined,
+): RichInlineLineRange | undefined {
+  const whitespacePx = trailingWhitespaceAdvance(group, range);
+  if (whitespacePx === 0) return undefined;
+  const contentPx = leadingContentAdvanceAfter(group, range, query);
+  if (contentPx === 0 || range.width - whitespacePx + contentPx > query + 0.01) return undefined;
+  return (
+    layoutNextRichInlineLineRange(group.prepared, query + whitespacePx + contentPx, start) ??
+    undefined
+  );
+}
+
 /** Pack a paragraph's inline content into lines. Always returns at least one
  *  line when content exists; an empty inline array returns no lines (the
  *  paragraph module supplies the strut height for that case). */
@@ -689,6 +753,9 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
       if (!done[g]) {
         const query = Math.max(1, maxWidth - xLine);
         let range = layoutNextRichInlineLineRange(group.prepared, query, cursors[g]);
+        if (range && range.end.itemIndex < group.items.length) {
+          range = candidateAfterHangingSpaces(group, range, query, cursors[g]) ?? range;
+        }
         // w:overflowPunct (Word default): when the glyphs the break pushes to
         // the next line END in a closing punctuation and the non-closer part
         // fits this line's slack, grant the closer's advance so it joins this

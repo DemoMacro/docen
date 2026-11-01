@@ -50,6 +50,15 @@ describe("packLines", () => {
     expect(textsOf(lines[1])).toBe("foo");
   });
 
+  it("lets the next word fit when only the hanging line-final space overflows", () => {
+    // "aaa " = 28px and "bbb" = 24px. Counting the hanging space makes the
+    // next word look 4px over the 50px budget; Word excludes it, so "bbb"
+    // still joins line 0.
+    const lines = pack([text("aaa bbb ccc")], 50);
+    expect(textsOf(lines[0])).toBe("aaa bbb ");
+    expect(textsOf(lines[1])).toBe("ccc");
+  });
+
   it("breaks CJK between characters", () => {
     // 5 CJK chars = 80px; the 6th overflows.
     const lines = pack([text("中文测试中文后续", cjk)], 80.5);
