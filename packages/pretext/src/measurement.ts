@@ -11,6 +11,7 @@ export type SegmentMetrics = {
 
 export type EngineProfile = {
   lineFitEpsilon: number;
+  fitWidthFactor: number;
   carryCJKAfterClosingQuote: boolean;
   breakKeepAllAfterPunctuation: boolean;
   preferPrefixWidthsForBreakableRuns: boolean;
@@ -98,6 +99,7 @@ export function getEngineProfile(): EngineProfile {
   if (typeof navigator === "undefined") {
     cachedEngineProfile = {
       lineFitEpsilon: 0.005,
+      fitWidthFactor: 1,
       carryCJKAfterClosingQuote: false,
       breakKeepAllAfterPunctuation: true,
       preferPrefixWidthsForBreakableRuns: false,
@@ -124,6 +126,7 @@ export function getEngineProfile(): EngineProfile {
 
   cachedEngineProfile = {
     lineFitEpsilon: isSafari ? 1 / 64 : 0.005,
+    fitWidthFactor: isChromium ? 0.99 : 1,
     carryCJKAfterClosingQuote: isChromium,
     breakKeepAllAfterPunctuation: !isSafari,
     preferPrefixWidthsForBreakableRuns: isSafari,

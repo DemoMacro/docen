@@ -303,7 +303,7 @@ function walkPreparedLinesSimple(
 
   const engineProfile = getEngineProfile();
   const lineFitEpsilon = engineProfile.lineFitEpsilon;
-  const fitLimit = maxWidth + lineFitEpsilon;
+  const fitLimit = (maxWidth + lineFitEpsilon) * engineProfile.fitWidthFactor;
 
   let lineCount = 0;
   let lineW = 0;
@@ -512,7 +512,7 @@ export function walkPreparedLinesRaw(
 
   const engineProfile = getEngineProfile();
   const lineFitEpsilon = engineProfile.lineFitEpsilon;
-  const fitLimit = maxWidth + lineFitEpsilon;
+  const fitLimit = (maxWidth + lineFitEpsilon) * engineProfile.fitWidthFactor;
 
   let lineCount = 0;
   let lineW = 0;
@@ -834,7 +834,7 @@ function stepPreparedChunkLineGeometry(
   } = prepared;
   const engineProfile = getEngineProfile();
   const lineFitEpsilon = engineProfile.lineFitEpsilon;
-  const fitLimit = maxWidth + lineFitEpsilon;
+  const fitLimit = (maxWidth + lineFitEpsilon) * engineProfile.fitWidthFactor;
 
   const lineStartSegmentIndex = cursor.segmentIndex;
   const lineStartGraphemeIndex = cursor.graphemeIndex;
@@ -1085,7 +1085,7 @@ function stepPreparedSimpleLineGeometry(
   const { widths, kinds, breakableFitAdvances, breakablePreferredBreaks } = prepared;
   const engineProfile = getEngineProfile();
   const lineFitEpsilon = engineProfile.lineFitEpsilon;
-  const fitLimit = maxWidth + lineFitEpsilon;
+  const fitLimit = (maxWidth + lineFitEpsilon) * engineProfile.fitWidthFactor;
 
   let lineW = 0;
   let hasContent = false;

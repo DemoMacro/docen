@@ -7,6 +7,7 @@ import {
 } from "./layout.js";
 import { type LineBreakCursor, stepPreparedLineGeometry } from "./line-break.js";
 import { buildLineTextFromRange, getLineTextCache } from "./line-text.js";
+import { getEngineProfile } from "./measurement.js";
 
 // Helper for rich-text inline flow. Under `white-space: normal` (default) it
 // collapses boundary whitespace into inter-item gaps, CSS-style. Under
@@ -359,7 +360,11 @@ function stepRichInlineLine(
 ): number | null {
   if (flow.items.length === 0 || cursor.itemIndex >= flow.items.length) return null;
 
-  const safeWidth = Math.max(1, maxWidth);
+  const engineProfile = getEngineProfile();
+  const safeWidth = Math.max(
+    1,
+    (maxWidth + engineProfile.lineFitEpsilon) * engineProfile.fitWidthFactor,
+  );
   let lineWidth = 0;
   let remainingWidth = safeWidth;
   let itemIndex = cursor.itemIndex;
