@@ -112,10 +112,28 @@ function pushLine(output, page, left, top, width, height, text, source, script, 
   });
 }
 
-function pushMarker(output, page, left, top, width, height, text) {
+function pushMarker(
+  output,
+  page,
+  left,
+  top,
+  width,
+  height,
+  text,
+  markerKind,
+) {
   const clean = text.replace(/s+/g, " ").trim();
   if (!clean || width <= 0 || height <= 0) return;
-  output.lines.push({ page, left, top, width, height, text: clean, marker: true });
+  output.lines.push({
+    page,
+    left,
+    top,
+    width,
+    height,
+    text: clean,
+    marker: true,
+    markerKind,
+  });
 }
 
 function inlineSegments(items, size) {
@@ -227,6 +245,7 @@ function collectLaidBlock(
       0.12,
       20 / height,
       block.label === "columnBreak" ? "column break" : "page break",
+      "break",
     );
     return;
   }
@@ -933,6 +952,7 @@ async function pptxFeatures(bytes) {
               marker.widthPx * 0.55 / projected.widthPx,
               markerSize / projected.heightPx,
               marker.text,
+              "bullet",
             );
           }
           const bodyTextItems = textItems.filter((item) => !item.synthetic);

@@ -110,6 +110,19 @@ describe("structured oracle comparison", () => {
     expect(report.failures).toEqual([]);
   });
 
+  it("compares real list markers emitted by projection", () => {
+    const oracle = pdf(0.1);
+    oracle.lines[0]!.text = "\u2022 First level";
+    const projection = pdf(0.1);
+    projection.lines[0]!.text = "\u2022 First level";
+    projection.lines[0]!.marker = true;
+    projection.lines[0]!.markerKind = "bullet";
+    expect(compareStructuredPdf(oracle, projection)).toMatchObject({
+      matchedLines: 1,
+      expectedLines: 1,
+    });
+  });
+
   it("rejects position drift beyond the tolerance", () => {
     const report = compareStructuredPdf(pdf(0.1), pdf(0.15));
     expect(report.failures.join(" ")).toContain("structured text ratio");

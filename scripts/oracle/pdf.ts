@@ -10,6 +10,7 @@ export interface StructuredTextLine {
   source?: "table" | "drawing";
   script?: boolean;
   marker?: boolean;
+  markerKind?: "break" | "bullet";
   /** The extractor's raw baseline bucket. Projection-only metadata; visual
    *  coalescing consumes it and strips it from the comparable line. */
   bucketKey?: number;
