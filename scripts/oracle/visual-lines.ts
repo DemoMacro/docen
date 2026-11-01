@@ -111,7 +111,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         bottom: line.top + line.height,
         center,
         height: line.height,
-        textRuns: [{ left: line.left, text: line.text }],
+        textRuns: line.runs ?? [{ left: line.left, text: line.text }],
         ...(line.source ? { source: line.source } : {}),
         ...(line.script ? { script: line.script } : {}),
         ...(line.marker ? { marker: line.marker } : {}),

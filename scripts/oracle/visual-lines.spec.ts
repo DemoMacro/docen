@@ -187,6 +187,38 @@ describe("oracle visual line coalescing", () => {
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["aaa bbb ccc"]);
   });
 
+  it("keeps extractor runs when another line joins their row", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        {
+          page: 1,
+          text: "bbb",
+          left: 0.221,
+          top: 0.126,
+          width: 0.018,
+          height: 0.009,
+          runs: [{ left: 0.221, text: "bbb" }],
+        },
+        {
+          page: 1,
+          text: "aaa ccc",
+          left: 0.195,
+          top: 0.126,
+          width: 0.059,
+          height: 0.015,
+          runs: [
+            { left: 0.195, text: "aaa" },
+            { left: 0.239, text: "ccc" },
+          ],
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["aaa bbb ccc"]);
+  });
+
   it("joins nearby drawing controls that share a row", () => {
     const input: StructuredPdf = {
       pageCount: 1,
