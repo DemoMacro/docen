@@ -186,6 +186,27 @@ describe("layoutFlow", () => {
     expect(pages[1].items).toHaveLength(1);
   });
 
+  it("shares one page for matching next-column sections", () => {
+    const columns = {
+      count: 2,
+      spacePx: 0,
+      separate: false,
+      equalWidth: true,
+    };
+    const opts = { contentWidthPx: 300, contentHeightPx: 100, columns };
+    const pages = layoutFlowSections(
+      [
+        { blocks: [para(1)], opts },
+        { blocks: [para(1)], opts, type: "nextColumn" },
+      ],
+      measurer,
+    );
+    expect(pages.pages).toHaveLength(1);
+    const paragraphs = pages.pages[0].items.filter((item) => item.block.kind === "paragraph");
+    expect(paragraphs.map((item) => item.xPx)).toEqual([0, 150]);
+    expect(paragraphs.map((item) => item.yPx)).toEqual([0, 0]);
+  });
+
   it("collapses a pageBreak that cannot fit the page's last line (zero height)", () => {
     // 80px of content in a 95px page leaves 15px — short of the break row's
     // 20px line. The row collapses at the page bottom instead of spilling
@@ -1235,6 +1256,7 @@ describe("layoutFlow columns", () => {
     const blocks: LayoutBlock[] = [para(1), { kind: "columnBreak" }, para(1)];
     const pages = colFlow(blocks, 100);
     expect(pages).toHaveLength(1);
+    expect(pages[0].items[1].block.heightPx).toBe(0);
     expect(pages[0].items.map((i) => i.xPx)).toEqual([0, 0, 160]);
   });
 

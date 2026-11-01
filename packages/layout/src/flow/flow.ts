@@ -92,6 +92,9 @@ export interface FlowPageInsets {
 export interface FlowOptions {
   contentWidthPx: number;
   contentHeightPx: number;
+  /** Explicit Y for column starts: a shared next-column section's band starts
+   *  below prior content, but its columns restart at the content-box top. */
+  columnTopPx?: number;
   /** Page-box geometry for page/margin-anchored wrap zones: the paper extent
    *  and the content box's page-absolute top/left (the projection spreads its
    *  ProjectedFlowBox in, which already carries these). Absent → only
@@ -201,9 +204,9 @@ export interface FlowSection {
   blocks: readonly LayoutBlock[];
   opts: FlowOptions;
   /** The section break type (sectPr @w:type) — a "continuous" section merges
-   *  onto the previous section's flow instead of opening a fresh page. The
-   *  page-per-section modes (nextPage/evenPage/oddPage/nextColumn) all open
-   *  a fresh page here; even/odd blank interleaves stay unmodeled. */
+   *  onto the previous section's flow instead of opening a fresh page.
+   *  "nextColumn" also shares the page when its column geometry matches,
+   *  with a column break moving it to the next column box. */
   type?: "nextPage" | "nextColumn" | "continuous" | "evenPage" | "oddPage";
 }
 
@@ -278,18 +281,34 @@ export function* layoutSectionsIncremental(
   for (const [sectionIndex, section] of sections.entries()) {
     const previousPage = pages.at(-1);
     const previousSection = sections[sectionIndex - 1];
+    const columnsGeometry = (columns: ProjectedColumns | undefined): unknown =>
+      columns && [columns.count, columns.spacePx, columns.equalWidth, columns.columnsPx ?? null];
+    const sharesColumns =
+      section.type === "nextColumn" &&
+      previousPage != null &&
+      sameContinuousPageBox(previousSection?.opts ?? section.opts, section.opts) &&
+      JSON.stringify(columnsGeometry(previousSection?.opts.columns)) ===
+        JSON.stringify(columnsGeometry(section.opts.columns));
+    const effectiveSection: FlowSection = sharesColumns
+      ? {
+          ...section,
+          type: "continuous",
+          opts: { ...section.opts, columnTopPx: 0 },
+          blocks: [{ kind: "columnBreak" }, ...section.blocks],
+        }
+      : section;
     const shared =
-      section.type === "continuous" &&
-      canShareContinuousPage(previousPage, section, previousSection?.opts ?? section.opts);
+      effectiveSection.type === "continuous" &&
+      canShareContinuousPage(previousPage, effectiveSection, previousSection?.opts ?? section.opts);
     const startYPx = shared ? continuousStartPx(previousPage!) : undefined;
     const opts: FlowOptions = {
-      ...section.opts,
+      ...effectiveSection.opts,
       pageOffset,
       ...(startYPx == null ? {} : { startYPx }),
     };
     const flow = new Flow(opts, measurer);
     let firstSharedPage = shared;
-    for (const block of section.blocks) {
+    for (const block of effectiveSection.blocks) {
       flow.push(block);
       for (const page of flow.takeSealed()) {
         if (firstSharedPage) {
@@ -526,6 +545,9 @@ class Flow {
   /** Top of the active section band on the current page — a shared continuous
    *  band starts below prior content, while fresh pages restart at the inset. */
   private sectionTopPx = 0;
+  private get columnTopPx(): number {
+    return this.opts.columnTopPx ?? this.sectionTopPx;
+  }
 
   constructor(
     private readonly opts: FlowOptions,
@@ -758,7 +780,7 @@ class Flow {
       return;
     }
     this.colIndex += 1;
-    this.y = this.sectionTopPx;
+    this.y = this.columnTopPx;
     this.prevAfter = 0;
     this.syncColumnEffects();
   }
@@ -843,7 +865,8 @@ class Flow {
       // A column break leaves its marker in the old column, then closes it; in
       // a one-column flow newColumn closes the page instead.
       this.pageOps.push({ raw: block });
-      this.commit(layoutBlock(block, this.col.widthPx, this.ctx, this.measurer), 0);
+      const laid = layoutBlock(block, this.col.widthPx, this.ctx, this.measurer);
+      this.commit({ ...laid, heightPx: 0 }, 0);
       this.newColumn();
       return;
     }

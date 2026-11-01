@@ -809,7 +809,7 @@ async function docxFeatures(bytes) {
   const laidFurniture = layoutFurnitureSections(projected.sections, layout, measurer);
   const flowSections = projected.sections.map((section, index) => ({
     blocks: section.blocks,
-    ...(section.type === "continuous" ? { type: section.type } : {}),
+    ...(section.type ? { type: section.type } : {}),
     opts: {
       ...section.flow,
       columns: section.columns,
@@ -1073,6 +1073,7 @@ function startStaticServer(
         .then((data) => {
           response.writeHead(200, {
             "content-type": MIME_TYPES[extname(target).toLowerCase()] ?? "application/octet-stream",
+            "cache-control": "no-store",
           });
           response.end(data);
         })
@@ -1109,6 +1110,7 @@ export async function readProjectionPdf(
       args: ["--allow-file-access-from-files", "--disable-dev-shm-usage", "--no-first-run"],
     });
     const page = await browser.newPage();
+    await page.setCacheEnabled(false);
     page.on("console", (message) => {
       const text = message.text();
       if (message.type() === "error" && !text.startsWith("Access to script at 'node:")) {
