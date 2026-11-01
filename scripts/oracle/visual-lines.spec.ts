@@ -150,6 +150,29 @@ describe("oracle visual line coalescing", () => {
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["small", "large"]);
   });
 
+  it("joins a superscript run into its containing visual line", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        { page: 1, text: "2 page subtitle", left: 0.34, top: 0.56, width: 0.31, height: 0.06 },
+        {
+          page: 1,
+          text: "nd",
+          left: 0.36,
+          top: 0.564,
+          width: 0.03,
+          height: 0.038,
+          script: true,
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual([
+      "2 page subtitle nd",
+    ]);
+  });
+
   it("prefers the shared visual row when extractor buckets differ", () => {
     const input: StructuredPdf = {
       pageCount: 1,
