@@ -203,4 +203,23 @@ describe.sequential("rich inline pre-wrap (preserved spaces)", () => {
     });
     expect(lines).toEqual(["甲乙", "ccc"]);
   });
+
+  it("continues a cluster only through an item's first word", () => {
+    // The second run contains an internal break after "ef". It may join the
+    // current line through that word, but "gh" starts the next line instead
+    // of pulling the entire run out of the current line.
+    const prepared = prepareRichInline(
+      [
+        { text: "abcd", font: FONT },
+        { text: "ef gh", font: FONT },
+      ],
+      { whiteSpace: "normal" },
+    );
+    const lines: string[] = [];
+    walkRichInlineLineRanges(prepared, 56, (range) => {
+      const line = materializeRichInlineLineRange(prepared, range);
+      lines.push(line.fragments.map((fragment) => fragment.text).join(""));
+    });
+    expect(lines.map((line) => line.trimEnd())).toEqual(["abcdef", "gh"]);
+  });
 });

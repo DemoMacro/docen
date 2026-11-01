@@ -81,12 +81,16 @@ type InternalPreparedRichInline = PreparedRichInline & {
 
 type PreparedRichInlineItem = {
   break: "normal" | "never";
+  breaksAfterFirstWord: boolean;
   endGraphemeIndex: number;
   endSegmentIndex: number;
   extraWidth: number;
+  firstWordWidth: number;
   gapBefore: number;
   naturalWidth: number;
   prepared: PreparedTextWithSegments;
+  endsWhitespace: boolean;
+  startsWhitespace: boolean;
   sourceItemIndex: number;
 };
 
@@ -159,6 +163,67 @@ function endsInsideFirstSegment(segmentIndex: number, graphemeIndex: number): bo
   return segmentIndex === 0 && graphemeIndex > 0;
 }
 
+function measureFirstWord(prepared: PreparedTextWithSegments): {
+  breaksAfter: boolean;
+  width: number;
+} {
+  const chunk = prepared.chunks.find(({ startSegmentIndex, endSegmentIndex }) => {
+    return startSegmentIndex < endSegmentIndex;
+  });
+  if (!chunk) return { breaksAfter: false, width: 0 };
+
+  let width = 0;
+  for (let index = chunk.startSegmentIndex; index < chunk.endSegmentIndex; index++) {
+    const kind = prepared.kinds[index]!;
+    if (kind === "soft-hyphen") {
+      return { breaksAfter: true, width };
+    }
+
+    const preferredBreaks = prepared.breakablePreferredBreaks[index];
+    if (preferredBreaks !== null && preferredBreaks !== undefined) {
+      const fitAdvances = prepared.breakableFitAdvances[index]!;
+      const preferredBreak = preferredBreaks.find((end) => end > 0);
+      if (preferredBreak !== undefined) {
+        const graphemeWidths = fitAdvances.slice(0, preferredBreak);
+        return {
+          breaksAfter: true,
+          width: width + graphemeWidths.reduce((sum, advance) => sum + advance, 0),
+        };
+      }
+    }
+
+    if (
+      kind === "space" ||
+      kind === "preserved-space" ||
+      kind === "tab" ||
+      kind === "zero-width-break" ||
+      kind === "hard-break"
+    ) {
+      return { breaksAfter: true, width };
+    }
+
+    width += prepared.widths[index]!;
+  }
+
+  return { breaksAfter: false, width };
+}
+
+/** Width of the word beginning at `startIndex`. Rich inline items preserve
+ *  author runs, but OOXML often splits one word across runs with no whitespace
+ *  between them; a break at that item boundary is a false word boundary. */
+function wordClusterWidth(flow: InternalPreparedRichInline, startIndex: number): number {
+  let width = 0;
+  for (let index = startIndex; index < flow.items.length; index++) {
+    const item = flow.items[index]!;
+    if (index > startIndex && item.startsWhitespace) break;
+
+    const itemWidth = item.gapBefore + item.firstWordWidth + item.extraWidth;
+    width += itemWidth;
+    if (item.breaksAfterFirstWord || item.break === "never") break;
+  }
+  return width;
+}
+
 export type RichInlineOptions = {
   whiteSpace?: WhiteSpaceMode; // Defaults to `normal` (boundary collapsing)
 };
@@ -203,12 +268,16 @@ export function prepareRichInline(
       if (extraWidth > 0) {
         const atomicItem: PreparedRichInlineItem = {
           break: "never",
+          breaksAfterFirstWord: false,
           endGraphemeIndex: 0,
           endSegmentIndex: 0,
           extraWidth,
+          firstWordWidth: 0,
           gapBefore: pendingGapWidth > 0 ? pendingGapWidth : 0,
           naturalWidth: 0,
           prepared: prepareWithSegments("", item.font),
+          endsWhitespace: false,
+          startsWhitespace: false,
           sourceItemIndex: index,
         };
         preparedItems.push(atomicItem);
@@ -232,6 +301,8 @@ export function prepareRichInline(
         : hasLeadingWhitespace
           ? getCollapsedSpaceWidth(item.font, letterSpacing, collapsedSpaceWidthCache)
           : 0;
+    const startsWhitespace = LEADING_COLLAPSIBLE_BOUNDARY_RE.test(item.text);
+    const endsWhitespace = TRAILING_COLLAPSIBLE_BOUNDARY_RE.test(item.text);
     const prepared = prepareWithSegments(
       trimmedText,
       item.font,
@@ -251,14 +322,19 @@ export function prepareRichInline(
       continue;
     }
 
+    const { breaksAfter: breaksAfterFirstWord, width: firstWordWidth } = measureFirstWord(prepared);
     const preparedItem = {
       break: item.break ?? "normal",
+      breaksAfterFirstWord,
       endGraphemeIndex: wholeLine.endGraphemeIndex,
       endSegmentIndex: wholeLine.endSegmentIndex,
       extraWidth: item.extraWidth ?? 0,
+      firstWordWidth,
       gapBefore,
       naturalWidth: wholeLine.width,
       prepared,
+      endsWhitespace,
+      startsWhitespace,
       sourceItemIndex: index,
     } satisfies PreparedRichInlineItem;
     preparedItems.push(preparedItem);
@@ -332,6 +408,13 @@ function stepRichInlineLine(
     if (lineWidth > 0 && reservedWidth >= remainingWidth) break lineLoop;
 
     if (atItemStart) {
+      if (
+        lineWidth > 0 &&
+        item.break === "normal" &&
+        wordClusterWidth(flow, itemIndex) > remainingWidth
+      ) {
+        break lineLoop;
+      }
       const totalWidth = reservedWidth + item.naturalWidth;
       if (totalWidth <= remainingWidth) {
         collectFragment?.(

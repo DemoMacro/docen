@@ -81,6 +81,14 @@ describe("packLines", () => {
     expect(lines[0].hangPx).toBeCloseTo(8, 5);
   });
 
+  it("keeps a word split across runs unbroken", () => {
+    // "cd" and "efg" are separate author runs, but no whitespace separates
+    // them. Their combined word does not fit after "ab "; the run boundary
+    // must not fake a break between "cd" and "efg".
+    const lines = pack([text("ab "), text("cd"), text("efg")], 48);
+    expect(lines.map(textsOf)).toEqual(["ab ", "cdefg"]);
+  });
+
   it("squeezes a CJK line that misses fitting by a hair (compressPunctuation)", () => {
     // Corpus-verified (honor table): a 17-char run — 16 chars + a mid-run 、,
     // natural 272px against a 269px column — renders ONE line with advances
