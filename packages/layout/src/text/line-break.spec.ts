@@ -51,22 +51,33 @@ describe("packLines", () => {
   });
 
   it("lets the next word fit when only the hanging line-final space overflows", () => {
-    // "aaa " = 28px and "bbb" = 24px. Counting the hanging space makes the
-    // next word look 4px over the 50px budget; Word excludes it, so "bbb"
-    // still joins line 0.
+    // "aaa" = 24px and "bbb" = 24px. The line-final space hangs only while
+    // the line ends there. Once "bbb" joins, it becomes the required
+    // interword gap, so the visible width is 52px and Word wraps before it.
     const lines = pack([text("aaa bbb ccc")], 50);
-    expect(textsOf(lines[0])).toBe("aaa bbb ");
-    expect(textsOf(lines[1])).toBe("ccc");
+    expect(textsOf(lines[0])).toBe("aaa ");
+    expect(textsOf(lines[1])).toBe("bbb ");
+    expect(textsOf(lines[2])).toBe("ccc");
   });
 
   it("does not let the following word ride the hanging-space re-query", () => {
-    // "aa " = 20px, "bb" = 16px, "c" = 8px. "bb" joins line 0 because its
-    // visible width (20 - 4 + 16 = 32px) fits exactly; the hanging-space
-    // re-query must not spend "bb"'s width as extra slack, or "c" also rides
-    // onto the line.
+    // "aa " = 20px, "bb" = 16px, "c" = 8px. The interword space is required
+    // when "bb" joins, so line 0 is 36px and wraps before "bb"; the re-query
+    // must not turn the hanging space into free slack.
     const lines = pack([text("aa bb c dddddddd")], 32);
-    expect(textsOf(lines[0]).trimEnd()).toBe("aa bb");
-    expect(textsOf(lines[1]).trimEnd()).toBe("c");
+    expect(textsOf(lines[0])).toBe("aa ");
+    expect(textsOf(lines[1])).toBe("bb c ");
+    expect(textsOf(lines[2])).toBe("dddd");
+    expect(textsOf(lines[3])).toBe("dddd");
+  });
+
+  it("hangs a line-final comma after the hanging-space re-query", () => {
+    // At 44px, "aaa " ends the base greedy line because the required gap plus
+    // "bb" is 48px. The re-query must treat that gap as required, while still
+    // allowing the new line's comma to hang: 24 + 4 + 16 + 8 = 52px.
+    const lines = pack([text("aaa bb, dddd")], 44);
+    expect(textsOf(lines[0]).trimEnd()).toBe("aaa bb,");
+    expect(textsOf(lines[1])).toBe("dddd");
   });
 
   it("breaks CJK between characters", () => {

@@ -191,6 +191,9 @@ interface FlowGroup {
   /** Natural (unwrapped) width of everything after this group's tab up to
    *  the next tab — the lookahead a RIGHT stop positions against. */
   followingPx: number;
+  /** A generous upper bound for one hanging closer, used to probe past the
+   *  wrapping edge before accepting only the exact overflow below. */
+  closerAllowancePx: number;
 }
 
 function groupOf(
@@ -203,6 +206,7 @@ function groupOf(
 ): FlowGroup {
   const items: RichInlineItem[] = [];
   const itemInline: number[] = [];
+  let closerAllowancePx = 0;
   for (let i = from; i < to; i++) {
     const item = inline[i];
     if (item.kind === "text" && item.combine) {
@@ -228,6 +232,10 @@ function groupOf(
         });
         itemInline.push(i);
       }
+      closerAllowancePx = Math.max(
+        closerAllowancePx,
+        item.style.sizePx + (item.style.letterSpacingPx ?? 0),
+      );
     } else if (item.kind === "picture" || item.kind === "math" || item.kind === "horizontalRule") {
       // An unbreakable atom of known width (the patched pretext keeps
       // empty-text extraWidth items alive).
@@ -263,7 +271,7 @@ function groupOf(
     }
     preparedCache.set(cacheKey, prepared);
   }
-  return { itemInline, items, prepared, ...closer, followingPx: 0 };
+  return { itemInline, items, prepared, ...closer, followingPx: 0, closerAllowancePx };
 }
 
 /** Memoized group builds per inline array. The autofit path builds the same
@@ -655,34 +663,22 @@ function trailingWhitespaceAdvance(group: FlowGroup, range: RichInlineLineRange)
   return advancePx;
 }
 
-/** The width of the next break unit after a prospective break. Latin tokens
- * run to whitespace; CJK advances one grapheme. The probe is bounded by the
- * wrapping budget, so long tails never make line breaking quadratic. */
-function leadingContentAdvanceAfter(
-  group: FlowGroup,
-  range: RichInlineLineRange,
-  query: number,
-): number {
-  const whitespacePx = trailingWhitespaceAdvance(group, range);
-  const probe = layoutNextRichInlineLineRange(group.prepared, query + whitespacePx, range.end);
-  if (!probe) return 0;
-  const fragments = materializeRichInlineLineRange(group.prepared, probe).fragments;
-  let advancePx = 0;
-  outer: for (const fragment of fragments) {
-    const source = group.items[fragment.itemIndex];
-    if (!source) break;
-    for (const character of fragment.text) {
-      if (/\s/.test(character)) break outer;
-      advancePx += advanceOfGrapheme(character, source.font, source.letterSpacing);
-      if (CJK_TEXT.test(character)) break outer;
-    }
-  }
-  return advancePx;
-}
-
 /** Re-fit the next break unit when a prospective line's trailing spaces can
  * hang. The visible line must fit without those spaces; only then is the
  * extended greedy range accepted. */
+function lineClosingPunctuationAdvance(group: FlowGroup, candidate: RichInlineLineRange): number {
+  const fragments = materializeRichInlineLineRange(group.prepared, candidate).fragments;
+  for (let index = fragments.length - 1; index >= 0; index -= 1) {
+    const fragment = fragments[index]!;
+    const closer = fragment.text.replace(/ +$/, "").at(-1);
+    const source = group.items[fragment.itemIndex];
+    if (closer === undefined || source === undefined) continue;
+    if (!CLOSING_PUNCT.has(closer) && !LATIN_CLOSING_PUNCT.has(closer)) return 0;
+    return advanceOfGrapheme(closer, source.font, source.letterSpacing);
+  }
+  return 0;
+}
+
 function candidateAfterHangingSpaces(
   group: FlowGroup,
   range: RichInlineLineRange,
@@ -691,10 +687,22 @@ function candidateAfterHangingSpaces(
 ): RichInlineLineRange | undefined {
   const whitespacePx = trailingWhitespaceAdvance(group, range);
   if (whitespacePx === 0) return undefined;
-  const contentPx = leadingContentAdvanceAfter(group, range, query);
-  if (contentPx === 0 || range.width - whitespacePx + contentPx > query + 0.01) return undefined;
   const candidate =
-    layoutNextRichInlineLineRange(group.prepared, query + whitespacePx, start) ?? undefined;
+    layoutNextRichInlineLineRange(
+      group.prepared,
+      query + whitespacePx + group.closerAllowancePx,
+      start,
+    ) ?? undefined;
+  if (candidate === undefined) return undefined;
+
+  // Candidate width includes the spaces that will hang at its new end. Those
+  // spaces are not visible, but the whitespace that caused the original break
+  // is now the required gap between two content units. A trailing closer may
+  // still hang past the edge under Word's default overflowPunct.
+  const candidateWhitespacePx = trailingWhitespaceAdvance(group, candidate);
+  const visibleWidth = candidate.width - candidateWhitespacePx;
+  const closerPx = lineClosingPunctuationAdvance(group, candidate);
+  if (visibleWidth > query + closerPx + 0.01) return undefined;
   return candidate;
 }
 
