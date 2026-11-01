@@ -235,19 +235,26 @@ async function run(): Promise<void> {
       }
       if (generate) {
         fs.mkdirSync(directory, { recursive: true });
-        const wordEngine = await ensurePdf(source, wordPath, "word", force, retryFailed);
-        const wpsEngine = await ensurePdf(source, wpsPath, "wps", force, retryFailed);
-        if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) continue;
-        cachedPdfs = true;
         if (!cachedProjection) {
           projections ??= await ProjectionRunner.start(ROOT_DIR);
-          let projection;
-          try {
-            projection = await projections.read({
+        }
+        const projectionTask = cachedProjection
+          ? undefined
+          : projections!.read({
               path: source.path,
               format: source.format,
               bytes: sourceBytes,
             });
+        const [wordEngine, wpsEngine] = await Promise.all([
+          ensurePdf(source, wordPath, "word", force, retryFailed),
+          ensurePdf(source, wpsPath, "wps", force, retryFailed),
+        ]);
+        if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) continue;
+        cachedPdfs = true;
+        if (projectionTask) {
+          let projection;
+          try {
+            projection = await projectionTask;
           } catch (error) {
             const projectionError = error instanceof Error ? error.message : String(error);
             reports.push({
