@@ -693,10 +693,9 @@ function candidateAfterHangingSpaces(
   if (whitespacePx === 0) return undefined;
   const contentPx = leadingContentAdvanceAfter(group, range, query);
   if (contentPx === 0 || range.width - whitespacePx + contentPx > query + 0.01) return undefined;
-  return (
-    layoutNextRichInlineLineRange(group.prepared, query + whitespacePx + contentPx, start) ??
-    undefined
-  );
+  const candidate =
+    layoutNextRichInlineLineRange(group.prepared, query + whitespacePx, start) ?? undefined;
+  return candidate;
 }
 
 /** Pack a paragraph's inline content into lines. Always returns at least one

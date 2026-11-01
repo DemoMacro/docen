@@ -59,6 +59,16 @@ describe("packLines", () => {
     expect(textsOf(lines[1])).toBe("ccc");
   });
 
+  it("does not let the following word ride the hanging-space re-query", () => {
+    // "aa " = 20px, "bb" = 16px, "c" = 8px. "bb" joins line 0 because its
+    // visible width (20 - 4 + 16 = 32px) fits exactly; the hanging-space
+    // re-query must not spend "bb"'s width as extra slack, or "c" also rides
+    // onto the line.
+    const lines = pack([text("aa bb c dddddddd")], 32);
+    expect(textsOf(lines[0]).trimEnd()).toBe("aa bb");
+    expect(textsOf(lines[1]).trimEnd()).toBe("c");
+  });
+
   it("breaks CJK between characters", () => {
     // 5 CJK chars = 80px; the 6th overflows.
     const lines = pack([text("中文测试中文后续", cjk)], 80.5);
