@@ -1092,62 +1092,96 @@ function startStaticServer(
   });
 }
 
+export class ProjectionRunner {
+  private readonly browser: Browser;
+  private readonly port: number;
+  private readonly server: Server;
+
+  private constructor(browser: Browser, server: Server, port: number) {
+    this.browser = browser;
+    this.server = server;
+    this.port = port;
+  }
+
+  static async start(repositoryRoot: string): Promise<ProjectionRunner> {
+    const executablePath = COMMON_CHROME_PATHS.find((path) => path !== "");
+    if (!executablePath) throw new Error("Chrome or Edge is required for projection capture");
+    const temporaryPath = join(repositoryRoot, ".temp", "oracle", "projection-harness.html");
+    await mkdir(dirname(temporaryPath), { recursive: true });
+    await writeFile(temporaryPath, HARNESS_HTML);
+    const { server, port } = await startStaticServer(repositoryRoot, temporaryPath);
+    let browser: Browser;
+    try {
+      browser = await puppeteer.launch({
+        executablePath,
+        headless: true,
+        args: ["--allow-file-access-from-files", "--disable-dev-shm-usage", "--no-first-run"],
+      });
+    } catch (error) {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+      throw error;
+    }
+    return new ProjectionRunner(browser, server, port);
+  }
+
+  async read(input: ProjectionInput): Promise<StructuredPdf> {
+    const page = await this.browser.newPage();
+    try {
+      await page.setCacheEnabled(false);
+      page.on("console", (message) => {
+        const text = message.text();
+        if (message.type() === "error" && !text.startsWith("Access to script at 'node:")) {
+          process.stderr.write(`[oracle-browser] ${message.type()}: ${message.text()}\n`);
+        }
+      });
+      page.on("pageerror", (error) => {
+        process.stderr.write(
+          `[oracle-browser] pageerror: ${error instanceof Error ? error.message : String(error)}\n`,
+        );
+      });
+      page.on("requestfailed", (request) => {
+        if (request.url().startsWith("node:")) return;
+        process.stderr.write(
+          `[oracle-browser] request failed: ${request.url()} ${request.failure()?.errorText}\n`,
+        );
+      });
+      await page.evaluateOnNewDocument(
+        (value) => {
+          window.__DOCEN_INPUT__ = value;
+        },
+        {
+          format: input.format,
+          base64: Buffer.from(input.bytes).toString("base64"),
+        },
+      );
+      await page.goto(`http://127.0.0.1:${this.port}/harness.html`);
+      await page.waitForFunction(
+        "window.__DOCEN_FEATURES__ != null || window.__DOCEN_ERROR__ != null",
+        { timeout: 60_000 },
+      );
+      const failure = await page.evaluate("window.__DOCEN_ERROR__");
+      if (typeof failure === "string") throw new Error(failure);
+      const features = (await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf;
+      return process.env.DOCEN_ORACLE_RAW === "1" ? features : coalesceVisualLines(features);
+    } finally {
+      await page.close();
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.browser.close();
+    await new Promise<void>((resolvePromise) => this.server.close(() => resolvePromise()));
+  }
+}
+
 export async function readProjectionPdf(
   input: ProjectionInput,
   repositoryRoot: string,
 ): Promise<StructuredPdf> {
-  const executablePath = COMMON_CHROME_PATHS.find((path) => path !== "");
-  if (!executablePath) throw new Error("Chrome or Edge is required for projection capture");
-  const temporaryPath = join(repositoryRoot, ".temp", "oracle", "projection-harness.html");
-  await mkdir(dirname(temporaryPath), { recursive: true });
-  await writeFile(temporaryPath, HARNESS_HTML);
-  const { server, port } = await startStaticServer(repositoryRoot, temporaryPath);
-  let browser: Browser | undefined;
+  const runner = await ProjectionRunner.start(repositoryRoot);
   try {
-    browser = await puppeteer.launch({
-      executablePath,
-      headless: true,
-      args: ["--allow-file-access-from-files", "--disable-dev-shm-usage", "--no-first-run"],
-    });
-    const page = await browser.newPage();
-    await page.setCacheEnabled(false);
-    page.on("console", (message) => {
-      const text = message.text();
-      if (message.type() === "error" && !text.startsWith("Access to script at 'node:")) {
-        process.stderr.write(`[oracle-browser] ${message.type()}: ${message.text()}\n`);
-      }
-    });
-    page.on("pageerror", (error) => {
-      process.stderr.write(
-        `[oracle-browser] pageerror: ${error instanceof Error ? error.message : String(error)}\n`,
-      );
-    });
-    page.on("requestfailed", (request) => {
-      if (request.url().startsWith("node:")) return;
-      process.stderr.write(
-        `[oracle-browser] request failed: ${request.url()} ${request.failure()?.errorText}\n`,
-      );
-    });
-    await page.evaluateOnNewDocument(
-      (value) => {
-        window.__DOCEN_INPUT__ = value;
-      },
-      {
-        format: input.format,
-        base64: Buffer.from(input.bytes).toString("base64"),
-      },
-    );
-    await page.goto(`http://127.0.0.1:${port}/harness.html`);
-    await page.waitForFunction(
-      "window.__DOCEN_FEATURES__ != null || window.__DOCEN_ERROR__ != null",
-      { timeout: 60_000 },
-    );
-    const failure = await page.evaluate("window.__DOCEN_ERROR__");
-    if (typeof failure === "string") throw new Error(failure);
-    const features = (await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf;
-    return process.env.DOCEN_ORACLE_RAW === "1" ? features : coalesceVisualLines(features);
+    return await runner.read(input);
   } finally {
-    await browser?.close();
-    await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    await runner.close();
   }
 }

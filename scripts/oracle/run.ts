@@ -6,7 +6,7 @@ import { reviewOraclePair, type DocumentComparison } from "./compare";
 import { exportOfficePdf, type OfficeEngineMetadata } from "./office";
 import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
-import { readProjectionPdf } from "./projection";
+import { ProjectionRunner } from "./projection";
 import { loadCorpusSources, type OracleSource } from "./source";
 import {
   compareOracleBaseline,
@@ -131,83 +131,85 @@ async function run(): Promise<void> {
     limit == null ? scoped : scoped.slice(offset, offset + Math.max(0, limit))
   ).filter((source) => id === undefined || source.id === id);
   const reports: FileReport[] = [];
+  let projections: ProjectionRunner | undefined;
 
-  for (const [index, source] of selected.entries()) {
-    const directory = path.join(OUTPUT_ROOT, source.id);
-    const wordPath = path.join(directory, "word.pdf");
-    const wpsPath = path.join(directory, "wps.pdf");
-    const projectionPath = path.join(directory, "projection.json");
-    if (
-      existing &&
-      !(fs.existsSync(wordPath) && fs.existsSync(wpsPath) && fs.existsSync(projectionPath))
-    ) {
-      continue;
-    }
-    process.stdout.write(
-      `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
-    );
-    const packageReview = reviewOraclePackage(
-      new Uint8Array(fs.readFileSync(source.path)),
-      source.format,
-    );
-    if (packageReview.status !== "valid") {
+  try {
+    for (const [index, source] of selected.entries()) {
+      const directory = path.join(OUTPUT_ROOT, source.id);
+      const wordPath = path.join(directory, "word.pdf");
+      const wpsPath = path.join(directory, "wps.pdf");
+      const projectionPath = path.join(directory, "projection.json");
+      if (
+        existing &&
+        !(fs.existsSync(wordPath) && fs.existsSync(wpsPath) && fs.existsSync(projectionPath))
+      ) {
+        continue;
+      }
+      process.stdout.write(
+        `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
+      );
+      const packageReview = reviewOraclePackage(
+        new Uint8Array(fs.readFileSync(source.path)),
+        source.format,
+      );
+      if (packageReview.status !== "valid") {
+        reports.push({
+          id: source.id,
+          source: path.relative(SOURCE_ROOT, source.path),
+          format: source.format,
+          decision: "malformed",
+          oracleAgreement: 0,
+          wordVote: false,
+          wpsVote: false,
+          wordFailures: [],
+          wpsFailures: [],
+          corpusPackage: source.corpusPackage,
+          packageStatus: packageReview.status,
+          packageReason: packageReview.reason,
+          primaryPart: packageReview.primaryPart,
+        });
+        continue;
+      }
+      if (generate) {
+        fs.mkdirSync(directory, { recursive: true });
+        const wordEngine = await ensurePdf(source, wordPath, "word", force, retryFailed);
+        const wpsEngine = await ensurePdf(source, wpsPath, "wps", force, retryFailed);
+        if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) continue;
+        projections ??= await ProjectionRunner.start(ROOT_DIR);
+        const projection = await projections.read({
+          path: source.path,
+          format: source.format,
+          bytes: new Uint8Array(fs.readFileSync(source.path)),
+        });
+        fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
+      }
+      if (!fs.existsSync(wordPath) || !fs.existsSync(wpsPath) || !fs.existsSync(projectionPath)) {
+        continue;
+      }
+      const [word, wps] = await Promise.all([
+        readStructuredPdf(wordPath).then(coalesceVisualLines),
+        readStructuredPdf(wpsPath).then(coalesceVisualLines),
+      ]);
+      const projection = JSON.parse(fs.readFileSync(projectionPath, "utf8")) as typeof word;
+      const review = reviewOraclePair(word, wps, projection);
       reports.push({
         id: source.id,
         source: path.relative(SOURCE_ROOT, source.path),
         format: source.format,
-        decision: "malformed",
-        oracleAgreement: 0,
-        wordVote: false,
-        wpsVote: false,
-        wordFailures: [],
-        wpsFailures: [],
+        decision: review.decision,
+        oracleAgreement: review.oracleAgreement,
+        wordVote: review.wordVote,
+        wpsVote: review.wpsVote,
+        wordFailures: review.word.failures,
+        wpsFailures: review.wps.failures,
         corpusPackage: source.corpusPackage,
-        packageStatus: packageReview.status,
-        packageReason: packageReview.reason,
-        primaryPart: packageReview.primaryPart,
+        wordComparison: review.word,
+        wpsComparison: review.wps,
       });
-      continue;
     }
-    if (generate) {
-      fs.mkdirSync(directory, { recursive: true });
-      const wordEngine = await ensurePdf(source, wordPath, "word", force, retryFailed);
-      const wpsEngine = await ensurePdf(source, wpsPath, "wps", force, retryFailed);
-      if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) continue;
-      const projection = await readProjectionPdf(
-        {
-          path: source.path,
-          format: source.format,
-          bytes: new Uint8Array(fs.readFileSync(source.path)),
-        },
-        ROOT_DIR,
-      );
-      fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
-    }
-    if (!fs.existsSync(wordPath) || !fs.existsSync(wpsPath) || !fs.existsSync(projectionPath)) {
-      continue;
-    }
-    const [word, wps] = await Promise.all([
-      readStructuredPdf(wordPath).then(coalesceVisualLines),
-      readStructuredPdf(wpsPath).then(coalesceVisualLines),
-    ]);
-    const projection = JSON.parse(fs.readFileSync(projectionPath, "utf8")) as typeof word;
-    const review = reviewOraclePair(word, wps, projection);
-    reports.push({
-      id: source.id,
-      source: path.relative(SOURCE_ROOT, source.path),
-      format: source.format,
-      decision: review.decision,
-      oracleAgreement: review.oracleAgreement,
-      wordVote: review.wordVote,
-      wpsVote: review.wpsVote,
-      wordFailures: review.word.failures,
-      wpsFailures: review.wps.failures,
-      corpusPackage: source.corpusPackage,
-      wordComparison: review.word,
-      wpsComparison: review.wps,
-    });
+  } finally {
+    await projections?.close();
   }
-
   fs.mkdirSync(OUTPUT_ROOT, { recursive: true });
   fs.mkdirSync(path.dirname(reportPath), { recursive: true });
   fs.writeFileSync(reportPath, `${JSON.stringify({ reports }, null, 2)}\n`);
