@@ -71,6 +71,15 @@ describe("packLines", () => {
     expect(textsOf(lines[3])).toBe("dddd");
   });
 
+  it("hangs a separate preserved space found inside a wrapped range", () => {
+    // The base range "aa b" fills 36px and has no trailing space, but the
+    // next author run is a preserved space. That space may hang once it is
+    // included; its visible width still matches the wrapping budget.
+    const lines = pack([text("aa b"), text(" "), text("c")], 36);
+    expect(textsOf(lines[0])).toBe("aa b ");
+    expect(textsOf(lines[1])).toBe("c");
+  });
+
   it("hangs a line-final comma after the hanging-space re-query", () => {
     // At 44px, "aaa " ends the base greedy line because the required gap plus
     // "bb" is 48px. The re-query must treat that gap as required, while still

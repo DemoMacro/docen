@@ -685,14 +685,17 @@ function candidateAfterHangingSpaces(
   query: number,
   start: RichInlineCursor | undefined,
 ): RichInlineLineRange | undefined {
+  const fragments = materializeRichInlineLineRange(group.prepared, range).fragments;
   const whitespacePx = trailingWhitespaceAdvance(group, range);
-  if (whitespacePx === 0) return undefined;
+  const containsPreservedSpace = fragments.some((fragment) => fragment.text.includes(" "));
+  if (whitespacePx === 0 && !containsPreservedSpace) return undefined;
+  // A range that already contains preserved whitespace may end before another
+  // run whose fit would turn a prior space into a required separator. Probe
+  // one font-sized lookahead; the visible-width check remains the gate.
+  const lookaheadPx =
+    whitespacePx > 0 ? whitespacePx + group.closerAllowancePx : group.closerAllowancePx;
   const candidate =
-    layoutNextRichInlineLineRange(
-      group.prepared,
-      query + whitespacePx + group.closerAllowancePx,
-      start,
-    ) ?? undefined;
+    layoutNextRichInlineLineRange(group.prepared, query + lookaheadPx, start) ?? undefined;
   if (candidate === undefined) return undefined;
 
   // Candidate width includes the spaces that will hang at its new end. Those
