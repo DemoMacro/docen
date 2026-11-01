@@ -52,22 +52,23 @@ function toLineHeight(line: number | undefined, rule: unknown): LayoutLineHeight
   return { rule: "multiple", factor: line / 240 };
 }
 
-/** A drop cap's framePr omits w/w:h: Word derives them from the cap and the
- *  number of body lines it spans. Approximate the cap run before measurement;
- *  the following paragraph's normal 12pt line gives the canonical span. */
+/** office-open 0.15.1 parses ST_DecimalNumber `w:lines` as a string; accept
+ *  both until docen moves to the fixed parser. */
+function dropCapLines(frame: Rec): number | undefined {
+  const parsed = num(frame.lines) ?? Number(str(frame.lines));
+  if (parsed != null && Number.isFinite(parsed) && parsed > 0) return parsed;
+  return str(frame.dropCap) ? 1 : undefined;
+}
+
+/** A drop cap's framePr omits w/w:h: Word sizes the frame from the enlarged
+ *  cap's line box. `w:lines` selects that cap size when authored; projection
+ *  therefore uses the resolved cap run, not the following body-line pitch. */
 function dropCapSize(
   frame: Rec,
   inner: LayoutParagraph,
 ): { width: number; height: number } | undefined {
-  const lines = num(frame.lines) ?? (str(frame.dropCap) ? 1 : undefined);
+  const lines = dropCapLines(frame);
   if (!lines || lines <= 0) return undefined;
-  const lineHeight = inner.spacing?.lineHeight;
-  const lineHeightPx =
-    lineHeight == null
-      ? undefined
-      : lineHeight.rule === "multiple"
-        ? lineHeight.factor * (inner.defaultTextStyle?.sizePx ?? ptToPx(12))
-        : lineHeight.px;
   let units = 0;
   for (const item of inner.inline) {
     if (item.kind !== "text") continue;
@@ -84,7 +85,7 @@ function dropCapSize(
   const capSize = inner.inline.find((item) => item.kind === "text")?.style.sizePx ?? ptToPx(12);
   return {
     width: units * capSize,
-    height: lineHeightPx == null ? capSize : lines * lineHeightPx,
+    height: capSize * 0.7,
   };
 }
 

@@ -12,6 +12,7 @@ import type {
   TableCellOptions,
   VerticalPositionOptions,
 } from "@office-open/docx";
+import { generateDocumentSync, parseDocumentSync } from "@office-open/docx";
 import { describe, expect, it } from "vitest";
 
 import { projectDocument, projectFlowBox } from "./document";
@@ -1142,12 +1143,33 @@ describe("projectDocument style cascade", () => {
     expect(paragraph.inline).toHaveLength(0);
     const drawing = paragraph.drawings?.[0];
     expect(drawing?.width).toBeCloseTo(64 * 0.62, 5);
-    expect(drawing?.height).toBeCloseTo(72, 5);
+    expect(drawing?.height).toBeCloseTo(64 * 0.7, 5);
     const member = drawing?.members[0];
     if (member?.kind !== "textBox") throw new Error("expected text box");
     expect(member.width).toBeCloseTo(64 * 0.62, 5);
-    expect(member.height).toBeCloseTo(72, 5);
+    expect(member.height).toBeCloseTo(64 * 0.7, 5);
     expect(member.blocks[0]).toMatchObject({ inline: [{ kind: "text", text: "T" }] });
+  });
+
+  it("preserves parsed drop-cap line counts through a package round-trip", () => {
+    const source = doc([
+      {
+        paragraph: {
+          children: [{ text: "T", size: 48 }],
+          frame: {
+            type: "mixed",
+            anchor: { horizontal: "margin", vertical: "text" },
+            dropCap: "margin",
+            lines: 3,
+            wrap: "around",
+          } satisfies FrameOptions,
+        },
+      },
+    ]);
+    const parsed = parseDocumentSync(new Uint8Array(generateDocumentSync(source) as Buffer));
+    const blocks = oneSection(parsed).blocks;
+    const drawing = blocks[0]?.kind === "paragraph" ? blocks[0].drawings?.[0] : undefined;
+    expect(drawing?.height).toBeCloseTo(64 * 0.7, 5);
   });
 
   it("sizes drop caps by their span and wraps text at frame spacing", () => {
@@ -1170,7 +1192,7 @@ describe("projectDocument style cascade", () => {
       ]),
     );
     const drawing = blocks[0]?.kind === "paragraph" ? blocks[0].drawings?.[0] : undefined;
-    expect(drawing).toMatchObject({ height: 60, distances: { left: 20, right: 20 } });
+    expect(drawing).toMatchObject({ height: 64 * 0.7, distances: { left: 20, right: 20 } });
   });
 
   it("maps aligned frames and notBeside wrap to top-and-bottom flow", () => {
