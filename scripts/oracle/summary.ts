@@ -33,6 +33,19 @@ export interface OracleSummary {
   groups: OracleGroup[];
 }
 
+export interface OracleBaselineCounts {
+  pass: number;
+  oracleSplit: number;
+  fail: number;
+  malformed: number;
+  missing: number;
+}
+
+export type OracleBaseline = Record<
+  string,
+  Partial<Record<SummarySource["format"], OracleBaselineCounts>>
+>;
+
 function counts(selected: number): OracleCounts {
   return {
     selected,
@@ -44,6 +57,47 @@ function counts(selected: number): OracleCounts {
     encrypted: 0,
     missing: 0,
   };
+}
+
+export function createOracleBaseline(summary: OracleSummary): OracleBaseline {
+  const baseline: OracleBaseline = {};
+  for (const group of summary.groups) {
+    baseline[group.corpusPackage] ??= {};
+    baseline[group.corpusPackage]![group.format] = {
+      pass: group.pass,
+      oracleSplit: group.oracleSplit,
+      fail: group.fail,
+      malformed: group.malformed,
+      missing: group.missing,
+    };
+  }
+  return baseline;
+}
+
+export function compareOracleBaseline(summary: OracleSummary, baseline: OracleBaseline): string[] {
+  const failures: string[] = [];
+  for (const group of summary.groups) {
+    const expected = baseline[group.corpusPackage]?.[group.format];
+    if (!expected) continue;
+    const current: OracleBaselineCounts = {
+      pass: group.pass,
+      oracleSplit: group.oracleSplit,
+      fail: group.fail,
+      malformed: group.malformed,
+      missing: group.missing,
+    };
+    if (
+      current.pass < expected.pass ||
+      current.fail > expected.fail ||
+      current.malformed > expected.malformed ||
+      current.missing > expected.missing
+    ) {
+      failures.push(
+        `${group.corpusPackage}/${group.format} baseline (${expected.pass} pass, ${expected.fail} fail, ${expected.malformed} malformed, ${expected.missing} missing) -> (${current.pass} pass, ${current.fail} fail, ${current.malformed} malformed, ${current.missing} missing)`,
+      );
+    }
+  }
+  return failures;
 }
 
 export function summarizeOracleReports(

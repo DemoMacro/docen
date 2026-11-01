@@ -1,0 +1,52 @@
+{
+  "apache-poi": {
+    "pptx": {
+      "pass": 1,
+      "oracleSplit": 0,
+      "fail": 0,
+      "malformed": 0,
+      "missing": 0
+    }
+  },
+  "libreoffice-core": {
+    "docx": {
+      "pass": 31,
+      "oracleSplit": 7,
+      "fail": 13,
+      "malformed": 0,
+      "missing": 0
+    },
+    "pptx": {
+      "pass": 23,
+      "oracleSplit": 3,
+      "fail": 0,
+      "malformed": 0,
+      "missing": 0
+    }
+  },
+  "pandoc": {
+    "docx": {
+      "pass": 1,
+      "oracleSplit": 0,
+      "fail": 0,
+      "malformed": 0,
+      "missing": 0
+    }
+  },
+  "sdk": {
+    "docx": {
+      "pass": 15,
+      "oracleSplit": 1,
+      "fail": 7,
+      "malformed": 0,
+      "missing": 0
+    },
+    "pptx": {
+      "pass": 0,
+      "oracleSplit": 3,
+      "fail": 0,
+      "malformed": 0,
+      "missing": 0
+    }
+  }
+}

@@ -14,4 +14,6 @@ pnpm oracle:check
 
 When both desktop engines agree, the projection must match both votes. When their exports disagree, matching either engine is reported as `oracle-split`; use `--strict` to fail split decisions. The script records each export's application name, version, and executable path so a compatibility ProgId cannot masquerade as a second oracle.
 
+The committed baseline stores aggregate pass/fail counts by corpus package and format—never corpus names or file contents. `--update-baseline` refreshes it only when the run did not regress against the current baseline.
+
 Inputs use the same pinned external repositories as office-open. Populate `.temp/corpus` with those checkouts (or point `DOCEN_ORACLE_ROOT` at their corpus root); reports go to `DOCEN_ORACLE_OUTPUT` (default `.temp/oracle`). Sample ids derive from the pinned package and source path, so checkout bytes and artifact caches remain stable across machines. Add `--local` for one-off debugging with loose files; otherwise a missing pinned checkout fails instead of silently narrowing the corpus. Set `DOCEN_CHROME` to choose the headless browser used for projection capture. Do not commit corpus files or generated reports.

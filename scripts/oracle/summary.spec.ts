@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { summarizeOracleReports } from "./summary";
+import { compareOracleBaseline, createOracleBaseline, summarizeOracleReports } from "./summary";
 
 describe("oracle report summary", () => {
   it("aggregates selected files by corpus package and format", () => {
@@ -45,5 +45,50 @@ describe("oracle report summary", () => {
       { corpusPackage: "first", format: "pptx", pass: 0, selected: 1 },
       { corpusPackage: "second", format: "docx", pass: 0, selected: 1 },
     ]);
+  });
+
+  it("detects oracle regressions without rejecting improvements", () => {
+    const selected = [
+      { format: "docx", corpusPackage: "sample" },
+      { format: "docx", corpusPackage: "sample" },
+    ] as const;
+    const reports = [
+      { decision: "pass", format: "docx", corpusPackage: "sample" },
+      { decision: "fail", format: "docx", corpusPackage: "sample" },
+    ] as const;
+    const baseline = createOracleBaseline(summarizeOracleReports(selected, reports));
+    const improved = summarizeOracleReports(selected, [
+      { decision: "pass", format: "docx", corpusPackage: "sample" },
+      { decision: "pass", format: "docx", corpusPackage: "sample" },
+    ]);
+    const regressed = summarizeOracleReports(selected, [
+      { decision: "fail", format: "docx", corpusPackage: "sample" },
+      { decision: "fail", format: "docx", corpusPackage: "sample" },
+    ]);
+
+    expect(compareOracleBaseline(improved, baseline)).toEqual([]);
+    expect(compareOracleBaseline(regressed, baseline)).toEqual([
+      "sample/docx baseline (1 pass, 1 fail, 0 malformed, 0 missing) -> (0 pass, 2 fail, 0 malformed, 0 missing)",
+    ]);
+  });
+
+  it("keeps every format when one package has multiple families", () => {
+    const summary = summarizeOracleReports(
+      [
+        { format: "docx", corpusPackage: "sample" },
+        { format: "pptx", corpusPackage: "sample" },
+      ],
+      [
+        { decision: "pass", format: "docx", corpusPackage: "sample" },
+        { decision: "pass", format: "pptx", corpusPackage: "sample" },
+      ],
+    );
+
+    expect(createOracleBaseline(summary)).toEqual({
+      sample: {
+        docx: expect.objectContaining({ pass: 1 }),
+        pptx: expect.objectContaining({ pass: 1 }),
+      },
+    });
   });
 });

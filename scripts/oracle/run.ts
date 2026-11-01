@@ -8,7 +8,12 @@ import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
 import { readProjectionPdf } from "./projection";
 import { loadCorpusSources, type OracleSource } from "./source";
-import { summarizeOracleReports } from "./summary";
+import {
+  compareOracleBaseline,
+  createOracleBaseline,
+  summarizeOracleReports,
+  type OracleBaseline,
+} from "./summary";
 import { coalesceVisualLines } from "./visual-lines";
 
 interface FileReport {
@@ -33,6 +38,15 @@ const SOURCE_ROOT = path.resolve(
 );
 const OUTPUT_ROOT = path.resolve(ROOT_DIR, process.env.DOCEN_ORACLE_OUTPUT ?? ".temp/oracle");
 const REPORT_PATH = path.join(OUTPUT_ROOT, "report.json");
+const BASELINE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "baseline.json");
+
+function loadOracleBaseline(): OracleBaseline {
+  try {
+    return JSON.parse(fs.readFileSync(BASELINE_PATH, "utf8")) as OracleBaseline;
+  } catch {
+    return {};
+  }
+}
 
 function numberArg(args: readonly string[], name: string): number | undefined {
   const index = args.indexOf(name);
@@ -91,6 +105,7 @@ async function run(): Promise<void> {
   const strict = args.includes("--strict");
   const retryFailed = args.includes("--retry-failed");
   const existing = args.includes("--existing");
+  const updateBaseline = args.includes("--update-baseline");
   const local = args.includes("--local");
   const limit = numberArg(args, "--limit");
   const id = stringArg(args, "--id");
@@ -181,6 +196,9 @@ async function run(): Promise<void> {
   const malformed = reports.filter((report) => report.decision === "malformed").length;
   const missing = selected.length - reports.length;
   const summary = summarizeOracleReports(selected, reports);
+  const nextBaseline = createOracleBaseline(summary);
+  const baseline = loadOracleBaseline();
+  const baselineFailures = compareOracleBaseline(summary, baseline);
   for (const group of summary.groups) {
     console.log(
       `  [${group.corpusPackage}] ${group.format}: ${group.pass} pass, ${group.oracleSplit} split, ${group.fail} fail, ${group.malformed} malformed (${group.encrypted} encrypted), ${group.missing} missing`,
@@ -190,7 +208,15 @@ async function run(): Promise<void> {
     `\noracle gate: ${passed} pass, ${split} oracle-split, ${failed} fail, ${malformed} malformed, ${missing} missing (${reports.length} reviewed)`,
   );
   console.log(`oracle report: ${path.relative(ROOT_DIR, REPORT_PATH)}`);
-  if (failed > 0 || missing > 0 || (strict && split > 0)) process.exitCode = 1;
+  if (baselineFailures.length > 0) {
+    for (const failure of baselineFailures) console.error(`oracle baseline regression: ${failure}`);
+  }
+  if (updateBaseline && baselineFailures.length === 0) {
+    fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(nextBaseline, null, 2)}\n`);
+    console.log(`oracle baseline: ${path.relative(ROOT_DIR, BASELINE_PATH)}`);
+  }
+  if (failed > 0 || missing > 0 || baselineFailures.length > 0 || (strict && split > 0))
+    process.exitCode = 1;
 }
 
 function stringArg(args: readonly string[], name: string): string | undefined {
