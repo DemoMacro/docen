@@ -101,14 +101,19 @@ export function layoutParagraph(
     selfZones: selfZones.length > 0 ? selfZones : undefined,
   });
 
-  // An empty paragraph still occupies one strut line (the ¶ glyph's).
+  // An empty paragraph still occupies one strut line (the ¶ glyph's). A
+  // continuous section's empty terminator is the exception: Word collapses
+  // its mark row into the section boundary, so it contributes no height or
+  // spacing to the following flow.
+  const isCollapsedContinuousEnd = para.inline.length === 0 && para.sectionEnd === "continuous";
+  const emptyStrutPx = isCollapsedContinuousEnd ? 0 : strutPx;
   if (packed.length === 0) {
     packed.push({
       items: [],
       endInlineIndex: 0,
       final: true,
       maxWidthPx: usable,
-      heightPx: strutPx,
+      heightPx: emptyStrutPx,
       naturalPx: strutNatural,
     });
   }
@@ -195,8 +200,8 @@ export function layoutParagraph(
     styleId: para.styleId,
     contextualSpacing: para.contextualSpacing,
     heightPx,
-    beforePx: para.spacing?.beforePx ?? 0,
-    afterPx: para.spacing?.afterPx ?? 0,
+    beforePx: isCollapsedContinuousEnd ? 0 : (para.spacing?.beforePx ?? 0),
+    afterPx: isCollapsedContinuousEnd ? 0 : (para.spacing?.afterPx ?? 0),
     lines,
     inline: para.inline,
     align: para.align,

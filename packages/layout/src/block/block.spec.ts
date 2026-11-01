@@ -319,6 +319,25 @@ describe("layoutParagraph line-height semantics", () => {
     expect(p.kind === "paragraph" && p.align).toBe("center");
   });
 
+  it("collapses an empty continuous section terminator", () => {
+    const out = layoutBlock(
+      para({
+        inline: [],
+        sectionEnd: "continuous",
+        spacing: { beforePx: 10, afterPx: 100 },
+      }),
+      500,
+      undefined,
+      measurer,
+    );
+    if (out.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(out.heightPx).toBe(0);
+    expect(out.lines).toHaveLength(1);
+    expect(out.lines[0].heightPx).toBe(0);
+    expect(out.beforePx).toBe(0);
+    expect(out.afterPx).toBe(0);
+  });
+
   it("distribute stretches the last line too, both does not", () => {
     // 7 CJK chars in a 90px width: two lines (5 + 2 chars). Under "both" the
     // last line keeps its natural width; under "distribute" it stretches —
