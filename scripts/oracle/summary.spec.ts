@@ -20,7 +20,7 @@ describe("oracle report summary", () => {
       { decision: "oracle-split", format: "docx", corpusPackage: "first" },
       { decision: "fail", format: "pptx", corpusPackage: "first" },
       {
-        decision: "malformed",
+        decision: "encrypted",
         format: "docx",
         corpusPackage: "second",
         packageStatus: "encrypted",
@@ -30,11 +30,17 @@ describe("oracle report summary", () => {
     const summary = summarizeOracleReports(selected, reports);
     expect(summary.total).toMatchObject({
       selected: 4,
-      reviewed: 4,
+      reviewed: 3,
       pass: 1,
       oracleSplit: 1,
       fail: 1,
-      malformed: 1,
+      malformed: 0,
+      encrypted: 1,
+      missing: 0,
+    });
+    expect(summary.groups[2]).toMatchObject({
+      selected: 1,
+      reviewed: 0,
       encrypted: 1,
       missing: 0,
     });

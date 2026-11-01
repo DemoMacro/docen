@@ -7,6 +7,13 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const SCRIPT_PATH = join(dirname(fileURLToPath(import.meta.url)), "export-office.ps1");
 
+function sanitizeOfficeExportError(error: unknown): string {
+  return String(error instanceof Error ? error.message : error).replace(
+    /[A-Za-z]:[\\/](?:[^\r\n"'|<>]*[^\r\n"'|<>\s.)])/g,
+    "<local-path>",
+  );
+}
+
 export type OfficeEngine = "word" | "wps";
 
 export interface OfficeExportOptions {
@@ -16,7 +23,7 @@ export interface OfficeExportOptions {
 export interface OfficeEngineMetadata {
   name: string;
   version: string;
-  path: string;
+  vendor: "microsoft" | "kingsoft";
 }
 
 export async function exportOfficePdf(
@@ -45,21 +52,21 @@ export async function exportOfficePdf(
       ],
       { timeout: timeoutMs, windowsHide: true },
     );
-    const metadata = JSON.parse(stdout.trim()) as OfficeEngineMetadata;
+    const exported = JSON.parse(stdout.trim()) as Omit<OfficeEngineMetadata, "vendor"> & {
+      path: string;
+    };
+    const metadata: OfficeEngineMetadata = {
+      name: exported.name,
+      version: exported.version,
+      vendor: exported.path.toLowerCase().includes("kingsoft") ? "kingsoft" : "microsoft",
+    };
     if (!existsSync(outputPath)) {
       throw new Error(`${engine} oracle export failed: ${outputPath}`);
     }
     return metadata;
   } catch (error) {
-    if (/\.ppt[mx]$|\.pot[mx]$/i.test(inputPath) && engine === "word") {
-      await new Promise<void>((resolve) => {
-        execFile("taskkill", ["/IM", "POWERPNT.EXE", "/F"], { windowsHide: true }, () => resolve());
-      });
-    }
-    writeFileSync(
-      `${outputPath}.failed`,
-      `${error instanceof Error ? error.message : String(error)}\n`,
-    );
-    throw error;
+    const message = sanitizeOfficeExportError(error);
+    writeFileSync(`${outputPath}.failed`, `${message}\n`);
+    throw new Error(message);
   }
 }

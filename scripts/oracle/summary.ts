@@ -1,4 +1,4 @@
-export type OracleDecision = "pass" | "oracle-split" | "fail" | "malformed";
+export type OracleDecision = "pass" | "oracle-split" | "fail" | "malformed" | "encrypted";
 
 export interface SummarySource {
   format: "docx" | "pptx";
@@ -137,14 +137,17 @@ export function summarizeOracleReports(
     const key = `${report.corpusPackage}\0${report.format}`;
     const group = groups.get(key);
     if (!group) continue;
-    group.reviewed += 1;
-    group[report.decision === "oracle-split" ? "oracleSplit" : report.decision] += 1;
-    if (report.decision === "malformed" && report.packageStatus === "encrypted") {
+    if (report.decision === "encrypted") {
       group.encrypted += 1;
+    } else {
+      group.reviewed += 1;
+      group[report.decision === "oracle-split" ? "oracleSplit" : report.decision] += 1;
     }
   }
 
-  for (const group of groups.values()) group.missing = group.selected - group.reviewed;
+  for (const group of groups.values()) {
+    group.missing = group.selected - group.reviewed - group.encrypted;
+  }
 
   const total = counts(selected.length);
   for (const group of groups.values()) {
@@ -155,7 +158,7 @@ export function summarizeOracleReports(
     total.malformed += group.malformed;
     total.encrypted += group.encrypted;
   }
-  total.missing = selected.length - reports.length;
+  total.missing = selected.length - total.reviewed - total.encrypted;
 
   return {
     total,

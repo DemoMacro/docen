@@ -21,7 +21,7 @@ interface FileReport {
   id: string;
   source: string;
   format: OracleSource["format"];
-  decision: "pass" | "oracle-split" | "fail" | "malformed";
+  decision: "pass" | "oracle-split" | "fail" | "malformed" | "encrypted";
   oracleAgreement: number;
   wordVote: boolean;
   wpsVote: boolean;
@@ -90,7 +90,7 @@ function pdfCacheMatches(
         sourceBytes,
         metadata.name,
         metadata.version,
-        metadata.path,
+        metadata.vendor,
       ]);
       if (fs.existsSync(fingerprintPath)) {
         const cached = fs.readFileSync(fingerprintPath, "utf8").trim();
@@ -114,14 +114,11 @@ function numberArg(args: readonly string[], name: string): number | undefined {
 }
 
 function isSameEngine(left: OfficeEngineMetadata, right: OfficeEngineMetadata): boolean {
-  return (
-    left.path.replaceAll("\\", "/").toLowerCase() === right.path.replaceAll("\\", "/").toLowerCase()
-  );
+  return left.vendor === right.vendor;
 }
 
 function isExpectedEngine(metadata: OfficeEngineMetadata, engine: "word" | "wps"): boolean {
-  const vendor = metadata.path.replaceAll("\\", "/").toLowerCase();
-  return engine === "word" ? !vendor.includes("kingsoft") : vendor.includes("kingsoft");
+  return engine === "word" ? metadata.vendor === "microsoft" : metadata.vendor === "kingsoft";
 }
 
 async function ensurePdf(
@@ -137,10 +134,10 @@ async function ensurePdf(
   }
   if (!force && !retryFailed && fs.existsSync(`${outputPath}.failed`)) return undefined;
   try {
-    const metadata = await exportOfficePdf(source.path, outputPath, engine, { timeoutMs: 60_000 });
+    const metadata = await exportOfficePdf(source.path, outputPath, engine, { timeoutMs: 120_000 });
     if (!isExpectedEngine(metadata, engine)) {
       process.stderr.write(
-        `[oracle] ${source.id} ${engine} export resolved to ${metadata.name} at ${metadata.path}\n`,
+        `[oracle] ${source.id} ${engine} export resolved to an unexpected ${metadata.name} vendor\n`,
       );
       return undefined;
     }
@@ -211,19 +208,13 @@ async function run(): Promise<void> {
         expectedFingerprint,
       );
       let cachedPdfs = pdfCacheMatches(source, sourceBytes, wordPath, wpsPath);
-      if (existing && !cachedPdfs) continue;
-      if (!existing) {
-        process.stdout.write(
-          `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
-        );
-      }
       const packageReview = reviewOraclePackage(sourceBytes, source.format);
       if (packageReview.status !== "valid") {
         reports.push({
           id: source.id,
           source: path.relative(SOURCE_ROOT, source.path),
           format: source.format,
-          decision: "malformed",
+          decision: packageReview.status === "encrypted" ? "encrypted" : "malformed",
           oracleAgreement: 0,
           wordVote: false,
           wpsVote: false,
@@ -235,6 +226,12 @@ async function run(): Promise<void> {
           primaryPart: packageReview.primaryPart,
         });
         continue;
+      }
+      if (existing && !cachedPdfs) continue;
+      if (!existing) {
+        process.stdout.write(
+          `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
+        );
       }
       if (generate) {
         fs.mkdirSync(directory, { recursive: true });
@@ -307,6 +304,7 @@ async function run(): Promise<void> {
   const split = reports.filter((report) => report.decision === "oracle-split").length;
   const failed = reports.filter((report) => report.decision === "fail").length;
   const malformed = reports.filter((report) => report.decision === "malformed").length;
+  const encrypted = reports.filter((report) => report.decision === "encrypted").length;
   const missing = selected.length - reports.length;
   const summary = summarizeOracleReports(selected, reports);
   const baseline = loadOracleBaseline();
@@ -318,11 +316,11 @@ async function run(): Promise<void> {
   }
   for (const group of summary.groups) {
     console.log(
-      `  [${group.corpusPackage}] ${group.format}: ${group.selected} selected, ${group.missing} missing, ${group.pass} pass, ${group.oracleSplit} split, ${group.fail} fail, ${group.malformed} malformed (${group.encrypted} encrypted)`,
+      `  [${group.corpusPackage}] ${group.format}: ${group.selected} selected, ${group.missing} missing, ${group.pass} pass, ${group.oracleSplit} split, ${group.fail} fail, ${group.malformed} malformed, ${group.encrypted} encrypted skipped`,
     );
   }
   console.log(
-    `\noracle gate: ${passed} pass, ${split} oracle-split, ${failed} fail, ${malformed} malformed, ${missing} missing (${reports.length} reviewed)`,
+    `\noracle gate: ${passed} pass, ${split} oracle-split, ${failed} fail, ${malformed} malformed, ${encrypted} encrypted skipped, ${missing} missing (${summary.total.reviewed} reviewed)`,
   );
   console.log(`oracle report: ${path.relative(ROOT_DIR, reportPath)}`);
   if (baselineFailures.length > 0) {

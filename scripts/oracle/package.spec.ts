@@ -4,6 +4,13 @@ import { describe, expect, it } from "vitest";
 import { reviewOraclePackage } from "./package";
 
 describe("oracle package review", () => {
+  it("classifies encrypted CFB containers separately", () => {
+    const source = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+    expect(reviewOraclePackage(source, "docx")).toMatchObject({ status: "encrypted" });
+    expect(reviewOraclePackage(source, "pptx")).toMatchObject({ status: "encrypted" });
+  });
+
   it("uses the primary office relationship instead of a hardcoded part", () => {
     const source = zipSync({
       "_rels/.rels": strToU8(
