@@ -40,11 +40,7 @@ const LOCKED_SOURCES = sourceManifest.sources as CorpusSourceDefinition[];
 
 function sourceId(root: string, corpusPackage: string, sourcePath: string): string {
   const relativePath = path.relative(root, sourcePath).replaceAll("\\", "/");
-  const fileHash = createHash("sha256").update(fs.readFileSync(sourcePath)).digest("hex");
-  return createHash("sha256")
-    .update(`${corpusPackage}:${relativePath}:${fileHash}`)
-    .digest("hex")
-    .slice(0, 16);
+  return createHash("sha256").update(`${corpusPackage}:${relativePath}`).digest("hex").slice(0, 16);
 }
 
 function walkCorpusFiles(

@@ -53,7 +53,7 @@ describe("oracle corpus sources", () => {
     expect(sources.every((source) => source.corpusPackage === "sample")).toBe(true);
   }, 15_000);
 
-  it("gives path-unique ids to byte-identical corpus files", () => {
+  it("gives stable path-derived ids independent of corpus bytes", () => {
     const root = makeRoot();
     writeCheckout(root, "sample", ["first/same.docx", "second/same.docx"]);
     fs.writeFileSync(
@@ -66,6 +66,15 @@ describe("oracle corpus sources", () => {
     });
     expect(sources).toHaveLength(2);
     expect(new Set(sources.map((source) => source.id)).size).toBe(2);
+    fs.writeFileSync(
+      path.join(root, "sample", "first", "same.docx"),
+      fs.readFileSync(path.join(root, "sample", "second", "same.docx")),
+    );
+    expect(
+      loadCorpusSources(root, {
+        sources: [{ id: "sample", destination: "sample" }],
+      }).map((source) => source.id),
+    ).toEqual(sources.map((source) => source.id));
   });
 
   it("requires opt-in for local one-off directories", () => {
