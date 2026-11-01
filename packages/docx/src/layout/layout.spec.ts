@@ -827,6 +827,55 @@ describe("projectDocument style cascade", () => {
     });
   });
 
+  it("projects an image-only legacy VML textbox without default paint", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      shape: {
+                        filled: false,
+                        stroked: false,
+                        style: { width: "100pt", height: "50pt" },
+                        textbox: {
+                          txbxContent:
+                            '<w:p><w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="457200"/>' +
+                            '<a:blip r:embed="{sample.png}"/></wp:inline></w:drawing></w:r></w:p>',
+                        },
+                      },
+                    },
+                  ],
+                  media: [{ fileName: "sample.png", type: "png", data: new Uint8Array([1, 2, 3]) }],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const member = paragraph.drawings?.[0]?.members[0];
+    if (member?.kind !== "textBox") throw new Error("expected text box");
+    expect(member.blocks[0]).toMatchObject({
+      align: "center",
+      inline: [
+        {
+          heightPx: 48,
+          kind: "picture",
+          src: "data:image/png;base64,AQID",
+          widthPx: 96,
+        },
+      ],
+    });
+    expect(member).not.toHaveProperty("fill");
+    expect(member).not.toHaveProperty("line");
+  });
+
   it("reads a continuous section mark from the following section", () => {
     const { sections } = projectDocument({
       sections: [

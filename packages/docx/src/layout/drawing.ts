@@ -35,7 +35,7 @@ import type { ProjectContext } from "./context";
 import { isRecord, measureEmu, num, str, type BodyParagraph, type Rec } from "./guards";
 import { metafileMembers, pictureSrc } from "./media";
 import { projectParagraph } from "./paragraph";
-import { vmlTexts } from "./vml";
+import { vmlTextboxPicture, vmlTexts } from "./vml";
 
 // ── floating drawings (wpg group runs) ──
 
@@ -1008,7 +1008,16 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
   const width = cssLength(style.width);
   const height = cssLength(style.height);
   const texts = vmlTexts(shape);
-  if (width == null || height == null || texts.length === 0) return undefined;
+  const image = vmlTextboxPicture(shape);
+  const media = Array.isArray(pict.media)
+    ? pict.media.filter((item): item is Rec => isRecord(item))
+    : [];
+  const imageSource = image
+    ? pictureSrc(
+        media.find((item) => item.fileName === image.relationship.replace(/^\{|\}$/g, "")) ?? {},
+      )
+    : undefined;
+  if (width == null || height == null || (texts.length === 0 && !image)) return undefined;
   const preset = isRecord(leaf.oval) ? "ellipse" : isRecord(leaf.roundrect) ? "roundRect" : "rect";
   const member: LayoutDrawingMember = {
     kind: "textBox",
@@ -1017,24 +1026,54 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
     width,
     height,
     preset,
-    fill: str(shape.fillcolor)?.replace(/^#/, "") ?? "FFFFFF",
-    line: {
-      px: ptToPx(0.75),
-      color: str(shape.strokecolor)?.replace(/^#/, "") ?? "000000",
-    },
+    ...(shape.filled === false
+      ? {}
+      : { fill: str(shape.fillcolor)?.replace(/^#/, "") ?? "FFFFFF" }),
+    ...(shape.stroked === false
+      ? {}
+      : {
+          line: {
+            px: ptToPx(0.75),
+            color: str(shape.strokecolor)?.replace(/^#/, "") ?? "000000",
+          },
+        }),
     insets: {
       left: ptToPx(7.2),
       top: ptToPx(3.6),
       right: ptToPx(7.2),
       bottom: ptToPx(3.6),
     },
-    blocks: texts.map((text) => ({
-      kind: "paragraph" as const,
-      inline: [{ kind: "text" as const, text, style: { family: {}, sizePx: ptToPx(11) } }],
-      align: "left" as const,
-    })),
+    blocks: [
+      ...(image
+        ? [
+            {
+              kind: "paragraph" as const,
+              inline: [
+                {
+                  kind: "picture" as const,
+                  widthPx: image.widthEmu == null ? width : emuToPx(image.widthEmu),
+                  heightPx: image.heightEmu == null ? height : emuToPx(image.heightEmu),
+                  ...(imageSource ? { src: imageSource } : {}),
+                },
+              ],
+              align: "center" as const,
+            },
+          ]
+        : []),
+      ...texts.map((text) => ({
+        kind: "paragraph" as const,
+        inline: [{ kind: "text" as const, text, style: { family: {}, sizePx: ptToPx(11) } }],
+        align: "left" as const,
+      })),
+    ],
   };
   const zIndex = num(style.zIndex);
+  const wrapType = isRecord(shape.wrap) ? str(shape.wrap.type) : undefined;
+  let wrap: "square" | "tight" | "topAndBottom" | undefined;
+  if (wrapType === "square" || wrapType === "through") wrap = "square";
+  else if (wrapType === "tight") wrap = "tight";
+  else if (wrapType === "topAndBottom") wrap = "topAndBottom";
+  else if (image != null && texts.length === 0) wrap = "topAndBottom";
   return {
     anchor: {
       horizontal: { relative: "column", offsetPx: cssLength(style.marginLeft) ?? 0 },
@@ -1043,6 +1082,7 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
     width,
     height,
     members: [member],
+    wrap,
     ...(zIndex == null ? {} : { zIndex }),
   };
 }

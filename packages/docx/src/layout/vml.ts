@@ -56,6 +56,57 @@ export function vmlTexts(value: unknown, found: string[] = []): string[] {
   return found;
 }
 
+/** One DrawingML inline picture embedded in a legacy VML textbox. */
+export interface VmlTextboxPicture {
+  /** The source relationship placeholder, including its braces. */
+  relationship: string;
+  widthEmu?: number;
+  heightEmu?: number;
+}
+
+/** The first `pic:pic` inside raw `w:txbxContent`; the parser bridges its
+ *  relationship to the surrounding `w:pict` media list as `{fileName}`. */
+export function vmlTextboxPicture(value: unknown): VmlTextboxPicture | undefined {
+  const content = textboxContentOf(value);
+  if (!content) return undefined;
+  const blip = firstTag(content, "blip");
+  const extent = firstTag(content, "extent");
+  const relationship = blip ? xmlAttribute(blip, "r:embed") : undefined;
+  if (!relationship) return undefined;
+  const width = extent ? xmlNumber(xmlAttribute(extent, "cx")) : undefined;
+  const height = extent ? xmlNumber(xmlAttribute(extent, "cy")) : undefined;
+  return {
+    relationship,
+    ...(width == null ? {} : { widthEmu: width }),
+    ...(height == null ? {} : { heightEmu: height }),
+  };
+}
+
+function textboxContentOf(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const textbox = isRecord(value.textbox) ? value.textbox : undefined;
+  if (typeof textbox?.txbxContent === "string") return textbox.txbxContent;
+  for (const child of Object.values(value)) {
+    const found = textboxContentOf(child);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function firstTag(xml: string, localName: string): string | undefined {
+  return new RegExp(`<(?:[-\\w]+:)?${localName}\\b[^>]*>`).exec(xml)?.[0];
+}
+
+function xmlAttribute(tag: string, name: string): string | undefined {
+  return new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`).exec(tag)?.[1];
+}
+
+function xmlNumber(value: string | undefined): number | undefined {
+  if (value == null) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 function isRecord(value: unknown): value is Rec {
   return typeof value === "object" && value !== null;
 }
