@@ -131,6 +131,17 @@ export function layoutParagraph(
       if (para.inline[line.endInlineIndex]?.kind === "break") continue;
       justifyGapPx[i] = justifyLine(line, para.inline, measurer);
     }
+    if (para.align === "both" && para.bidirectional) {
+      for (let i = 0; i < packed.length; i++) {
+        const line = packed[i];
+        if (line.items.length === 0 || justifyGapPx[i] != null) continue;
+        const last = line.items[line.items.length - 1];
+        const contentEnd = last.xPx + last.widthPx;
+        const slack = line.maxWidthPx - contentEnd;
+        if (slack <= 0) continue;
+        for (const item of line.items) item.xPx += slack;
+      }
+    }
   } else if (para.align === "center" || para.align === "right") {
     for (const line of packed) {
       const items = line.items;
@@ -189,6 +200,7 @@ export function layoutParagraph(
     lines,
     inline: para.inline,
     align: para.align,
+    bidirectional: para.bidirectional,
     keepLines: para.keepLines,
     suppressLineNumbers: para.suppressLineNumbers,
     keepNext: para.keepNext,

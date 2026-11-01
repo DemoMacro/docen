@@ -452,6 +452,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     align:
       alignOf(pick([pPr, chainPPr, docPPr], "alignment"), bidirectional) ??
       (bidirectional ? "right" : undefined),
+    bidirectional,
     keepLines: pPr.keepLines === true || chainPPr.keepLines === true,
     keepNext: pPr.keepNext === true || chainPPr.keepNext === true,
     widowControl: pick([pPr, chainPPr], "widowControl") !== false,

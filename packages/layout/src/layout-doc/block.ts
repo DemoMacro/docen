@@ -98,6 +98,9 @@ export interface LayoutParagraph {
    *  included. "center"/"right" shift each line's items by its slack
    *  (trailing whitespace hangs and never counts). */
   align?: "left" | "center" | "right" | "both" | "distribute";
+  /** w:bidi: the paragraph's logical start edge is the right edge. A "both"
+   *  aligned paragraph still right-aligns its natural (unjustified) lines. */
+  bidirectional?: boolean;
   keepNext?: boolean;
   widowControl?: boolean;
   pageBreakBefore?: boolean;

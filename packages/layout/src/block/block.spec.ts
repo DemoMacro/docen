@@ -276,6 +276,24 @@ describe("layoutParagraph line-height semantics", () => {
     }
   });
 
+  it("right-aligns natural lines in a bidirectional justified paragraph", () => {
+    const cjkStyle = { family: { latin: "serif", eastAsia: "SimSun" }, sizePx: 16 };
+    const out = layoutBlock(
+      para({
+        inline: [{ kind: "text", text: "中文中", style: cjkStyle }],
+        align: "both",
+        bidirectional: true,
+      }),
+      100,
+      undefined,
+      measurer,
+    );
+    if (out.kind !== "paragraph") return;
+    expect(out.bidirectional).toBe(true);
+    expect(out.lines[0].justifyGapPx).toBeUndefined();
+    expect(out.lines[0].items[0].xPx).toBeCloseTo(52, 5);
+  });
+
   it("centers and right-aligns a line by its slack", () => {
     // "中文中" = 48px in a 100px width: center shifts by 26, right by 52.
     const cjkStyle = { family: { latin: "serif", eastAsia: "SimSun" }, sizePx: 16 };

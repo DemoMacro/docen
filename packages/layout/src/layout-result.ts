@@ -172,6 +172,8 @@ export interface LaidOutParagraph {
   inline: readonly LayoutInline[];
   /** Horizontal alignment mirrored from the input block. */
   align?: LayoutParagraph["align"];
+  /** w:bidi mirrored from the input block: logical start is the right edge. */
+  bidirectional?: boolean;
   /** Pagination controls mirrored from the input — the flow strategy's
    *  split/move decisions read them off the laid tree. */
   keepLines?: boolean;
