@@ -3,6 +3,7 @@
     {
       "blocks": [
         {
+          "bidirectional": false,
           "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {
@@ -70,6 +71,7 @@
           "widowControl": true
         },
         {
+          "bidirectional": false,
           "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {
@@ -172,6 +174,7 @@
           "widowControl": true
         },
         {
+          "bidirectional": false,
           "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {
@@ -251,6 +254,7 @@
       "footnoteDefinitions": {
         "1": [
           {
+            "bidirectional": false,
             "contextualSpacing": false,
             "defaultTextStyle": {
               "family": {
@@ -305,6 +309,7 @@
         ],
         "2": [
           {
+            "bidirectional": false,
             "contextualSpacing": false,
             "defaultTextStyle": {
               "family": {
@@ -363,6 +368,7 @@
         "footer": [
           {
             "align": "center",
+            "bidirectional": false,
             "contextualSpacing": false,
             "defaultTextStyle": {
               "family": {

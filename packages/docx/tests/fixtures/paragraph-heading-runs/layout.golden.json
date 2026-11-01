@@ -3,6 +3,7 @@
     {
       "blocks": [
         {
+          "bidirectional": false,
           "contextualSpacing": false,
           "defaultTextStyle": {
             "bold": true,
@@ -50,6 +51,7 @@
         },
         {
           "align": "both",
+          "bidirectional": false,
           "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {
@@ -167,6 +169,7 @@
         },
         {
           "align": "center",
+          "bidirectional": false,
           "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {

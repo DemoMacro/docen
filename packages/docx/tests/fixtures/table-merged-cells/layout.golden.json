@@ -3,6 +3,7 @@
     {
       "blocks": [
         {
+          "bidirectional": false,
           "contextualSpacing": false,
           "defaultTextStyle": {
             "family": {
@@ -90,6 +91,7 @@
                   "blocks": [
                     {
                       "align": "center",
+                      "bidirectional": false,
                       "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
@@ -139,6 +141,7 @@
                   "blocks": [
                     {
                       "align": "center",
+                      "bidirectional": false,
                       "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
@@ -194,6 +197,7 @@
                 {
                   "blocks": [
                     {
+                      "bidirectional": false,
                       "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
@@ -238,6 +242,7 @@
                 {
                   "blocks": [
                     {
+                      "bidirectional": false,
                       "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
@@ -286,6 +291,7 @@
                 {
                   "blocks": [
                     {
+                      "bidirectional": false,
                       "contextualSpacing": false,
                       "defaultTextStyle": {
                         "family": {
