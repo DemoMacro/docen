@@ -74,6 +74,24 @@ export function createOracleBaseline(summary: OracleSummary): OracleBaseline {
   return baseline;
 }
 
+export function updateOracleBaseline(
+  baseline: OracleBaseline,
+  summary: OracleSummary,
+): OracleBaseline {
+  const next = structuredClone(baseline);
+  for (const group of summary.groups) {
+    next[group.corpusPackage] ??= {};
+    next[group.corpusPackage]![group.format] = {
+      pass: group.pass,
+      oracleSplit: group.oracleSplit,
+      fail: group.fail,
+      malformed: group.malformed,
+      missing: group.missing,
+    };
+  }
+  return next;
+}
+
 export function compareOracleBaseline(summary: OracleSummary, baseline: OracleBaseline): string[] {
   const failures: string[] = [];
   for (const group of summary.groups) {
@@ -89,8 +107,7 @@ export function compareOracleBaseline(summary: OracleSummary, baseline: OracleBa
     if (
       current.pass < expected.pass ||
       current.fail > expected.fail ||
-      current.malformed > expected.malformed ||
-      current.missing > expected.missing
+      current.malformed > expected.malformed
     ) {
       failures.push(
         `${group.corpusPackage}/${group.format} baseline (${expected.pass} pass, ${expected.fail} fail, ${expected.malformed} malformed, ${expected.missing} missing) -> (${current.pass} pass, ${current.fail} fail, ${current.malformed} malformed, ${current.missing} missing)`,

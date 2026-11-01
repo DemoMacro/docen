@@ -4,6 +4,7 @@ import { dirname, extname, join, normalize, resolve } from "node:path";
 
 import puppeteer, { type Browser } from "puppeteer-core";
 
+import { cacheFingerprint } from "./cache";
 import type { StructuredPdf } from "./pdf";
 import { coalesceVisualLines } from "./visual-lines";
 
@@ -11,6 +12,15 @@ export interface ProjectionInput {
   path: string;
   format: "docx" | "pptx";
   bytes: Uint8Array;
+}
+
+export const PROJECTION_CACHE_VERSION = "2";
+
+export function projectionFingerprint(
+  format: ProjectionInput["format"],
+  bytes: Uint8Array,
+): string {
+  return cacheFingerprint(`projection-v${PROJECTION_CACHE_VERSION}`, [format, bytes]);
 }
 
 declare global {

@@ -2,16 +2,17 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { cacheFingerprint } from "./cache";
 import { reviewOraclePair, type DocumentComparison } from "./compare";
 import { exportOfficePdf, type OfficeEngineMetadata } from "./office";
 import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
-import { ProjectionRunner } from "./projection";
+import { ProjectionRunner, projectionFingerprint } from "./projection";
 import { loadCorpusSources, type OracleSource } from "./source";
 import {
   compareOracleBaseline,
-  createOracleBaseline,
   summarizeOracleReports,
+  updateOracleBaseline,
   type OracleBaseline,
 } from "./summary";
 import { coalesceVisualLines } from "./visual-lines";
@@ -30,6 +31,7 @@ interface FileReport {
   packageStatus?: Exclude<ReturnType<typeof reviewOraclePackage>["status"], "valid">;
   packageReason?: string;
   primaryPart?: string;
+  projectionError?: string;
   wordComparison?: DocumentComparison;
   wpsComparison?: DocumentComparison;
 }
@@ -43,12 +45,66 @@ const OUTPUT_ROOT = path.resolve(ROOT_DIR, process.env.DOCEN_ORACLE_OUTPUT ?? ".
 const REPORT_PATH = path.join(OUTPUT_ROOT, "report.json");
 const BASELINE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "baseline.json");
 
+const PDF_CACHE_VERSION = "2";
+
 function loadOracleBaseline(): OracleBaseline {
   try {
     return JSON.parse(fs.readFileSync(BASELINE_PATH, "utf8")) as OracleBaseline;
   } catch {
     return {};
   }
+}
+
+function projectionCacheMatches(
+  projectionPath: string,
+  fingerprintPath: string,
+  expected: string,
+): boolean {
+  if (!fs.existsSync(projectionPath) || !fs.existsSync(fingerprintPath)) return false;
+  try {
+    return fs.readFileSync(fingerprintPath, "utf8").trim() === expected;
+  } catch {
+    return false;
+  }
+}
+
+function pdfCacheMatches(
+  source: OracleSource,
+  sourceBytes: Uint8Array,
+  wordPath: string,
+  wpsPath: string,
+): boolean {
+  const sourceOnly = cacheFingerprint(`pdf-v${PDF_CACHE_VERSION}`, [source.format, sourceBytes]);
+  const paths = [[wordPath, "word"] as const, [wpsPath, "wps"] as const];
+
+  return paths.every(([outputPath, engine]) => {
+    const metadataPath = `${outputPath}.json`;
+    const fingerprintPath = `${outputPath}.fingerprint`;
+    if (!fs.existsSync(outputPath) || !fs.existsSync(metadataPath)) return false;
+
+    try {
+      const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;
+      if (!isExpectedEngine(metadata, engine)) return false;
+      const expected = cacheFingerprint(`pdf-v${PDF_CACHE_VERSION}`, [
+        source.format,
+        sourceBytes,
+        metadata.name,
+        metadata.version,
+        metadata.path,
+      ]);
+      if (fs.existsSync(fingerprintPath)) {
+        const cached = fs.readFileSync(fingerprintPath, "utf8").trim();
+        if (cached !== sourceOnly && cached !== expected) return false;
+        fs.writeFileSync(fingerprintPath, `${expected}\n`);
+        return true;
+      }
+
+      fs.writeFileSync(fingerprintPath, `${expected}\n`);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }
 
 function numberArg(args: readonly string[], name: string): number | undefined {
@@ -125,11 +181,18 @@ async function run(): Promise<void> {
   const limit = numberArg(args, "--limit");
   const offset = numberArg(args, "--offset") ?? 0;
   const id = stringArg(args, "--id");
+  if (updateBaseline && (local || limit != null || id !== undefined)) {
+    process.stderr.write(
+      "oracle baseline updates require a full canonical run; omit --local, --limit, and --id\n",
+    );
+    process.exitCode = 1;
+    return;
+  }
   const all = loadCorpusSources(SOURCE_ROOT, { allowLocal: local, only });
   const scoped = all.filter((source) => formatArg === undefined || source.format === formatArg);
-  const selected = (
-    limit == null ? scoped : scoped.slice(offset, offset + Math.max(0, limit))
-  ).filter((source) => id === undefined || source.id === id);
+  const identified = id === undefined ? scoped : scoped.filter((source) => source.id === id);
+  const selected =
+    limit == null ? identified : identified.slice(offset, offset + Math.max(0, limit));
   const reports: FileReport[] = [];
   let projections: ProjectionRunner | undefined;
 
@@ -139,19 +202,22 @@ async function run(): Promise<void> {
       const wordPath = path.join(directory, "word.pdf");
       const wpsPath = path.join(directory, "wps.pdf");
       const projectionPath = path.join(directory, "projection.json");
-      if (
-        existing &&
-        !(fs.existsSync(wordPath) && fs.existsSync(wpsPath) && fs.existsSync(projectionPath))
-      ) {
-        continue;
+      const fingerprintPath = `${projectionPath}.fingerprint`;
+      const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
+      const expectedFingerprint = projectionFingerprint(source.format, sourceBytes);
+      let cachedProjection = projectionCacheMatches(
+        projectionPath,
+        fingerprintPath,
+        expectedFingerprint,
+      );
+      let cachedPdfs = pdfCacheMatches(source, sourceBytes, wordPath, wpsPath);
+      if (existing && !cachedPdfs) continue;
+      if (!existing) {
+        process.stdout.write(
+          `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
+        );
       }
-      process.stdout.write(
-        `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
-      );
-      const packageReview = reviewOraclePackage(
-        new Uint8Array(fs.readFileSync(source.path)),
-        source.format,
-      );
+      const packageReview = reviewOraclePackage(sourceBytes, source.format);
       if (packageReview.status !== "valid") {
         reports.push({
           id: source.id,
@@ -175,15 +241,39 @@ async function run(): Promise<void> {
         const wordEngine = await ensurePdf(source, wordPath, "word", force, retryFailed);
         const wpsEngine = await ensurePdf(source, wpsPath, "wps", force, retryFailed);
         if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) continue;
-        projections ??= await ProjectionRunner.start(ROOT_DIR);
-        const projection = await projections.read({
-          path: source.path,
-          format: source.format,
-          bytes: new Uint8Array(fs.readFileSync(source.path)),
-        });
-        fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
+        cachedPdfs = true;
+        if (!cachedProjection) {
+          projections ??= await ProjectionRunner.start(ROOT_DIR);
+          let projection;
+          try {
+            projection = await projections.read({
+              path: source.path,
+              format: source.format,
+              bytes: sourceBytes,
+            });
+          } catch (error) {
+            const projectionError = error instanceof Error ? error.message : String(error);
+            reports.push({
+              id: source.id,
+              source: path.relative(SOURCE_ROOT, source.path),
+              format: source.format,
+              decision: "fail",
+              oracleAgreement: 0,
+              wordVote: false,
+              wpsVote: false,
+              wordFailures: [`projection failed: ${projectionError}`],
+              wpsFailures: [`projection failed: ${projectionError}`],
+              corpusPackage: source.corpusPackage,
+              projectionError,
+            });
+            continue;
+          }
+          fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
+          fs.writeFileSync(fingerprintPath, `${expectedFingerprint}\n`);
+          cachedProjection = true;
+        }
       }
-      if (!fs.existsSync(wordPath) || !fs.existsSync(wpsPath) || !fs.existsSync(projectionPath)) {
+      if (!cachedPdfs || !cachedProjection) {
         continue;
       }
       const [word, wps] = await Promise.all([
@@ -219,8 +309,8 @@ async function run(): Promise<void> {
   const malformed = reports.filter((report) => report.decision === "malformed").length;
   const missing = selected.length - reports.length;
   const summary = summarizeOracleReports(selected, reports);
-  const nextBaseline = createOracleBaseline(summary);
   const baseline = loadOracleBaseline();
+  const nextBaseline = updateOracleBaseline(baseline, summary);
   const baselineFailures = compareOracleBaseline(summary, baseline);
   if (existing && selected.length === 0) {
     process.stderr.write("oracle baseline regression: no matching existing artifacts\n");

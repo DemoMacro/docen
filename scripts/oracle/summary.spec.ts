@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { compareOracleBaseline, createOracleBaseline, summarizeOracleReports } from "./summary";
+import {
+  compareOracleBaseline,
+  createOracleBaseline,
+  summarizeOracleReports,
+  updateOracleBaseline,
+} from "./summary";
 
 describe("oracle report summary", () => {
   it("aggregates selected files by corpus package and format", () => {
@@ -102,5 +107,50 @@ describe("oracle report summary", () => {
         pptx: expect.objectContaining({ pass: 1 }),
       },
     });
+  });
+
+  it("merges scoped summaries without dropping other baseline groups", () => {
+    const full = createOracleBaseline(
+      summarizeOracleReports(
+        [
+          { format: "docx", corpusPackage: "sample" },
+          { format: "pptx", corpusPackage: "sample" },
+        ],
+        [
+          { decision: "pass", format: "docx", corpusPackage: "sample" },
+          { decision: "pass", format: "pptx", corpusPackage: "sample" },
+        ],
+      ),
+    );
+    const scoped = summarizeOracleReports(
+      [{ format: "docx", corpusPackage: "sample" }],
+      [{ decision: "fail", format: "docx", corpusPackage: "sample" }],
+    );
+
+    expect(updateOracleBaseline(full, scoped)).toMatchObject({
+      sample: {
+        docx: { pass: 0, fail: 1 },
+        pptx: { pass: 1, fail: 0 },
+      },
+    });
+  });
+
+  it("lets partial artifact runs fail completeness without reporting baseline regressions", () => {
+    const baseline = createOracleBaseline(
+      summarizeOracleReports(
+        [{ format: "docx", corpusPackage: "sample" }],
+        [{ decision: "pass", format: "docx", corpusPackage: "sample" }],
+      ),
+    );
+    const partial = summarizeOracleReports(
+      [
+        { format: "docx", corpusPackage: "sample" },
+        { format: "docx", corpusPackage: "sample" },
+      ],
+      [{ decision: "pass", format: "docx", corpusPackage: "sample" }],
+    );
+
+    expect(partial.total.missing).toBe(1);
+    expect(compareOracleBaseline(partial, baseline)).toEqual([]);
   });
 });

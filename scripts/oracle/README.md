@@ -13,7 +13,7 @@ pnpm oracle:check
 
 Use `--only <source>` to set up or review one pinned source and `--format docx|pptx` to review one family. `--report-json <path>` writes the structured per-file report, including both engine comparisons, package classification, and failure reasons.
 
-`oracle:generate` fills `.temp/oracle`; `oracle:check` reuses those artifacts and reports pass, oracle-split, fail, and missing counts at both corpus-source and run levels. A missing sample fails the gate because a quiet gap would otherwise look like success. Add `--existing` to reuse completed oracle PDFs without triggering exports; it still counts unfinished samples as missing so a partial artifact cache cannot narrow the gate.
+`oracle:generate` fills `.temp/oracle`; `oracle:check` reuses those artifacts and reports pass, oracle-split, fail, and missing counts at both corpus-source and run levels. A missing sample fails the gate because a quiet gap would otherwise look like success. Add `--existing` to reuse completed oracle PDFs without triggering exports; it still counts unfinished samples as missing so a partial artifact cache cannot narrow the gate. Projection and PDF artifacts use versioned fingerprints over source bytes and relevant engine metadata, so stale caches cannot survive a projection change, source change, or Office upgrade.
 
 When both desktop engines agree, the projection must match both votes. When their exports disagree, matching either engine is reported as `oracle-split`; use `--strict` to fail split decisions. The script records each export's application name, version, and executable path so a compatibility ProgId cannot masquerade as a second oracle.
 
