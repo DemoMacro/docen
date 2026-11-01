@@ -32,7 +32,18 @@ function UseInstalledOfficeApplication(
   [string]$programId,
   [string]$executableName
 ) {
-  $executable = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$executableName" -ErrorAction Stop)."(default)"
+  $registryPaths = @(
+    "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$executableName",
+    "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$executableName"
+  )
+  $executable = $registryPaths |
+    Where-Object { Test-Path $_ } |
+    ForEach-Object { (Get-ItemProperty $_)."(default)" } |
+    Where-Object { $_ } |
+    Select-Object -First 1
+  if (-not $executable) {
+    throw "App Paths registration not found for $executableName"
+  }
   $running = Get-Process $processName -ErrorAction SilentlyContinue |
     Where-Object {
       try {
@@ -63,7 +74,7 @@ function UseInstalledOfficeApplication(
 }
 
 function InvokeComWithRetry([scriptblock]$Action) {
-  for ($attempt = 0; $attempt -lt 40; $attempt++) {
+  for ($attempt = 0; $attempt -lt 120; $attempt++) {
     try {
       return & $Action
     } catch [System.Runtime.InteropServices.COMException] {
@@ -80,16 +91,12 @@ try {
   $extension = [System.IO.Path]::GetExtension($inputPath).ToLowerInvariant()
   if (".docx", ".docm", ".dotx", ".dotm" -contains $extension) {
     $progId = if ($Engine -eq "word") { "Word.Application" } else { "KWPS.Application" }
-    $application = InvokeComWithRetry { New-Object -ComObject $progId }
-    if ($Engine -eq "word" -and $application.Path -like "*Kingsoft*") {
-      $application.Quit()
-      ReleaseCom $application
-      Start-Sleep -Seconds 1
-      $application = UseInstalledOfficeApplication "WINWORD" "Word.Application" "Winword.exe"
-      $canQuit = $null -ne $script:StartedOfficeProcess
+    $application = if ($Engine -eq "word") {
+      UseInstalledOfficeApplication "WINWORD" $progId "Winword.exe"
     } else {
-      $canQuit = $true
+      InvokeComWithRetry { New-Object -ComObject $progId }
     }
+    $canQuit = $null -ne $script:StartedOfficeProcess
     if ($canQuit) {
       $application.Visible = $false
       $application.DisplayAlerts = 0
@@ -100,16 +107,12 @@ try {
     InvokeComWithRetry { $document.ExportAsFixedFormat($outputPath, 17) }
   } elseif (".pptx", ".pptm", ".potx", ".potm" -contains $extension) {
     $progId = if ($Engine -eq "word") { "PowerPoint.Application" } else { "KWPP.Application" }
-    $application = InvokeComWithRetry { New-Object -ComObject $progId }
-    if ($Engine -eq "word" -and $application.Path -like "*Kingsoft*") {
-      $application.Quit()
-      ReleaseCom $application
-      Start-Sleep -Seconds 1
-      $application = UseInstalledOfficeApplication "POWERPNT" "PowerPoint.Application" "POWERPNT.EXE"
-      $canQuit = $null -ne $script:StartedOfficeProcess
+    $application = if ($Engine -eq "word") {
+      UseInstalledOfficeApplication "POWERPNT" $progId "POWERPNT.EXE"
     } else {
-      $canQuit = $true
+      InvokeComWithRetry { New-Object -ComObject $progId }
     }
+    $canQuit = $null -ne $script:StartedOfficeProcess
     $document = InvokeComWithRetry {
       $application.Presentations.Open($inputPath, $true, $false, $false)
     }
