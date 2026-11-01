@@ -50,6 +50,103 @@ describe("oracle visual line coalescing", () => {
     });
   });
 
+  it("keeps overlapping table fragments from different rows separate", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 794, height: 1123 }],
+      lines: [
+        {
+          page: 1,
+          text: "first left",
+          left: 0.1,
+          top: 0.1,
+          width: 0.08,
+          height: 0.02,
+          source: "table",
+          rowKey: 1,
+        },
+        {
+          page: 1,
+          text: "second right",
+          left: 0.3,
+          top: 0.109,
+          width: 0.08,
+          height: 0.02,
+          source: "table",
+          rowKey: 2,
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual([
+      "first left",
+      "second right",
+    ]);
+  });
+
+  it("joins overlapping table fragments with the same row identity", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 794, height: 1123 }],
+      lines: [
+        {
+          page: 1,
+          text: "left",
+          left: 0.1,
+          top: 0.1,
+          width: 0.04,
+          height: 0.02,
+          source: "table",
+          rowKey: 3,
+        },
+        {
+          page: 1,
+          text: "right",
+          left: 0.3,
+          top: 0.109,
+          width: 0.04,
+          height: 0.02,
+          source: "table",
+          rowKey: 3,
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["left right"]);
+  });
+
+  it("keeps body text in different flow columns separate", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 794, height: 1123 }],
+      lines: [
+        {
+          page: 1,
+          text: "left column",
+          left: 0.1,
+          top: 0.1,
+          width: 0.1,
+          height: 0.02,
+          columnKey: 0,
+        },
+        {
+          page: 1,
+          text: "right column",
+          left: 0.55,
+          top: 0.1,
+          width: 0.1,
+          height: 0.02,
+          columnKey: 640,
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual([
+      "left column",
+      "right column",
+    ]);
+  });
+
   it("keeps adjacent paragraphs separate", () => {
     const input: StructuredPdf = {
       pageCount: 1,

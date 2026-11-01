@@ -11,6 +11,11 @@ export interface StructuredTextLine {
   script?: boolean;
   marker?: boolean;
   markerKind?: "break" | "bullet";
+  /** Projection-only structural identity for table rows. PDF extractor lines
+   *  omit it and keep the visual-overlap fallback. */
+  rowKey?: number;
+  /** Projection-only column identity for flowed body text. */
+  columnKey?: number;
   /** The extractor's raw baseline bucket. Projection-only metadata; visual
    *  coalescing consumes it and strips it from the comparable line. */
   bucketKey?: number;
@@ -43,7 +48,7 @@ interface RawTextLine {
 }
 
 interface BaselineBucket extends Omit<RawTextLine, "text"> {
-  text: { text: string; left: number }[];
+  text: { text: string; left: number; right: number }[];
   baselineSum: number;
   height: number;
   itemCount: number;
@@ -66,7 +71,7 @@ export function bucketPdfTextItems(items: readonly RawTextItem[]): RawTextLine[]
       }
     }
     if (bucket) {
-      bucket.text.push({ text: item.text, left: item.left });
+      bucket.text.push({ text: item.text, left: item.left, right: item.right });
       bucket.left = Math.min(bucket.left, item.left);
       bucket.right = Math.max(bucket.right, item.right);
       bucket.top = Math.min(bucket.top, item.top);
@@ -77,7 +82,7 @@ export function bucketPdfTextItems(items: readonly RawTextItem[]): RawTextLine[]
       continue;
     }
     buckets.push({
-      text: [{ text: item.text, left: item.left }],
+      text: [{ text: item.text, left: item.left, right: item.right }],
       left: item.left,
       right: item.right,
       top: item.top,
@@ -94,22 +99,29 @@ export function bucketPdfTextItems(items: readonly RawTextItem[]): RawTextLine[]
         left.baselineSum / left.itemCount - right.baselineSum / right.itemCount ||
         left.left - right.left,
     )
-    .map((bucket) => {
-      const runs = bucket.text
+    .flatMap((bucket) => {
+      const sortedRuns = bucket.text
         .sort((left, right) => left.left - right.left)
-        .map((item) => ({ left: item.left, text: item.text }));
-      return {
+        .map((item) => ({ left: item.left, right: item.right, text: item.text }));
+      const maxGap = bucket.height * 2.5;
+      const segments: Array<typeof sortedRuns> = [[]];
+      for (const run of sortedRuns) {
+        const previous = segments.at(-1)!.at(-1);
+        if (previous && run.left - previous.right > maxGap) segments.push([]);
+        segments.at(-1)!.push(run);
+      }
+      return segments.map((runs) => ({
         text: runs
           .map((item) => item.text)
           .join(" ")
           .replace(/\s+/g, " ")
           .trim(),
-        left: bucket.left,
-        right: bucket.right,
+        left: Math.min(...runs.map((item) => item.left)),
+        right: Math.max(...runs.map((item) => item.right)),
         top: bucket.top,
         bottom: bucket.bottom,
-        runs,
-      };
+        runs: runs.map((item) => ({ left: item.left, text: item.text })),
+      }));
     });
 }
 

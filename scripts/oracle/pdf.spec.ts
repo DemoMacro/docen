@@ -28,4 +28,10 @@ describe("structured PDF text extraction", () => {
     expect(lines.map((line) => line.text)).toEqual(["first", "second"]);
     expect(lines.map((line) => line.top)).toEqual([86, 86]);
   });
+
+  it("splits same-baseline text across large column gaps", () => {
+    const lines = bucketPdfTextItems([item("left", 0, 100, 10), item("right", 100, 100, 10)]);
+    expect(lines.map((line) => line.text)).toEqual(["left", "right"]);
+    expect(lines.map((line) => line.left)).toEqual([0, 100]);
+  });
 });

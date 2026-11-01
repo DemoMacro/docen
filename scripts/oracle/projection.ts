@@ -14,7 +14,7 @@ export interface ProjectionInput {
   bytes: Uint8Array;
 }
 
-export const PROJECTION_CACHE_VERSION = "4";
+export const PROJECTION_CACHE_VERSION = "5";
 
 export function projectionFingerprint(
   format: ProjectionInput["format"],
@@ -106,7 +106,7 @@ function bytesOf(base64) {
   return bytes;
 }
 
-function pushLine(output, page, left, top, width, height, text, source, script, bucketKey) {
+function pushLine(output, page, left, top, width, height, text, source, script, bucketKey, rowKey, columnKey) {
   const clean = text.replace(/\\uF0B7/g, "•").replace(/\\s+/g, " ").trim();
   if (!clean || width <= 0 || height <= 0) return;
   output.lines.push({
@@ -119,6 +119,8 @@ function pushLine(output, page, left, top, width, height, text, source, script, 
     ...(source ? { source } : {}),
     ...(script ? { script } : {}),
     ...(bucketKey == null ? {} : { bucketKey }),
+    ...(rowKey == null ? {} : { rowKey }),
+    ...(columnKey == null ? {} : { columnKey }),
   });
 }
 
@@ -179,6 +181,8 @@ function collectLaidStack(
   measurer,
   source,
   bucketKey,
+  rowKey,
+  columnKey,
 ) {
   for (const item of stack) {
     collectLaidBlock(
@@ -193,6 +197,8 @@ function collectLaidStack(
       measurer,
       source,
       bucketKey,
+      rowKey,
+      columnKey,
     );
   }
 }
@@ -245,6 +251,8 @@ function collectLaidBlock(
   measurer,
   source,
   bucketKey,
+  rowKey,
+  columnKey,
 ) {
   if (block.kind === "pageBreak") {
     pushMarker(
@@ -353,6 +361,8 @@ function collectLaidBlock(
           bucketKey ?? Math.round(
             (originY + line.yPx + (line.baselinePadPx ?? size * 0.85)) * 4,
           ),
+          rowKey,
+          columnKey,
         );
       }
     }
@@ -400,6 +410,8 @@ function collectLaidBlock(
           measurer,
           "table",
           Math.round((cellX * 8 + cellY) * 4),
+          rowIndex,
+          columnKey,
         );
         col += cell.colspan;
       }
@@ -418,6 +430,9 @@ function collectLaidBlock(
       fields,
       measurer,
       source,
+      bucketKey,
+      rowKey,
+      columnKey,
     );
   }
 }
@@ -857,17 +872,22 @@ async function docxFeatures(bytes) {
       { pageNumber, pageCount: output.pageCount },
       measurer,
     );
-    collectLaidStack(
-      page.items,
-      output,
-      index + 1,
-      width,
-      height,
-      flow.contentLeftPx ?? 0,
-      flow.contentTopPx ?? 0,
-      { pageNumber, pageCount: output.pageCount },
-      measurer,
-    );
+    for (const item of page.items) {
+      collectLaidStack(
+        [item],
+        output,
+        index + 1,
+        width,
+        height,
+        flow.contentLeftPx ?? 0,
+        flow.contentTopPx ?? 0,
+        { pageNumber, pageCount: output.pageCount },
+        measurer,
+        undefined,
+        undefined,
+        item.xPx == null ? undefined : Math.round(item.xPx * 4),
+      );
+    }
     if (page.footnotes) {
       collectLaidStack(
         page.footnotes.items,

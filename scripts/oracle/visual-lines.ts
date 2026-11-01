@@ -12,6 +12,8 @@ interface LineGroup {
   script?: boolean;
   marker?: boolean;
   bucketKey?: number;
+  rowKey?: number;
+  columnKey?: number;
 }
 
 function extendGroup(group: LineGroup, line: StructuredTextLine): void {
@@ -25,6 +27,8 @@ function extendGroup(group: LineGroup, line: StructuredTextLine): void {
   else group.textRuns.push({ left: line.left, text: line.text });
   group.source = line.source;
   group.bucketKey = line.bucketKey;
+  if (line.rowKey != null) group.rowKey = line.rowKey;
+  if (line.columnKey != null) group.columnKey = line.columnKey;
 }
 
 function emit(group: LineGroup, page: number): StructuredTextLine {
@@ -69,6 +73,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
             Math.abs(candidate.top - line.top) <= Math.min(candidate.height, line.height) * 0.5;
           if (!sameBaseline && !closeBaseline) return false;
         }
+        if (candidate.columnKey !== line.columnKey) return false;
         let gap = 0.1;
         if (candidate.source === "table" && line.source === "table") {
           gap = Math.max(0.002, line.height * 4.3);
@@ -84,6 +89,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         if (candidate.source === "table" && line.source === "table") {
           return (
             sameVisualRow &&
+            (candidate.rowKey == null || line.rowKey == null || candidate.rowKey === line.rowKey) &&
             Math.min(candidate.bottom, line.top + line.height) -
               Math.max(candidate.top, line.top) >=
               Math.min(candidate.height, line.height) * 0.5
@@ -116,6 +122,8 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         ...(line.script ? { script: line.script } : {}),
         ...(line.marker ? { marker: line.marker } : {}),
         ...(line.bucketKey == null ? {} : { bucketKey: line.bucketKey }),
+        ...(line.rowKey == null ? {} : { rowKey: line.rowKey }),
+        ...(line.columnKey == null ? {} : { columnKey: line.columnKey }),
       });
     }
 
