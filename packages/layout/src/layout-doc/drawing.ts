@@ -554,7 +554,7 @@ export function wrapEffectOf(
   const pin = page
     ? { x: page.contentLeftPx + page.columnLeftPx + leftPx, y: page.contentTopPx + topPx }
     : undefined;
-  if (!d.wrap || d.behind) return { pin };
+  if (!d.wrap) return { pin };
   const box = drawingWrapBox(d, topPx, columnWidth, inCell, leftPx);
   if (!box) return { pin };
   const zone: LayoutFloatZone = {

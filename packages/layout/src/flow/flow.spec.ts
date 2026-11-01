@@ -834,12 +834,13 @@ describe("layoutFlow float wraps", () => {
     expect(paras(pages)[0][1].lines).toHaveLength(1);
   });
 
-  it("keeps a behind-text wrapping drawing out of the flow", () => {
+  it("still wraps text beside a behind-text wrapping drawing", () => {
     const behind = drawing(0, 0, 200, 40, "square");
     behind.behind = true;
     const pages = flow([para(1, { drawings: [behind] }), wrapPara(24)], 300);
-    expect(pages[0].items[1].yPx).toBe(20);
-    expect(paras(pages)[0][1].lines).toHaveLength(1);
+    const body = paras(pages)[0][1]!;
+    expect(body.lines).toHaveLength(2);
+    expect(body.lines[0]!.maxWidthPx).toBe(100);
   });
 
   it("pads a square zone by the anchor's wrap distances (distL/distR)", () => {

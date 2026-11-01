@@ -922,19 +922,31 @@ function projectChartRun(chart: Rec, ctx: ProjectContext): LayoutDrawing | undef
 export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): LayoutDrawing[] {
   const out: LayoutDrawing[] = [];
   const each = (run: Rec): void => {
+    const drawingHidden = (value: unknown): boolean => {
+      if (!isRecord(value)) return false;
+      return (
+        (isRecord(value.floating) && value.floating.hidden === true) ||
+        (isRecord(value.altText) && value.altText.hidden === true) ||
+        (isRecord(value.docProperties) && value.docProperties.hidden === true)
+      );
+    };
     if (isRecord(run.wpgGroup)) {
+      if (drawingHidden(run.wpgGroup)) return;
       const d = projectDrawing(run.wpgGroup as unknown as GroupOptions, ctx);
       if (d) out.push(d);
     }
     if (isRecord(run.wpsShape)) {
+      if (drawingHidden(run.wpsShape)) return;
       const d = projectWpsShapeRun(run.wpsShape, ctx);
       if (d) out.push(d);
     }
     if (isRecord(run.chart)) {
+      if (drawingHidden(run.chart)) return;
       const d = projectChartRun(run.chart, ctx);
       if (d) out.push(d);
     }
     if (isRecord(run.picture) && isRecord(run.picture.floating)) {
+      if (drawingHidden(run.picture)) return;
       const d = projectFloatingPicture(run.picture);
       if (d) out.push(d);
     }

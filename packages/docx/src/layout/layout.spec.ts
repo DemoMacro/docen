@@ -2573,6 +2573,35 @@ describe("projectDocument drawings", () => {
     expect(behindOf(undefined)).toBe(true);
   });
 
+  it("excludes a hidden floating drawing from layout and wrapping", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                picture: {
+                  type: "png",
+                  data: "eA",
+                  transformation: { width: 952500, height: 952500 },
+                  floating: {
+                    hidden: true,
+                    horizontalPosition: { relative: "column", offset: 0 },
+                    verticalPosition: { relative: "paragraph", offset: 0 },
+                    wrap: { type: "square" },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.drawings).toBeUndefined();
+  });
+
   it("scales a wrapTight polygon out of the 21600 wrap space onto the extent", () => {
     const { blocks } = oneSection(
       doc([
