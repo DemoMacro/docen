@@ -108,9 +108,10 @@ async function run(): Promise<void> {
   const updateBaseline = args.includes("--update-baseline");
   const local = args.includes("--local");
   const limit = numberArg(args, "--limit");
+  const offset = numberArg(args, "--offset") ?? 0;
   const id = stringArg(args, "--id");
   const all = loadCorpusSources(SOURCE_ROOT, { allowLocal: local });
-  const selected = (limit == null ? all : all.slice(0, Math.max(0, limit))).filter(
+  const selected = (limit == null ? all : all.slice(offset, offset + Math.max(0, limit))).filter(
     (source) => id === undefined || source.id === id,
   );
   const reports: FileReport[] = [];

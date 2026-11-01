@@ -5,6 +5,7 @@ The oracle compares the DOCX/PPTX projection against PDF exports from Microsoft 
 ```powershell
 pnpm oracle:setup
 pnpm oracle:generate --limit 10
+pnpm oracle:generate --offset 10 --limit 10
 pnpm oracle:check
 ```
 
