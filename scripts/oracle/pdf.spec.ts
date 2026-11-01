@@ -17,6 +17,10 @@ describe("structured PDF text extraction", () => {
     const lines = bucketPdfTextItems([item("large", 20, 100, 30), item("small", 0, 101, 14)]);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ text: "small large", left: 0, top: 70, bottom: 101 });
+    expect(lines[0]!.runs).toEqual([
+      { left: 0, text: "small" },
+      { left: 20, text: "large" },
+    ]);
   });
 
   it("separates adjacent rows that legacy top-bucket rounding aliases", () => {

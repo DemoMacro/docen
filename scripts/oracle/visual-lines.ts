@@ -7,7 +7,7 @@ interface LineGroup {
   bottom: number;
   center: number;
   height: number;
-  text: string[];
+  textRuns: { left: number; text: string }[];
   source?: "table" | "drawing";
   script?: boolean;
   marker?: boolean;
@@ -21,7 +21,8 @@ function extendGroup(group: LineGroup, line: StructuredTextLine): void {
   group.bottom = Math.max(group.bottom, line.top + line.height);
   group.height = Math.max(group.height, line.height);
   group.center = Math.max(group.center, line.top + line.height / 2);
-  group.text.push(line.text);
+  if (line.runs) group.textRuns.push(...line.runs);
+  else group.textRuns.push({ left: line.left, text: line.text });
   group.source = line.source;
   group.bucketKey = line.bucketKey;
 }
@@ -33,7 +34,12 @@ function emit(group: LineGroup, page: number): StructuredTextLine {
     top: group.top,
     width: group.right - group.left,
     height: group.height,
-    text: group.text.join(" ").replace(/\s+/g, " ").trim(),
+    text: group.textRuns
+      .sort((left, right) => left.left - right.left)
+      .map((run) => run.text)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim(),
     ...(group.script ? { script: group.script } : {}),
     ...(group.marker ? { marker: group.marker } : {}),
   };
@@ -105,7 +111,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         bottom: line.top + line.height,
         center,
         height: line.height,
-        text: [line.text],
+        textRuns: [{ left: line.left, text: line.text }],
         ...(line.source ? { source: line.source } : {}),
         ...(line.script ? { script: line.script } : {}),
         ...(line.marker ? { marker: line.marker } : {}),

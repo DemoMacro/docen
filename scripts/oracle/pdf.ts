@@ -14,6 +14,7 @@ export interface StructuredTextLine {
   /** The extractor's raw baseline bucket. Projection-only metadata; visual
    *  coalescing consumes it and strips it from the comparable line. */
   bucketKey?: number;
+  runs?: { left: number; text: string }[];
 }
 
 export interface StructuredPdf {
@@ -38,6 +39,7 @@ interface RawTextLine {
   right: number;
   top: number;
   bottom: number;
+  runs?: { left: number; text: string }[];
 }
 
 interface BaselineBucket extends Omit<RawTextLine, "text"> {
@@ -92,18 +94,23 @@ export function bucketPdfTextItems(items: readonly RawTextItem[]): RawTextLine[]
         left.baselineSum / left.itemCount - right.baselineSum / right.itemCount ||
         left.left - right.left,
     )
-    .map((bucket) => ({
-      text: bucket.text
+    .map((bucket) => {
+      const runs = bucket.text
         .sort((left, right) => left.left - right.left)
-        .map((item) => item.text)
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim(),
-      left: bucket.left,
-      right: bucket.right,
-      top: bucket.top,
-      bottom: bucket.bottom,
-    }));
+        .map((item) => ({ left: item.left, text: item.text }));
+      return {
+        text: runs
+          .map((item) => item.text)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim(),
+        left: bucket.left,
+        right: bucket.right,
+        top: bucket.top,
+        bottom: bucket.bottom,
+        runs,
+      };
+    });
 }
 
 export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf> {
@@ -146,6 +153,14 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
         top: bucket.top / viewport.height,
         width: (bucket.right - bucket.left) / viewport.width,
         height: (bucket.bottom - bucket.top) / viewport.height,
+        ...(bucket.runs == null
+          ? {}
+          : {
+              runs: bucket.runs.map((run) => ({
+                left: run.left / viewport.width,
+                text: run.text,
+              })),
+            }),
       });
     }
     page.cleanup();

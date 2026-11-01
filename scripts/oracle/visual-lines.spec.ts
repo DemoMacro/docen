@@ -173,6 +173,20 @@ describe("oracle visual line coalescing", () => {
     ]);
   });
 
+  it("sorts coalesced runs by visual position", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        { page: 1, text: "bbb", left: 0.36, top: 0.564, width: 0.03, height: 0.038, script: true },
+        { page: 1, text: "aaa", left: 0.34, top: 0.56, width: 0.02, height: 0.02 },
+        { page: 1, text: "ccc", left: 0.39, top: 0.56, width: 0.02, height: 0.02 },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["aaa bbb ccc"]);
+  });
+
   it("joins nearby drawing controls that share a row", () => {
     const input: StructuredPdf = {
       pageCount: 1,
