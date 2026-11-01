@@ -1067,6 +1067,30 @@ describe("projectDocument style cascade", () => {
     ).toEqual([true, false]);
   });
 
+  it("projects small-caps letters as their displayed uppercase text", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              { text: "Word", smallCaps: true },
+              { text: "word", smallCaps: false },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline.map((inline) => (inline.kind === "text" ? inline.text : null))).toEqual([
+      "WORD",
+      "word",
+    ]);
+    expect(
+      para.inline.map((inline) => (inline.kind === "text" ? inline.style.smallCaps : null)),
+    ).toEqual([true, false]);
+  });
+
   it("projects paragraph frames as anchored text boxes", () => {
     const { blocks } = oneSection(
       doc([

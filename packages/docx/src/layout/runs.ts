@@ -218,7 +218,9 @@ export function projectRuns(
     // Word transforms the displayed glyphs, not the stored text. Transform
     // here so wrapping, the PDF projection and paint all measure the display
     // string without a painter-side transform.
-    return style.allCaps ? text.toUpperCase() : text;
+    if (style.allCaps) return text.toUpperCase();
+    if (style.smallCaps) return text.replace(/\p{Ll}/gu, (letter) => letter.toUpperCase());
+    return text;
   };
   const pushText = (text: string, rPr: Rec): void => {
     if (!text) return;

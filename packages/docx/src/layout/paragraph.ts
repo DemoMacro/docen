@@ -233,6 +233,8 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     bold: chainDefRun.bold,
     italic: chainDefRun.italic,
     color: chainDefRun.color,
+    allCaps: chainDefRun.allCaps,
+    smallCaps: chainDefRun.smallCaps,
     underline: chainDefRun.underline,
     strikethrough: chainDefRun.strikethrough,
     letterSpacingPx:
