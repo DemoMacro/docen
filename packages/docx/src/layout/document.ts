@@ -221,6 +221,10 @@ export function projectDocument(
   };
   const sectionBlocks = (doc.sections ?? []).map((section) => {
     const blocks: LayoutBlock[] = [];
+    ctx.pageGeometry = projectFlowBox(section.properties, {
+      gutterAtTop: doc.settings?.gutterAtTop,
+      mirrorMargins: doc.settings?.mirrorMargins,
+    });
     for (const child of deletedParagraphMarksMerged(
       resolveDataBoundSdt(section.children ?? [], doc),
       ctx,

@@ -2123,6 +2123,90 @@ describe("projectDocument drawings", () => {
     expect(drawing.members).toHaveLength(2);
   });
 
+  it("resolves positive relative drawing sizes against their section", () => {
+    const { blocks } = oneSection(
+      doc(
+        [
+          {
+            paragraph: {
+              children: [
+                {
+                  wpgGroup: {
+                    children: [
+                      {
+                        type: "wps",
+                        transformation: { width: 100000, height: 100000 },
+                        data: {
+                          geometry: "rect",
+                          fill: { type: "solid", color: "FF0000" },
+                          children: [],
+                        },
+                      },
+                    ],
+                    transformation: { width: 952500, height: 952500 },
+                    floating: {
+                      horizontalPosition: { relative: "page", offset: 0 },
+                      verticalPosition: { relative: "page", offset: 0 },
+                      horizontalSize: { relative: "page", percent: 50 },
+                      verticalSize: { relative: "page", percent: 50 },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+        {
+          pageSize: { width: 11906, height: 16838 },
+          pageMargin: { top: 1440, right: 1800, bottom: 1440, left: 1800, gutter: 0 },
+        },
+      ),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    const drawing = para.drawings?.[0];
+    expect(drawing?.width).toBeCloseTo(793.7333333 / 2, 3);
+    expect(drawing?.height).toBeCloseTo(1122.5333333 / 2, 3);
+  });
+
+  it("keeps the declared extent when relative size is Word's zero auto-size", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                wpgGroup: {
+                  children: [
+                    {
+                      type: "wps",
+                      transformation: { width: 100000, height: 100000 },
+                      data: {
+                        geometry: "rect",
+                        fill: { type: "solid", color: "FF0000" },
+                        children: [],
+                      },
+                    },
+                  ],
+                  transformation: { width: 952500, height: 952500 },
+                  floating: {
+                    horizontalPosition: { relative: "page", offset: 0 },
+                    verticalPosition: { relative: "page", offset: 0 },
+                    horizontalSize: { relative: "page", percent: 0 },
+                    verticalSize: { relative: "page", percent: 0 },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.drawings?.[0]).toMatchObject({ width: 100, height: 100 });
+  });
+
   it("mirrors members of a flipH nested group within that group's box", () => {
     const { blocks } = oneSection(
       doc([

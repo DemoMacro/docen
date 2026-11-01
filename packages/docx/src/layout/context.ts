@@ -1,3 +1,4 @@
+import type { ProjectedFlowBox } from "@docen/layout";
 import type { StylesOptions } from "@office-open/docx";
 
 import type { ThemeColors, ThemeFonts } from "../extensions/utils";
@@ -17,6 +18,9 @@ export interface MarkupDisplay {
 /** Per-document projection context, resolved once and threaded down. */
 export interface ProjectContext {
   styles: StylesOptions | undefined;
+  /** The current section's page/content box; relative drawing extents resolve
+   *  against it while body children project. */
+  pageGeometry?: ProjectedFlowBox;
   /** The referenced table style's whole-table `w:pPr`, merged over its
    *  basedOn chain and threaded only while projecting cell content. */
   tableStyleParagraph?: Record<string, unknown>;

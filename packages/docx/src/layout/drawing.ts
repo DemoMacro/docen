@@ -139,6 +139,38 @@ function coord(v: unknown): number {
   return n != null && Number.isFinite(n) ? n : 0;
 }
 
+/** Resolve `wp14:sizeRelH/V` against the drawing's section. Word uses a
+ *  positive percentage as the rendered extent; zero and unsupported bases
+ *  keep the declared `wp:extent`. */
+function relativeExtentPx(
+  floating: unknown,
+  axis: "horizontal" | "vertical",
+  declaredPx: number,
+  ctx: ProjectContext,
+): number {
+  const f = isRecord(floating) ? floating : {};
+  const relativeValue = axis === "horizontal" ? f.horizontalSize : f.verticalSize;
+  const relative = isRecord(relativeValue) ? relativeValue : undefined;
+  const percent = num(relative?.percent);
+  const geometry = ctx.pageGeometry;
+  // A zero percentage is Word's "auto-size from the extent", not a zero box.
+  if (percent == null || percent <= 0 || !geometry) return declaredPx;
+  if (axis === "horizontal") {
+    if (relative?.relative === "page") return (geometry.pageWidthPx * percent) / 100;
+    if (relative?.relative === "margin") return (geometry.contentWidthPx * percent) / 100;
+    if (relative?.relative === "leftMargin") return geometry.contentLeftPx;
+    if (relative?.relative === "rightMargin")
+      return geometry.pageWidthPx - geometry.contentLeftPx - geometry.contentWidthPx;
+  } else {
+    if (relative?.relative === "page") return (geometry.pageHeightPx * percent) / 100;
+    if (relative?.relative === "margin") return (geometry.contentHeightPx * percent) / 100;
+    if (relative?.relative === "topMargin") return geometry.contentTopPx;
+    if (relative?.relative === "bottomMargin")
+      return geometry.pageHeightPx - geometry.contentTopPx - geometry.contentHeightPx;
+  }
+  return declaredPx;
+}
+
 /** a:custGeom pathLst → SVG path data scaled from the path's own space
  *  (path @w/@h) into the member box. moveTo/lineTo/quadBezTo/cubicBezTo/close
  *  convert directly; arcTo (elliptical-by-angle) emits cubic segments through
@@ -633,11 +665,13 @@ function projectDrawing(group: GroupOptions, ctx: ProjectContext): LayoutDrawing
   const extW = measureEmu(group.transformation.width);
   const extH = measureEmu(group.transformation.height);
   if (extW == null || extH == null || extW <= 0 || extH <= 0) return undefined;
+  const width = relativeExtentPx(group.floating, "horizontal", emuToPx(extW), ctx);
+  const height = relativeExtentPx(group.floating, "vertical", emuToPx(extH), ctx);
   const rotation = group.transformation.rotation;
   const { anchor, wrap, wrapSide, contour, behind, zIndex, distances } = drawingAnchorOf(
     group.floating,
-    emuToPx(extW),
-    emuToPx(extH),
+    width,
+    height,
   );
 
   // Child coordinate space: chOff/chExt → the group's EMU box. A missing
@@ -651,8 +685,8 @@ function projectDrawing(group: GroupOptions, ctx: ProjectContext): LayoutDrawing
           v: group.transformation.flipVertical === true,
           x: 0,
           y: 0,
-          width: emuToPx(extW),
-          height: emuToPx(extH),
+          width,
+          height,
         }
       : undefined;
   const members: LayoutDrawingMember[] = [];
@@ -660,8 +694,8 @@ function projectDrawing(group: GroupOptions, ctx: ProjectContext): LayoutDrawing
     group,
     0,
     0,
-    childScale(emuToPx(extW), group.childExtentWidth, extW),
-    childScale(emuToPx(extH), group.childExtentHeight, extH),
+    childScale(width, group.childExtentWidth, extW),
+    childScale(height, group.childExtentHeight, extH),
     group.childOffsetX ?? 0,
     group.childOffsetY ?? 0,
     members,
@@ -670,8 +704,8 @@ function projectDrawing(group: GroupOptions, ctx: ProjectContext): LayoutDrawing
   );
   return {
     anchor,
-    width: emuToPx(extW),
-    height: emuToPx(extH),
+    width,
+    height,
     members,
     wrap,
     wrapSide,
@@ -785,25 +819,27 @@ function drawingAnchorOf(
 
 /** A standalone floating picture run (wp:anchor pic:pic, PictureOptions):
  *  one drawing whose single member is the image filling its own box. */
-function projectFloatingPicture(pic: Rec): LayoutDrawing | undefined {
+function projectFloatingPicture(pic: Rec, ctx: ProjectContext): LayoutDrawing | undefined {
   const tr = isRecord(pic.transformation) ? pic.transformation : {};
   const w = measureEmu(tr.width);
   const h = measureEmu(tr.height);
   if (w == null || h == null || w <= 0 || h <= 0) return undefined;
   const width = emuToPx(w);
   const height = emuToPx(h);
+  const boxWidth = relativeExtentPx(pic.floating, "horizontal", width, ctx);
+  const boxHeight = relativeExtentPx(pic.floating, "vertical", height, ctx);
   const { anchor, wrap, wrapSide, contour, behind, zIndex, distances } = drawingAnchorOf(
     pic.floating,
-    width,
-    height,
+    boxWidth,
+    boxHeight,
   );
   const crop = cropOf(pic);
   const adjust = pictureAdjustOf(pic);
   const line = outlineOf(pic.outline);
   return {
     anchor,
-    width,
-    height,
+    width: boxWidth,
+    height: boxHeight,
     wrap,
     wrapSide,
     ...(contour ? { contour } : {}),
@@ -819,13 +855,13 @@ function projectFloatingPicture(pic: Rec): LayoutDrawing | undefined {
     // A metafile picture expands into its vector replay (the srcRect crop
     // folds into the replay's frame mapping); anything else stays one flat
     // member with the crop on the raster source.
-    members: metafileMembers(pic, width, height, crop) ?? [
+    members: metafileMembers(pic, boxWidth, boxHeight, crop) ?? [
       {
         kind: "picture",
         x: 0,
         y: 0,
-        width,
-        height,
+        width: boxWidth,
+        height: boxHeight,
         src: pictureSrc(pic as { type?: unknown; data?: unknown }),
         crop,
         ...(adjust?.filter ? { filter: adjust.filter } : {}),
@@ -845,17 +881,19 @@ function projectWpsShapeRun(wps: Rec, ctx: ProjectContext): LayoutDrawing | unde
   const w = measureEmu(tr.width);
   const h = measureEmu(tr.height);
   if (w == null || h == null || w <= 0 || h <= 0) return undefined;
-  const members = wpsMemberOf(wps, 0, 0, emuToPx(w), emuToPx(h), ctx);
+  const width = relativeExtentPx(wps.floating, "horizontal", emuToPx(w), ctx);
+  const height = relativeExtentPx(wps.floating, "vertical", emuToPx(h), ctx);
+  const members = wpsMemberOf(wps, 0, 0, width, height, ctx);
   if (members.length === 0) return undefined;
   const { anchor, wrap, wrapSide, contour, behind, zIndex, distances } = drawingAnchorOf(
     wps.floating,
-    emuToPx(w),
-    emuToPx(h),
+    width,
+    height,
   );
   return {
     anchor,
-    width: emuToPx(w),
-    height: emuToPx(h),
+    width,
+    height,
     members,
     wrap,
     wrapSide,
@@ -879,22 +917,24 @@ function projectChartRun(chart: Rec, ctx: ProjectContext): LayoutDrawing | undef
   const h = measureEmu(tr.height);
   if (w == null || h == null || w <= 0 || h <= 0) return undefined;
   if (!isRecord(chart.floating)) return undefined;
+  const width = relativeExtentPx(chart.floating, "horizontal", emuToPx(w), ctx);
+  const height = relativeExtentPx(chart.floating, "vertical", emuToPx(h), ctx);
   const { anchor, wrap, wrapSide, contour, behind, zIndex, distances } = drawingAnchorOf(
     chart.floating,
-    emuToPx(w),
-    emuToPx(h),
+    width,
+    height,
   );
   return {
     anchor,
-    width: emuToPx(w),
-    height: emuToPx(h),
+    width,
+    height,
     members: [
       {
         kind: "chart",
         x: 0,
         y: 0,
-        width: emuToPx(w),
-        height: emuToPx(h),
+        width,
+        height,
         chart: resolveChartColors(chart, {
           themeColors: ctx.themeColors,
           colorMapping: isRecord(chart.colorMappingOverride)
@@ -947,7 +987,7 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
     }
     if (isRecord(run.picture) && isRecord(run.picture.floating)) {
       if (drawingHidden(run.picture)) return;
-      const d = projectFloatingPicture(run.picture);
+      const d = projectFloatingPicture(run.picture, ctx);
       if (d) out.push(d);
     }
     if (isRecord(run.pict)) {
