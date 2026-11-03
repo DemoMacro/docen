@@ -1,13 +1,23 @@
 param(
-  [Parameter(Mandatory = $true)][string]$InputPath,
-  [Parameter(Mandatory = $true)][string]$OutputPath,
-  [Parameter(Mandatory = $true)][ValidateSet("word", "wps")][string]$Engine
+  [string]$InputPath,
+  [string]$OutputPath,
+  [Parameter(Mandatory = $true)][ValidateSet("word", "wps")][string]$Engine,
+  [string]$ManifestPath
 )
 
 $ErrorActionPreference = "Stop"
-$inputPath = (Resolve-Path -LiteralPath $InputPath).Path
-$outputPath = [System.IO.Path]::GetFullPath($OutputPath)
-$null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $outputPath)
+if ($ManifestPath) {
+  if ($InputPath -or $OutputPath) {
+    throw "ManifestPath cannot be combined with InputPath or OutputPath"
+  }
+} else {
+  if (-not $InputPath -or -not $OutputPath) {
+    throw "InputPath and OutputPath are required when ManifestPath is omitted"
+  }
+  $inputPath = (Resolve-Path -LiteralPath $InputPath).Path
+  $outputPath = [System.IO.Path]::GetFullPath($OutputPath)
+  $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $outputPath)
+}
 $application = $null
 $document = $null
 $canQuit = $false
@@ -31,11 +41,7 @@ function ReleaseCom([object]$value) {
   }
 }
 
-function UseInstalledOfficeApplication(
-  [string]$processName,
-  [string]$programId,
-  [string]$executableName
-) {
+function ResolveInstalledOfficeExecutable([string]$executableName) {
   $registryPaths = @(
     "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$executableName",
     "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$executableName"
@@ -48,36 +54,28 @@ function UseInstalledOfficeApplication(
   if (-not $executable) {
     throw "App Paths registration not found for $executableName"
   }
+  return $executable
+}
+
+function UseInstalledOfficeApplication(
+  [string]$processName,
+  [string]$programId,
+  [string]$executableName
+) {
+  $executable = ResolveInstalledOfficeExecutable $executableName
   $script:InstalledOfficeExecutable = $executable
-  $running = Get-Process $processName -ErrorAction SilentlyContinue |
-    Where-Object {
-      try {
-        $_.Path -and (TestSameFullPath $_.Path $executable)
-      } catch {
-        $false
-      }
-    }
-  if (-not $running) {
-    $started = Start-Process -FilePath $executable -ArgumentList "/automation" -WindowStyle Hidden -PassThru
-    $script:StartedOfficeProcess = $started
-    $script:LaunchedOfficeProcesses += $started
-    for ($attempt = 0; $attempt -lt 40; $attempt++) {
-      $running = Get-Process $processName -ErrorAction SilentlyContinue
-      if ($running) { break }
-      Start-Sleep -Milliseconds 250
-    }
-    if (-not $running) {
-      throw "$processName did not start for automation"
-    }
+  $processesBefore = @(
+    Get-Process $processName -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id
+  )
+  $application = InvokeComWithRetry { New-Object -ComObject $programId }
+  if (-not $application) {
+    throw "$programId did not create an automation instance"
   }
-  for ($attempt = 0; $attempt -lt 80; $attempt++) {
-    try {
-      return [System.Runtime.InteropServices.Marshal]::GetActiveObject($programId)
-    } catch {
-      Start-Sleep -Milliseconds 250
-    }
-  }
-  throw "$programId did not register an automation instance"
+  $script:LaunchedOfficeProcesses += @(
+    Get-Process $processName -ErrorAction SilentlyContinue |
+      Where-Object { $processesBefore -notcontains $_.Id }
+  )
+  return $application
 }
 
 function InvokeComWithRetry([scriptblock]$Action) {
@@ -86,12 +84,119 @@ function InvokeComWithRetry([scriptblock]$Action) {
       return & $Action
     } catch [System.Runtime.InteropServices.COMException] {
       if ($_.Exception.HResult -ne [int]0x80010001) {
-        throw
+        throw [System.Runtime.InteropServices.COMException]::new(
+          "office-export-failed",
+          $_.Exception.HResult
+        )
       }
       Start-Sleep -Milliseconds 250
     }
   }
-  throw "Office automation did not become available"
+  throw [System.Runtime.InteropServices.COMException]::new(
+    "office-export-failed",
+    [int]0x80004005
+  )
+}
+
+function ConvertExportError([object]$error) {
+  if ($error -is [System.Runtime.InteropServices.COMException]) {
+    return "office-export-failed:$($error.HResult)"
+  }
+  if ($error.Exception -and $error.Exception.Message) {
+    return $error.Exception.Message
+  }
+  if ($error.Message) {
+    return $error.Message
+  }
+  return "office-export-failed"
+}
+
+if ($ManifestPath) {
+  $jobs = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+  $application = $null
+  try {
+    try {
+      $script:OwnsComMutex = $script:ComMutex.WaitOne([System.Threading.Timeout]::InfiniteTimeSpan)
+    } catch [System.Threading.AbandonedMutexException] {
+      $script:OwnsComMutex = $true
+    }
+    if ($Engine -eq "word") {
+      $application = UseInstalledOfficeApplication "WINWORD" "Word.Application" "Winword.exe"
+    } else {
+      $application = UseInstalledOfficeApplication "wps" "KWPS.Application" "wps.exe"
+    }
+    $application.Visible = $false
+    $application.DisplayAlerts = 0
+    $officeName = [string]$application.Name
+    $officeVersion = [string]$application.Version
+    $officePath = [string]$application.Path
+    foreach ($job in $jobs) {
+      $document = $null
+      $inputPath = [System.IO.Path]::GetFullPath($job.inputPath)
+      $outputPath = [System.IO.Path]::GetFullPath($job.outputPath)
+      $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $outputPath)
+      try {
+        if (-not (Test-Path -LiteralPath $inputPath)) {
+          throw [System.Runtime.InteropServices.COMException]::new("office-export-failed", [int]0x80070002)
+        }
+        $document = InvokeComWithRetry {
+          $application.Documents.Open($inputPath, $false, $true, $false)
+        }
+        InvokeComWithRetry { $document.ExportAsFixedFormat($outputPath, 17) }
+        if (-not (Test-Path -LiteralPath $outputPath)) {
+          throw [System.Runtime.InteropServices.COMException]::new("office-export-failed", [int]0x80004005)
+        }
+        [ordered]@{
+          ok = $true
+          inputPath = $inputPath
+          outputPath = $outputPath
+          name = $officeName
+          version = $officeVersion
+          path = $officePath
+        } | ConvertTo-Json -Compress
+      } catch {
+        [ordered]@{
+          ok = $false
+          inputPath = $inputPath
+          outputPath = $outputPath
+          error = ConvertExportError $_.Exception
+        } | ConvertTo-Json -Compress
+      } finally {
+        if ($null -ne $document) {
+          try {
+            $document.Close(0)
+          } catch [System.Runtime.InteropServices.COMException] {
+            Write-Debug "Document Close failed: $($_.Exception.Message)"
+          }
+          ReleaseCom $document
+        }
+      }
+    }
+  } finally {
+    try {
+      if ($null -ne $application) {
+        $application.Quit()
+      }
+    } catch {
+      Write-Debug "Office application Quit failed: $($_.Exception.Message)"
+    }
+    if ($null -ne $application) {
+      ReleaseCom $application
+    }
+    foreach ($process in $script:LaunchedOfficeProcesses) {
+      $running = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
+      if ($running) {
+        Stop-Process -Id $running.Id -Force
+      }
+    }
+    if ($script:OwnsComMutex) {
+      $script:ComMutex.ReleaseMutex()
+    }
+    $script:ComMutex.Dispose()
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+  }
+  exit 0
 }
 
 try {
@@ -119,6 +224,9 @@ try {
       $application.Visible = $false
       $application.DisplayAlerts = 0
     }
+    $officeName = [string]$application.Name
+    $officeVersion = [string]$application.Version
+    $officePath = [string]$application.Path
     try {
       $document = InvokeComWithRetry {
         $application.Documents.Open($inputPath, $false, $true, $false)
@@ -152,28 +260,43 @@ try {
     throw "$Engine did not create $outputPath"
   }
   [ordered]@{
-    name = $application.Name
-    version = $application.Version
-    path = if ($Engine -eq "word") {
-      [System.IO.Path]::GetDirectoryName($script:InstalledOfficeExecutable)
-    } else {
-      $application.Path
-    }
+    name = $officeName
+    version = $officeVersion
+    path = $officePath
   } | ConvertTo-Json -Compress
+} catch [System.Runtime.InteropServices.COMException] {
+  throw [System.Runtime.InteropServices.COMException]::new(
+    "office-export-failed",
+    $_.Exception.HResult
+  )
 } finally {
-  if ($null -ne $document) {
-    if ($extension -eq ".docx") {
-      $document.Close(0)
-    } else {
-      $document.Close()
+  try {
+    if ($null -ne $document) {
+      if ($extension -eq ".docx") {
+        $document.Close(0)
+      } else {
+        $document.Close()
+      }
     }
-    ReleaseCom $document
-  }
-  if ($null -ne $application -and $canQuit) {
-    $application.Quit()
-  }
-  if ($null -ne $application) {
-    ReleaseCom $application
+  } catch [System.Runtime.InteropServices.COMException] {
+    throw [System.Runtime.InteropServices.COMException]::new(
+      "office-export-cleanup-failed",
+      $_.Exception.HResult
+    )
+  } finally {
+    if ($null -ne $document) {
+      ReleaseCom $document
+    }
+    try {
+      if ($null -ne $application -and $canQuit) {
+        $application.Quit()
+      }
+    } catch {
+      Write-Debug "Office application Quit failed: $($_.Exception.Message)"
+    }
+    if ($null -ne $application) {
+      ReleaseCom $application
+    }
   }
   foreach ($process in $script:LaunchedOfficeProcesses) {
     $running = Get-Process -Id $process.Id -ErrorAction SilentlyContinue

@@ -2,7 +2,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 
-import puppeteer, { type Browser } from "puppeteer-core";
+import puppeteer, { type Browser, type Page } from "puppeteer-core";
 
 import { cacheFingerprint } from "./cache";
 import type { StructuredPdf } from "./pdf";
@@ -1127,14 +1127,36 @@ function startStaticServer(
 }
 
 export class ProjectionRunner {
-  private readonly browser: Browser;
+  private browser: Browser;
   private readonly port: number;
   private readonly server: Server;
 
-  private constructor(browser: Browser, server: Server, port: number) {
+  private constructor(
+    browser: Browser,
+    server: Server,
+    port: number,
+    private readonly repositoryRoot: string,
+  ) {
     this.browser = browser;
     this.server = server;
     this.port = port;
+  }
+
+  private async launchBrowser(): Promise<Browser> {
+    const executablePath = COMMON_CHROME_PATHS.find((path) => path !== "");
+    if (!executablePath) throw new Error("Chrome or Edge is required for projection capture");
+    return puppeteer.launch({
+      executablePath,
+      headless: true,
+      args: [
+        "--allow-file-access-from-files",
+        "--disable-background-networking",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--disable-extensions",
+        "--no-first-run",
+      ],
+    });
   }
 
   static async start(repositoryRoot: string): Promise<ProjectionRunner> {
@@ -1155,11 +1177,18 @@ export class ProjectionRunner {
       await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
       throw error;
     }
-    return new ProjectionRunner(browser, server, port);
+    return new ProjectionRunner(browser, server, port, repositoryRoot);
   }
 
   async read(input: ProjectionInput): Promise<StructuredPdf> {
-    const page = await this.browser.newPage();
+    let page: Page;
+    try {
+      page = await this.browser.newPage();
+    } catch (error) {
+      if (this.browser.isConnected()) throw error;
+      this.browser = await this.launchBrowser();
+      page = await this.browser.newPage();
+    }
     try {
       await page.setCacheEnabled(false);
       page.on("console", (message) => {

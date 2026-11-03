@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { cacheFingerprint } from "./cache";
 import { reviewOraclePair, type DocumentComparison } from "./compare";
-import { exportOfficePdf, type OfficeEngineMetadata } from "./office";
+import { exportOfficePdfBatch, type OfficeEngineMetadata, type OfficeExportJob } from "./office";
 import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
 import { ProjectionRunner, projectionFingerprint } from "./projection";
@@ -47,6 +47,8 @@ const BASELINE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "b
 
 const PDF_CACHE_VERSION = "2";
 const DOCUMENT_OPEN_FAILURE = "document-open-failed:-2146822496";
+const OFFICE_EXPORT_FAILURE = "office-export-failed:";
+const OFFICE_EXPORT_TIMEOUT = "office-export-timeout:";
 
 function loadOracleBaseline(): OracleBaseline {
   try {
@@ -125,44 +127,61 @@ function isExpectedEngine(metadata: OfficeEngineMetadata, engine: "word" | "wps"
 function hasMalformedExport(outputPaths: readonly string[]): boolean {
   return outputPaths.some((outputPath) => {
     try {
-      return fs.readFileSync(`${outputPath}.failed`, "utf8").includes(DOCUMENT_OPEN_FAILURE);
+      const failure = fs.readFileSync(`${outputPath}.failed`, "utf8");
+      return (
+        failure.includes(DOCUMENT_OPEN_FAILURE) ||
+        failure.includes(OFFICE_EXPORT_FAILURE) ||
+        failure.includes(OFFICE_EXPORT_TIMEOUT)
+      );
     } catch {
       return false;
     }
   });
 }
 
-async function ensurePdf(
-  source: OracleSource,
+function isCachedPdf(outputPath: string, engine: "word" | "wps"): boolean {
+  const metadataPath = `${outputPath}.json`;
+  if (!fs.existsSync(outputPath) || !fs.existsSync(metadataPath)) return false;
+  try {
+    const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;
+    return isExpectedEngine(metadata, engine);
+  } catch {
+    return false;
+  }
+}
+
+function needsPdfExport(
   outputPath: string,
   engine: "word" | "wps",
   force: boolean,
   retryFailed: boolean,
-): Promise<OfficeEngineMetadata | undefined> {
-  const metadataPath = `${outputPath}.json`;
-  if (!force && fs.existsSync(outputPath) && fs.existsSync(metadataPath)) {
-    return JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;
+): boolean {
+  if (force) return true;
+  if (isCachedPdf(outputPath, engine)) return false;
+  if (!retryFailed && fs.existsSync(`${outputPath}.failed`)) return false;
+  return true;
+}
+
+function resolvePdfMetadata(
+  source: OracleSource,
+  outputPath: string,
+  engine: "word" | "wps",
+  exported: ReadonlyMap<string, OfficeEngineMetadata>,
+): OfficeEngineMetadata | undefined {
+  const metadata = exported.get(outputPath);
+  if (!metadata) {
+    if (!isCachedPdf(outputPath, engine)) return undefined;
+    return JSON.parse(fs.readFileSync(`${outputPath}.json`, "utf8")) as OfficeEngineMetadata;
   }
-  if (!force && !retryFailed && fs.existsSync(`${outputPath}.failed`)) return undefined;
-  try {
-    const metadata = await exportOfficePdf(source.path, outputPath, engine, { timeoutMs: 120_000 });
-    if (!isExpectedEngine(metadata, engine)) {
-      process.stderr.write(
-        `[oracle] ${source.id} ${engine} export resolved to an unexpected ${metadata.name} vendor\n`,
-      );
-      return undefined;
-    }
-    fs.rmSync(`${outputPath}.failed`, { force: true });
-    fs.writeFileSync(metadataPath, `${JSON.stringify(metadata)}\n`);
-    return metadata;
-  } catch (error) {
+  if (!isExpectedEngine(metadata, engine)) {
     process.stderr.write(
-      `[oracle] ${source.id} ${engine} export unavailable: ${
-        error instanceof Error ? error.message : String(error)
-      }\n`,
+      `[oracle] ${source.id} ${engine} export resolved to an unexpected ${metadata.name} vendor\n`,
     );
     return undefined;
   }
+  fs.rmSync(`${outputPath}.failed`, { force: true });
+  fs.writeFileSync(`${outputPath}.json`, `${JSON.stringify(metadata)}\n`);
+  return metadata;
 }
 
 async function run(): Promise<void> {
@@ -203,7 +222,66 @@ async function run(): Promise<void> {
     limit == null ? identified : identified.slice(offset, offset + Math.max(0, limit));
   const reports: FileReport[] = [];
   let projections: ProjectionRunner | undefined;
+  const exportedPdfMetadata = new Map<"word" | "wps", ReadonlyMap<string, OfficeEngineMetadata>>();
 
+  const validSources: OracleSource[] = [];
+  const wordExportJobs: OfficeExportJob[] = [];
+  const wpsExportJobs: OfficeExportJob[] = [];
+  for (const source of selected) {
+    const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
+    const packageReview = reviewOraclePackage(sourceBytes, source.format);
+    if (packageReview.status !== "valid") {
+      reports.push({
+        id: source.id,
+        source: path.relative(SOURCE_ROOT, source.path),
+        format: source.format,
+        decision: packageReview.status === "encrypted" ? "encrypted" : "malformed",
+        oracleAgreement: 0,
+        wordVote: false,
+        wpsVote: false,
+        wordFailures: [],
+        wpsFailures: [],
+        corpusPackage: source.corpusPackage,
+        packageStatus: packageReview.status,
+        packageReason: packageReview.reason,
+        primaryPart: packageReview.primaryPart,
+      });
+      continue;
+    }
+    validSources.push(source);
+  }
+
+  if (validSources.length > 0) {
+    for (const source of validSources) {
+      const directory = path.join(OUTPUT_ROOT, source.id);
+      const wordPath = path.join(directory, "word.pdf");
+      const wpsPath = path.join(directory, "wps.pdf");
+      if (existing) {
+        const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
+        if (!pdfCacheMatches(source, sourceBytes, wordPath, wpsPath)) continue;
+      }
+      if (needsPdfExport(wordPath, "word", force, retryFailed)) {
+        wordExportJobs.push({ inputPath: source.path, outputPath: wordPath });
+      }
+      if (needsPdfExport(wpsPath, "wps", force, retryFailed)) {
+        wpsExportJobs.push({ inputPath: source.path, outputPath: wpsPath });
+      }
+    }
+    for (const outputPath of [
+      ...wordExportJobs.map((job) => job.outputPath),
+      ...wpsExportJobs.map((job) => job.outputPath),
+    ]) {
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    }
+    const wordMetadata = wordExportJobs.length
+      ? await exportOfficePdfBatch(wordExportJobs, "word")
+      : new Map<string, OfficeEngineMetadata>();
+    const wpsMetadata = wpsExportJobs.length
+      ? await exportOfficePdfBatch(wpsExportJobs, "wps")
+      : new Map<string, OfficeEngineMetadata>();
+    exportedPdfMetadata.set("word", wordMetadata);
+    exportedPdfMetadata.set("wps", wpsMetadata);
+  }
   try {
     for (const [index, source] of selected.entries()) {
       const directory = path.join(OUTPUT_ROOT, source.id);
@@ -256,8 +334,18 @@ async function run(): Promise<void> {
               format: source.format,
               bytes: sourceBytes,
             });
-        const wordEngine = await ensurePdf(source, wordPath, "word", force, retryFailed);
-        const wpsEngine = await ensurePdf(source, wpsPath, "wps", force, retryFailed);
+        const wordEngine = resolvePdfMetadata(
+          source,
+          wordPath,
+          "word",
+          exportedPdfMetadata.get("word") ?? new Map(),
+        );
+        const wpsEngine = resolvePdfMetadata(
+          source,
+          wpsPath,
+          "wps",
+          exportedPdfMetadata.get("wps") ?? new Map(),
+        );
         if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) {
           if (hasMalformedExport([wordPath, wpsPath])) {
             reports.push({
