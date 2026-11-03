@@ -330,11 +330,23 @@ async function run(): Promise<void> {
           }
           const projectionTask = cachedProjection
             ? undefined
-            : projections!.read({
-                path: source.path,
-                format: source.format,
-                bytes: sourceBytes,
-              });
+            : projections!
+                .read({
+                  path: source.path,
+                  format: source.format,
+                  bytes: sourceBytes,
+                })
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : String(error);
+                  if (
+                    message.startsWith("projection error:") ||
+                    message.startsWith("projection crashed:")
+                  ) {
+                    void projections?.close().catch(() => {});
+                    projections = undefined;
+                  }
+                  throw error;
+                });
           const wordEngine = resolvePdfMetadata(
             source,
             wordPath,
