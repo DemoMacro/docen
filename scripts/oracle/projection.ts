@@ -14,7 +14,7 @@ export interface ProjectionInput {
   bytes: Uint8Array;
 }
 
-export const PROJECTION_CACHE_VERSION = "5";
+export const PROJECTION_CACHE_VERSION = "6";
 
 export function projectionFingerprint(
   format: ProjectionInput["format"],
@@ -146,6 +146,11 @@ function pushMarker(
     marker: true,
     markerKind,
   });
+}
+
+function pushGraphic(output, page, kind, left, top, width, height) {
+  if (width <= 0 || height <= 0) return;
+  output.graphics.push({ page, kind, left, top, width, height });
 }
 
 function inlineSegments(items, size) {
@@ -367,6 +372,27 @@ function collectLaidBlock(
       }
     }
     for (const drawing of block.drawings ?? []) {
+      const drawingPin = drawing.pinned ?? {
+        x: drawing.anchor.horizontal.align === "center"
+          ? (width - drawing.width) / 2
+          : drawing.anchor.horizontal.align === "right"
+            ? width - drawing.width
+            : originX + (drawing.anchor.horizontal.offsetPx ?? 0),
+        y: drawing.anchor.vertical.align === "center"
+          ? (height - drawing.height) / 2
+          : drawing.anchor.vertical.align === "bottom"
+            ? height - drawing.height
+            : originY + (drawing.anchor.vertical.offsetPx ?? 0),
+      };
+      pushGraphic(
+        output,
+        page,
+        drawing.kind === "picture" ? "image" : "shape",
+        drawingPin.x / width,
+        drawingPin.y / height,
+        drawing.width / width,
+        drawing.height / height,
+      );
       collectDrawingText(
         drawing,
         output,
@@ -854,7 +880,7 @@ async function docxFeatures(bytes) {
     },
   }));
   const laid = layout.layoutFlowSections(flowSections, measurer);
-  const output = { pageCount: laid.pages.length, pages: [], lines: [] };
+  const output = { pageCount: laid.pages.length, pages: [], lines: [], graphics: [] };
   const pageOffsets = layout.computePageNumberOffsets(projected.sections, laid.sectionOfPage);
   const formatNumber = layout.formatNumber;
   const pageNumberValue = (page, offset) => page + (offset ?? 0);
@@ -920,7 +946,7 @@ async function pptxFeatures(bytes) {
   globalThis.__DOCEN_LAYOUT__ = layout;
   const parsed = await parser.parsePresentation(bytes);
   const projected = pptx.projectPresentation(parsed);
-  const output = { pageCount: projected.slides.length, pages: [], lines: [] };
+  const output = { pageCount: projected.slides.length, pages: [], lines: [], graphics: [] };
   const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
   globalThis.__DOCEN_CORE_PAINT__ = corePaint;
   projected.slides.forEach((slide, index) => {

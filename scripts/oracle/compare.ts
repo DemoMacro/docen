@@ -11,6 +11,7 @@ export interface DocumentComparison {
   score: number;
   pageCount: boolean;
   pageGeometryRatio: number;
+  graphicsRatio: number;
   expectedLines: number;
   actualLines: number;
   matchedLines: number;
@@ -145,7 +146,14 @@ export function compareStructuredPdf(
     matchedLines += matchLines(lines, actualByPage.get(page) ?? []);
   }
   const textRatio = expectedLines === 0 ? 1 : matchedLines / expectedLines;
-  const score = pageCount ? geometryRatio * 0.2 + textRatio * 0.8 : Math.min(textRatio, 0.8);
+  const expectedGraphics = expected.graphics ?? [];
+  const actualGraphics = actual.graphics ?? [];
+  const graphicsMatched = matchGraphics(expectedGraphics, actualGraphics);
+  const graphicsRatio =
+    expectedGraphics.length === 0 ? 1 : graphicsMatched / expectedGraphics.length;
+  const score = pageCount
+    ? geometryRatio * 0.15 + textRatio * 0.7 + graphicsRatio * 0.15
+    : Math.min(textRatio, 0.8);
   const failures: string[] = [];
   if (!pageCount) {
     failures.push(`page count ${expected.pageCount} != ${actual.pageCount}`);
@@ -158,15 +166,58 @@ export function compareStructuredPdf(
       `structured text ratio ${textRatio.toFixed(3)} < ${DOCUMENT_PASS_RATIO} (${matchedLines}/${expectedLines})`,
     );
   }
+  if (expectedGraphics.length > 0 && graphicsRatio < DOCUMENT_PASS_RATIO) {
+    failures.push(
+      `graphics alignment ratio ${graphicsRatio.toFixed(3)} < ${DOCUMENT_PASS_RATIO} (${graphicsMatched}/${expectedGraphics.length})`,
+    );
+  }
   return {
     score,
     pageCount,
     pageGeometryRatio: geometryRatio,
+    graphicsRatio,
     expectedLines,
     actualLines: actualLines.length,
     matchedLines,
     failures,
   };
+}
+
+const GRAPHICS_POSITION_TOLERANCE = 0.05;
+
+function matchGraphics(
+  expected: readonly {
+    page: number;
+    kind: string;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  }[],
+  actual: readonly {
+    page: number;
+    kind: string;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  }[],
+): number {
+  if (expected.length === 0) return 0;
+  let matched = 0;
+  for (const item of expected) {
+    const found = actual.find(
+      (candidate) =>
+        candidate.page === item.page &&
+        candidate.kind === item.kind &&
+        Math.abs(candidate.left - item.left) < GRAPHICS_POSITION_TOLERANCE &&
+        Math.abs(candidate.top - item.top) < GRAPHICS_POSITION_TOLERANCE &&
+        Math.abs(candidate.width - item.width) < GRAPHICS_POSITION_TOLERANCE &&
+        Math.abs(candidate.height - item.height) < GRAPHICS_POSITION_TOLERANCE,
+    );
+    if (found) matched += 1;
+  }
+  return matched;
 }
 
 export function reviewOraclePair(

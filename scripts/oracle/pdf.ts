@@ -22,10 +22,20 @@ export interface StructuredTextLine {
   runs?: { left: number; text: string }[];
 }
 
+export interface GraphicsItem {
+  page: number;
+  kind: "image" | "shape";
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export interface StructuredPdf {
   pageCount: number;
   pages: { page: number; width: number; height: number }[];
   lines: StructuredTextLine[];
+  graphics?: GraphicsItem[];
 }
 
 interface RawTextItem {
@@ -45,6 +55,23 @@ interface RawTextLine {
   top: number;
   bottom: number;
   runs?: { left: number; text: string }[];
+}
+
+type Matrix = [number, number, number, number, number, number];
+
+function multiplyMatrix(base: Matrix, next: Matrix): Matrix {
+  return [
+    base[0] * next[0] + base[1] * next[2],
+    base[0] * next[1] + base[1] * next[3],
+    base[2] * next[0] + base[3] * next[2],
+    base[2] * next[1] + base[3] * next[3],
+    base[4] * next[0] + base[5] * next[2] + next[4],
+    base[4] * next[1] + base[5] * next[3] + next[5],
+  ];
+}
+
+function applyMatrix(matrix: Matrix, x: number, y: number): [number, number] {
+  return [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]];
 }
 
 interface BaselineBucket extends Omit<RawTextLine, "text"> {
@@ -134,12 +161,69 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
   }).promise;
   const pages: StructuredPdf["pages"] = [];
   const lines: StructuredTextLine[] = [];
+  const graphics: GraphicsItem[] = [];
 
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
     const page = await pdf.getPage(pageNumber);
     const viewport = page.getViewport({ scale: 1 });
     const content = await page.getTextContent();
     const items: RawTextItem[] = [];
+    const ops = await page.getOperatorList();
+    const ctmStack: Matrix[] = [];
+    let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+    const OPS = (await import("pdfjs-dist/legacy/build/pdf.mjs")).OPS;
+
+    for (let opIndex = 0; opIndex < ops.fnArray.length; opIndex++) {
+      const fn = ops.fnArray[opIndex];
+      const args = ops.argsArray[opIndex];
+      if (fn === OPS.save) ctmStack.push([...ctm] as Matrix);
+      else if (fn === OPS.restore) ctm = ctmStack.pop() ?? [1, 0, 0, 1, 0, 0];
+      else if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) {
+        ctm = multiplyMatrix(ctm, args as unknown as Matrix);
+      } else if (
+        (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) &&
+        Array.isArray(args) &&
+        args.length >= 2
+      ) {
+        const width = Number(args[1]) || 1;
+        const height = Number(args[2]) || 1;
+        const corners = [
+          applyMatrix(ctm, 0, 0),
+          applyMatrix(ctm, width, 0),
+          applyMatrix(ctm, 0, height),
+          applyMatrix(ctm, width, height),
+        ];
+        const xs = corners.map(([x]) => x);
+        const ys = corners.map(([, y]) => y);
+        const x0 = Math.min(...xs);
+        const x1 = Math.max(...xs);
+        const y0 = Math.min(...ys);
+        const y1 = Math.max(...ys);
+        graphics.push({
+          page: pageNumber,
+          kind: "image",
+          left: x0 / viewport.width,
+          top: (viewport.height - y1) / viewport.height,
+          width: (x1 - x0) / viewport.width,
+          height: (y1 - y0) / viewport.height,
+        });
+      } else if (fn === OPS.rectangle && Array.isArray(args) && args.length >= 4) {
+        const [rx, ry, rw, rh] = args.map(Number);
+        const corners = [applyMatrix(ctm, rx, ry), applyMatrix(ctm, rx + rw, ry + rh)];
+        const x0 = Math.min(...corners.map(([x]) => x));
+        const x1 = Math.max(...corners.map(([x]) => x));
+        const y0 = Math.min(...corners.map(([, y]) => y));
+        const y1 = Math.max(...corners.map(([, y]) => y));
+        graphics.push({
+          page: pageNumber,
+          kind: "shape",
+          left: x0 / viewport.width,
+          top: (viewport.height - y1) / viewport.height,
+          width: (x1 - x0) / viewport.width,
+          height: (y1 - y0) / viewport.height,
+        });
+      }
+    }
 
     for (const item of content.items) {
       if (!("str" in item) || item.str.trim() === "") continue;
@@ -178,5 +262,5 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
     page.cleanup();
   }
   await pdf.destroy();
-  return { pageCount: pdf.numPages, pages, lines };
+  return { pageCount: pdf.numPages, pages, lines, graphics };
 }
