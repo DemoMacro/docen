@@ -113,6 +113,10 @@ function ConvertExportError([object]$error) {
 
 if ($ManifestPath) {
   $jobs = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+  $firstExtension = if ($jobs.Count -gt 0) {
+    [System.IO.Path]::GetExtension($jobs[0].inputPath).ToLowerInvariant()
+  } else { "" }
+  $isPresentation = (".pptx", ".pptm", ".potx", ".potm") -contains $firstExtension
   $application = $null
   try {
     try {
@@ -120,7 +124,13 @@ if ($ManifestPath) {
     } catch [System.Threading.AbandonedMutexException] {
       $script:OwnsComMutex = $true
     }
-    if ($Engine -eq "word") {
+    if ($isPresentation) {
+      if ($Engine -eq "word") {
+        $application = UseInstalledOfficeApplication "POWERPNT" "PowerPoint.Application" "POWERPNT.EXE"
+      } else {
+        $application = UseInstalledOfficeApplication "wpp" "KWPP.Application" "wpp.exe"
+      }
+    } elseif ($Engine -eq "word") {
       $application = UseInstalledOfficeApplication "WINWORD" "Word.Application" "Winword.exe"
     } else {
       $application = UseInstalledOfficeApplication "wps" "KWPS.Application" "wps.exe"
