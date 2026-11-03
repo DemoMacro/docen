@@ -134,5 +134,5 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
     );
   }
 
-  return { pageCount: input.pageCount, pages: input.pages, lines };
+  return { pageCount: input.pageCount, pages: input.pages, lines, graphics: input.graphics };
 }
