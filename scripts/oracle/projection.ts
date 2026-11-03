@@ -1181,16 +1181,20 @@ export class ProjectionRunner {
   }
 
   async read(input: ProjectionInput): Promise<StructuredPdf> {
-    let page: Page;
     try {
-      page = await this.browser.newPage();
-    } catch (error) {
-      if (this.browser.isConnected()) throw error;
-      this.browser = await this.launchBrowser();
-      page = await this.browser.newPage();
-    }
-    try {
-      await page.setCacheEnabled(false);
+      let page: Page;
+      try {
+        page = await this.browser.newPage();
+      } catch (error) {
+        if (this.browser.isConnected()) throw error;
+        this.browser = await this.launchBrowser();
+        page = await this.browser.newPage();
+      }
+      try {
+        await page.setCacheEnabled(false);
+      } catch {
+        // cache setting is best-effort
+      }
       page.on("console", (message) => {
         const text = message.text();
         if (message.type() === "error" && !text.startsWith("Access to script at 'node:")) {
@@ -1226,8 +1230,11 @@ export class ProjectionRunner {
       if (typeof failure === "string") throw new Error(failure);
       const features = (await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf;
       return process.env.DOCEN_ORACLE_RAW === "1" ? features : coalesceVisualLines(features);
-    } finally {
-      await page.close();
+    } catch (error) {
+      if (error instanceof RangeError) {
+        throw new Error(`projection stack overflow: ${input.path}`);
+      }
+      throw error;
     }
   }
 
