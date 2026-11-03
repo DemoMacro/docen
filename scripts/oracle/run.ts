@@ -184,6 +184,15 @@ function resolvePdfMetadata(
   return metadata;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timeout: ${ms}ms`)), ms),
+    ),
+  ]);
+}
+
 async function run(): Promise<void> {
   const args = process.argv.slice(2);
   const generate = args.includes("--generate");
@@ -400,8 +409,8 @@ async function run(): Promise<void> {
           continue;
         }
         const [word, wps] = await Promise.all([
-          readStructuredPdf(wordPath).then(coalesceVisualLines),
-          readStructuredPdf(wpsPath).then(coalesceVisualLines),
+          withTimeout(readStructuredPdf(wordPath).then(coalesceVisualLines), 30_000, "PDF read"),
+          withTimeout(readStructuredPdf(wpsPath).then(coalesceVisualLines), 30_000, "PDF read"),
         ]);
         const projection = JSON.parse(fs.readFileSync(projectionPath, "utf8")) as typeof word;
         const review = reviewOraclePair(word, wps, projection);
