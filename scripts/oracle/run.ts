@@ -284,138 +284,156 @@ async function run(): Promise<void> {
   }
   try {
     for (const [index, source] of selected.entries()) {
-      const directory = path.join(OUTPUT_ROOT, source.id);
-      const wordPath = path.join(directory, "word.pdf");
-      const wpsPath = path.join(directory, "wps.pdf");
-      const projectionPath = path.join(directory, "projection.json");
-      const fingerprintPath = `${projectionPath}.fingerprint`;
-      const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
-      const expectedFingerprint = projectionFingerprint(source.format, sourceBytes);
-      let cachedProjection = projectionCacheMatches(
-        projectionPath,
-        fingerprintPath,
-        expectedFingerprint,
-      );
-      let cachedPdfs = pdfCacheMatches(source, sourceBytes, wordPath, wpsPath);
-      const packageReview = reviewOraclePackage(sourceBytes, source.format);
-      if (packageReview.status !== "valid") {
+      try {
+        const directory = path.join(OUTPUT_ROOT, source.id);
+        const wordPath = path.join(directory, "word.pdf");
+        const wpsPath = path.join(directory, "wps.pdf");
+        const projectionPath = path.join(directory, "projection.json");
+        const fingerprintPath = `${projectionPath}.fingerprint`;
+        const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
+        const expectedFingerprint = projectionFingerprint(source.format, sourceBytes);
+        let cachedProjection = projectionCacheMatches(
+          projectionPath,
+          fingerprintPath,
+          expectedFingerprint,
+        );
+        let cachedPdfs = pdfCacheMatches(source, sourceBytes, wordPath, wpsPath);
+        const packageReview = reviewOraclePackage(sourceBytes, source.format);
+        if (packageReview.status !== "valid") {
+          reports.push({
+            id: source.id,
+            source: path.relative(SOURCE_ROOT, source.path),
+            format: source.format,
+            decision: packageReview.status === "encrypted" ? "encrypted" : "malformed",
+            oracleAgreement: 0,
+            wordVote: false,
+            wpsVote: false,
+            wordFailures: [],
+            wpsFailures: [],
+            corpusPackage: source.corpusPackage,
+            packageStatus: packageReview.status,
+            packageReason: packageReview.reason,
+            primaryPart: packageReview.primaryPart,
+          });
+          continue;
+        }
+        if (existing && !cachedPdfs) continue;
+        if (!existing) {
+          process.stdout.write(
+            `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
+          );
+        }
+        if (generate) {
+          fs.mkdirSync(directory, { recursive: true });
+          if (!cachedProjection) {
+            projections ??= await ProjectionRunner.start(ROOT_DIR);
+          }
+          const projectionTask = cachedProjection
+            ? undefined
+            : projections!.read({
+                path: source.path,
+                format: source.format,
+                bytes: sourceBytes,
+              });
+          const wordEngine = resolvePdfMetadata(
+            source,
+            wordPath,
+            "word",
+            exportedPdfMetadata.get("word") ?? new Map(),
+          );
+          const wpsEngine = resolvePdfMetadata(
+            source,
+            wpsPath,
+            "wps",
+            exportedPdfMetadata.get("wps") ?? new Map(),
+          );
+          if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) {
+            if (hasMalformedExport([wordPath, wpsPath])) {
+              reports.push({
+                id: source.id,
+                source: path.relative(SOURCE_ROOT, source.path),
+                format: source.format,
+                decision: "malformed",
+                oracleAgreement: 0,
+                wordVote: false,
+                wpsVote: false,
+                wordFailures: [],
+                wpsFailures: [],
+                corpusPackage: source.corpusPackage,
+                packageStatus: "malformed",
+                packageReason: DOCUMENT_OPEN_FAILURE,
+                primaryPart:
+                  source.format === "docx" ? "word/document.xml" : "ppt/presentation.xml",
+              });
+            }
+            continue;
+          }
+          cachedPdfs = true;
+          if (projectionTask) {
+            let projection;
+            try {
+              projection = await projectionTask;
+            } catch (error) {
+              const projectionError = error instanceof Error ? error.message : String(error);
+              reports.push({
+                id: source.id,
+                source: path.relative(SOURCE_ROOT, source.path),
+                format: source.format,
+                decision: "fail",
+                oracleAgreement: 0,
+                wordVote: false,
+                wpsVote: false,
+                wordFailures: [`projection failed: ${projectionError}`],
+                wpsFailures: [`projection failed: ${projectionError}`],
+                corpusPackage: source.corpusPackage,
+                projectionError,
+              });
+              continue;
+            }
+            fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
+            fs.writeFileSync(fingerprintPath, `${expectedFingerprint}\n`);
+            cachedProjection = true;
+          }
+        }
+        if (!cachedPdfs || !cachedProjection) {
+          continue;
+        }
+        const [word, wps] = await Promise.all([
+          readStructuredPdf(wordPath).then(coalesceVisualLines),
+          readStructuredPdf(wpsPath).then(coalesceVisualLines),
+        ]);
+        const projection = JSON.parse(fs.readFileSync(projectionPath, "utf8")) as typeof word;
+        const review = reviewOraclePair(word, wps, projection);
         reports.push({
           id: source.id,
           source: path.relative(SOURCE_ROOT, source.path),
           format: source.format,
-          decision: packageReview.status === "encrypted" ? "encrypted" : "malformed",
+          decision: review.decision,
+          oracleAgreement: review.oracleAgreement,
+          wordVote: review.wordVote,
+          wpsVote: review.wpsVote,
+          wordFailures: review.word.failures,
+          wpsFailures: review.wps.failures,
+          corpusPackage: source.corpusPackage,
+          wordComparison: review.word,
+          wpsComparison: review.wps,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`[oracle] ${source.id} unexpected error: ${message}\n`);
+        reports.push({
+          id: source.id,
+          source: path.relative(SOURCE_ROOT, source.path),
+          format: source.format,
+          decision: "fail",
           oracleAgreement: 0,
           wordVote: false,
           wpsVote: false,
-          wordFailures: [],
-          wpsFailures: [],
+          wordFailures: [`unexpected error: ${message}`],
+          wpsFailures: [`unexpected error: ${message}`],
           corpusPackage: source.corpusPackage,
-          packageStatus: packageReview.status,
-          packageReason: packageReview.reason,
-          primaryPart: packageReview.primaryPart,
         });
-        continue;
       }
-      if (existing && !cachedPdfs) continue;
-      if (!existing) {
-        process.stdout.write(
-          `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
-        );
-      }
-      if (generate) {
-        fs.mkdirSync(directory, { recursive: true });
-        if (!cachedProjection) {
-          projections ??= await ProjectionRunner.start(ROOT_DIR);
-        }
-        const projectionTask = cachedProjection
-          ? undefined
-          : projections!.read({
-              path: source.path,
-              format: source.format,
-              bytes: sourceBytes,
-            });
-        const wordEngine = resolvePdfMetadata(
-          source,
-          wordPath,
-          "word",
-          exportedPdfMetadata.get("word") ?? new Map(),
-        );
-        const wpsEngine = resolvePdfMetadata(
-          source,
-          wpsPath,
-          "wps",
-          exportedPdfMetadata.get("wps") ?? new Map(),
-        );
-        if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) {
-          if (hasMalformedExport([wordPath, wpsPath])) {
-            reports.push({
-              id: source.id,
-              source: path.relative(SOURCE_ROOT, source.path),
-              format: source.format,
-              decision: "malformed",
-              oracleAgreement: 0,
-              wordVote: false,
-              wpsVote: false,
-              wordFailures: [],
-              wpsFailures: [],
-              corpusPackage: source.corpusPackage,
-              packageStatus: "malformed",
-              packageReason: DOCUMENT_OPEN_FAILURE,
-              primaryPart: source.format === "docx" ? "word/document.xml" : "ppt/presentation.xml",
-            });
-          }
-          continue;
-        }
-        cachedPdfs = true;
-        if (projectionTask) {
-          let projection;
-          try {
-            projection = await projectionTask;
-          } catch (error) {
-            const projectionError = error instanceof Error ? error.message : String(error);
-            reports.push({
-              id: source.id,
-              source: path.relative(SOURCE_ROOT, source.path),
-              format: source.format,
-              decision: "fail",
-              oracleAgreement: 0,
-              wordVote: false,
-              wpsVote: false,
-              wordFailures: [`projection failed: ${projectionError}`],
-              wpsFailures: [`projection failed: ${projectionError}`],
-              corpusPackage: source.corpusPackage,
-              projectionError,
-            });
-            continue;
-          }
-          fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
-          fs.writeFileSync(fingerprintPath, `${expectedFingerprint}\n`);
-          cachedProjection = true;
-        }
-      }
-      if (!cachedPdfs || !cachedProjection) {
-        continue;
-      }
-      const [word, wps] = await Promise.all([
-        readStructuredPdf(wordPath).then(coalesceVisualLines),
-        readStructuredPdf(wpsPath).then(coalesceVisualLines),
-      ]);
-      const projection = JSON.parse(fs.readFileSync(projectionPath, "utf8")) as typeof word;
-      const review = reviewOraclePair(word, wps, projection);
-      reports.push({
-        id: source.id,
-        source: path.relative(SOURCE_ROOT, source.path),
-        format: source.format,
-        decision: review.decision,
-        oracleAgreement: review.oracleAgreement,
-        wordVote: review.wordVote,
-        wpsVote: review.wpsVote,
-        wordFailures: review.word.failures,
-        wpsFailures: review.wps.failures,
-        corpusPackage: source.corpusPackage,
-        wordComparison: review.word,
-        wpsComparison: review.wps,
-      });
     }
   } finally {
     await projections?.close();

@@ -158,7 +158,7 @@ export async function exportOfficePdfBatch(
           manifestPath,
         ],
         {
-          timeout: chunk.length * timeoutMs + 60_000,
+          timeout: chunk.length * 15_000 + 30_000,
           windowsHide: true,
           maxBuffer: 16 * 1024 * 1024,
         },
