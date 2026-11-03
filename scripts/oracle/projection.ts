@@ -1231,23 +1231,8 @@ export class ProjectionRunner {
       const features = (await page.evaluate("window.__DOCEN_FEATURES__")) as StructuredPdf;
       return process.env.DOCEN_ORACLE_RAW === "1" ? features : coalesceVisualLines(features);
     } catch (error) {
-      const isBrowserCrash =
-        error instanceof Error &&
-        (error.message.includes("Target closed") ||
-          error.message.includes("Target crashed") ||
-          error.message.includes("Session closed") ||
-          error.message.includes("Maximum call stack size exceeded") ||
-          error.message.includes("Protocol error"));
-      if (isBrowserCrash) {
-        try {
-          await this.browser.close();
-        } catch {
-          // already dead
-        }
-        this.browser = await this.launchBrowser();
-        throw new Error(`projection crashed: ${input.path}`);
-      }
-      throw error instanceof Error ? error : new Error(String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`projection error: ${input.path}: ${message}`);
     }
   }
 

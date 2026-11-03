@@ -421,7 +421,7 @@ async function run(): Promise<void> {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         process.stderr.write(`[oracle] ${source.id} unexpected error: ${message}\n`);
-        if (message.startsWith("projection crashed:")) {
+        if (message.startsWith("projection error:") || message.startsWith("projection crashed:")) {
           await projections?.close().catch(() => {});
           projections = undefined;
         }
