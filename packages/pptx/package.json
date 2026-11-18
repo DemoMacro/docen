@@ -43,9 +43,9 @@
   "dependencies": {
     "@docen/core": "workspace:*",
     "@docen/layout": "workspace:*",
-    "@office-open/core": "0.15.1",
-    "@office-open/pptx": "0.15.1",
-    "@office-open/xml": "0.15.1",
+    "@office-open/core": "0.15.3",
+    "@office-open/pptx": "0.15.3",
+    "@office-open/xml": "0.15.3",
     "leafer-x-metafile": "workspace:*"
   }
 }
