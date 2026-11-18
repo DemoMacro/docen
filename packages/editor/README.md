@@ -4,19 +4,19 @@
 ![npm downloads](https://img.shields.io/npm/dw/@docen/editor)
 ![npm license](https://img.shields.io/npm/l/@docen/editor)
 
-> Assembly layer for docen editors — bundles a Fluent UI host with the
-> @docen/docx Tiptap engine into turnkey web components like `<docen-document>`,
-> and owns the LeaferJS canvas stage that renders the paginated pages.
+> Assembly layer for docen editors — bundles Fluent UI document, workbook, and
+> presentation hosts backed by the canonical office-open format models.
 
 ## Features
 
-- 🧩 **Turnkey editors** — `<docen-document>` bundles the Fluent UI host with the @docen/docx engine; `<docen-presentation>` hosts the @docen/pptx canvas editor
+- 🧩 **Turnkey editors** — `<docen-document>`, `<docen-workbook>`, and `<docen-presentation>` provide document, spreadsheet, and slide editing hosts
 - 🎨 **Canvas rendering** — Pages render on a LeaferJS canvas (no contenteditable, no DOM text); a viewless Tiptap model drives editing through a textarea bridge
 - 📄 **Office-style pagination** — Fixed-height pages with Word's stacking rules (docGrid pitch, table band split, widow/orphan) from @docen/layout; layout re-runs on every edit
 - 🖌️ **Fluent UI surfaces** — Ribbon (buttons, split/toggle buttons, combobox, galleries, color picker), workspace, task/navigation/format panes, context menu
 - 🌐 **i18n** — Built-in Chinese (zh-CN) and English (en); add more via `registerTranslation` / `localizationInfo`. Switch live from the status bar (cycles every registered locale) or the Options dialog
 - 🌓 **Light/dark theme** — Fluent design tokens drive the chrome; switch via the `theme` attribute
 - 🔄 **DOCX round-trip** — Open/save `.docx` through the underlying @docen/docx engine
+- 📊 **XLSX editing** — Open/save workbooks through `@office-open/xlsx`, with sheet tabs, formula bar, cell editing, keyboard navigation, and undo/redo
 - 🔌 **Add-ins** — Plug in ribbon tabs, task panes, and commands without touching host internals
 
 ## Installation
@@ -284,6 +284,21 @@ const pres = document.querySelector<DocenPresentation>("#pres")!;
 await pres.openPresentation(file);
 const output = await pres.savePresentation();
 ```
+
+### Web component: `<docen-workbook>`
+
+A workbook editor backed directly by `WorkbookOptions`. The grid is a view over
+the canonical model, so values and formulas remain available for XLSX round-trip.
+
+```typescript
+const workbook = document.querySelector<DocenWorkbook>("#workbook")!;
+await workbook.openXLSX(file); // File | ArrayBuffer | Uint8Array
+const output = await workbook.saveXLSX(); // Uint8Array
+```
+
+The host also exposes `getContent()`, `setContent(workbook)`, `activeSheet`, and
+`saveAs(filename)`. Double-click a cell or press `F2` to edit it; the formula
+bar accepts values and formulas, and `Ctrl+Z`/`Ctrl+Y` undo or redo cell edits.
 
 ### Internationalization
 

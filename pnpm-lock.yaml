@@ -39,8 +39,8 @@ importers:
         specifier: workspace:*
         version: link:../layout
       '@office-open/core':
-        specifier: 0.15.1
-        version: 0.15.1
+        specifier: 0.15.3
+        version: 0.15.3
       leafer-ui:
         specifier: 2.3.2
         version: 2.3.2
@@ -76,11 +76,11 @@ importers:
         specifier: workspace:*
         version: link:../markdown
       '@office-open/core':
-        specifier: 0.15.1
-        version: 0.15.1
+        specifier: 0.15.3
+        version: 0.15.3
       '@office-open/docx':
-        specifier: 0.15.1
-        version: 0.15.1
+        specifier: 0.15.3
+        version: 0.15.3
       '@tiptap/core':
         specifier: 3.31.3
         version: 3.31.3(@tiptap/pm@3.31.3)
@@ -142,6 +142,9 @@ importers:
       '@microsoft/fast-element':
         specifier: 3.0.3
         version: 3.0.3
+      '@office-open/xlsx':
+        specifier: 0.15.3
+        version: 0.15.3
       '@tiptap/extension-bubble-menu':
         specifier: 3.31.3
         version: 3.31.3(@tiptap/core@3.31.3(@tiptap/pm@3.31.3))(@tiptap/pm@3.31.3)
@@ -187,14 +190,14 @@ importers:
         specifier: workspace:*
         version: link:../layout
       '@office-open/core':
-        specifier: 0.15.1
-        version: 0.15.1
+        specifier: 0.15.3
+        version: 0.15.3
       '@office-open/pptx':
-        specifier: 0.15.1
-        version: 0.15.1
+        specifier: 0.15.3
+        version: 0.15.3
       '@office-open/xml':
-        specifier: 0.15.1
-        version: 0.15.1
+        specifier: 0.15.3
+        version: 0.15.3
       leafer-x-metafile:
         specifier: workspace:*
         version: link:../leafer-x-metafile
@@ -735,17 +738,20 @@ packages:
     resolution: {integrity: sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==}
     engines: {node: '>= 20.19.0'}
 
-  '@office-open/core@0.15.1':
-    resolution: {integrity: sha512-G4qBezwH+hVU/yvZWxKSIxcPLKNPYkn4V0frWDrX/RaM+yuWJ1i4V1pr37/uOcdm6PuUnQz9Dz7YZnC0FcDrsQ==}
+  '@office-open/core@0.15.3':
+    resolution: {integrity: sha512-umh/E+mxDzlCq5wetB6lTsyS8SHndttfe1u3DPs7S1c7iIte7FTRc+kqHYQBoWyXEICshkoEjZ6KIPIeIOxX3Q==}
 
-  '@office-open/docx@0.15.1':
-    resolution: {integrity: sha512-dU59DkgOA0rqT2XCGLclwHTOEZvmIfpqyEmcMhB5HoeeNBRv747u2xxsE3X87TOfBrAodn/zjlmEGCPWPHObMQ==}
+  '@office-open/docx@0.15.3':
+    resolution: {integrity: sha512-ynbLYL7zNhns4THP9FxtjE+o2OopAXNzbg8+IuA+OrfjQXsz2j4/J5+MzTs/1nZpv37pzsRM38LRpQFxVI0V0g==}
 
-  '@office-open/pptx@0.15.1':
-    resolution: {integrity: sha512-HvAvgK1wZi86njmsxebXBtGc3DAYDHxA64237SUlNtwT4a4vfRhdj96NYB+LM8OomEzZ71OCR6gEB2tN2kP37A==}
+  '@office-open/pptx@0.15.3':
+    resolution: {integrity: sha512-8RQuJ1wTy8xiXLs3G2OVvOldm+FNlIPV3YaenQIRJgJo+XaW6ZVnCI/Y/HUGDVFq3oAKXsWl/t0AlWmdfYJnNg==}
 
-  '@office-open/xml@0.15.1':
-    resolution: {integrity: sha512-712h8PWPeFEbU4iGxr5LzHq/adIQQXnT6LArmIFmvodPy6jxblZs7SBsbdKwXQmBxU8KiXe3QSsoWpN784PlhQ==}
+  '@office-open/xlsx@0.15.3':
+    resolution: {integrity: sha512-c4Mv6j/3Qm3Yi74R+pm/bhDbAb+Co/P+yOvETvjdpq6Ln5KgUuBiWEe6bY8G5mIKa/7/kMg0bm8oRTxd+g8X9Q==}
+
+  '@office-open/xml@0.15.3':
+    resolution: {integrity: sha512-eT3ykFNDn5WDlWGGQW5tsIATKKa58BjliEakcFm+nI40IXywm7ftGZM649eV6nS8zkOUaiBOt1kr6q8FiUEEUg==}
 
   '@oxc-project/runtime@0.148.0':
     resolution: {integrity: sha512-0ExYgJZv8+nFuoV0T/xzX5ZyXFXwkHJFJg9LWTwhqgRLpe+IzBLirvyYKSdS8mPofTBKAjDYIA2o84xh5BHXew==}
@@ -3300,23 +3306,28 @@ snapshots:
 
   '@noble/hashes@2.4.0': {}
 
-  '@office-open/core@0.15.1':
+  '@office-open/core@0.15.3':
     dependencies:
       '@noble/hashes': 2.4.0
-      '@office-open/xml': 0.15.1
+      '@office-open/xml': 0.15.3
       fflate: 0.8.3
 
-  '@office-open/docx@0.15.1':
+  '@office-open/docx@0.15.3':
     dependencies:
-      '@office-open/core': 0.15.1
-      '@office-open/xml': 0.15.1
+      '@office-open/core': 0.15.3
+      '@office-open/xml': 0.15.3
 
-  '@office-open/pptx@0.15.1':
+  '@office-open/pptx@0.15.3':
     dependencies:
-      '@office-open/core': 0.15.1
-      '@office-open/xml': 0.15.1
+      '@office-open/core': 0.15.3
+      '@office-open/xml': 0.15.3
 
-  '@office-open/xml@0.15.1': {}
+  '@office-open/xlsx@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
+      '@office-open/xml': 0.15.3
+
+  '@office-open/xml@0.15.3': {}
 
   '@oxc-project/runtime@0.148.0': {}
 

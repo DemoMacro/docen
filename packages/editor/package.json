@@ -1,7 +1,7 @@
 {
   "name": "@docen/editor",
   "version": "0.7.0",
-  "description": "Assembly layer for docen editors — bundles Fluent UI document and presentation hosts with Office.js-style add-ins and Office-style pagination",
+  "description": "Assembly layer for docen editors — bundles Fluent UI document, workbook, and presentation hosts with Office.js-style add-ins",
   "keywords": [
     "add-ins",
     "components",
@@ -13,10 +13,12 @@
     "office-js",
     "pagination",
     "ribbon",
+    "spreadsheet",
     "task-pane",
     "web-components",
     "word",
-    "wysiwyg"
+    "wysiwyg",
+    "xlsx"
   ],
   "homepage": "https://github.com/DemoMacro/docen#readme",
   "bugs": {
@@ -74,6 +76,7 @@
     "@leafer-in/animate": "2.3.2",
     "@leafer-in/color": "2.3.2",
     "@microsoft/fast-element": "3.0.3",
+    "@office-open/xlsx": "0.15.3",
     "@tiptap/extension-bubble-menu": "3.31.3",
     "@tiptap/extension-list": "3.31.3",
     "@tiptap/extensions": "3.31.3",

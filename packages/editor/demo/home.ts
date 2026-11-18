@@ -1,7 +1,6 @@
 /**
  * Demo home — the editor picker. Registers the Fluent components, then mounts
- * one compound button per editor (the workbook entry stays disabled until its
- * editor lands).
+ * one compound button per editor.
  */
 import { applyTheme, registerComponents } from "@docen/editor";
 
@@ -12,7 +11,7 @@ const ENTRIES: { name: string; description: string; href?: string }[] = [
     description: "Slide decks on the canvas engine",
     href: "/presentation.html",
   },
-  { name: "Workbook", description: "Spreadsheets" },
+  { name: "Workbook", description: "Spreadsheets", href: "/workbook.html" },
 ];
 
 void registerComponents().then(() => {

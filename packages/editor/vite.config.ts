@@ -57,6 +57,7 @@ export default defineConfig({
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         document: fileURLToPath(new URL("./document.html", import.meta.url)),
         presentation: fileURLToPath(new URL("./presentation.html", import.meta.url)),
+        workbook: fileURLToPath(new URL("./workbook.html", import.meta.url)),
       },
     },
   },

@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@docen/editor — workbook demo</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      docen-workbook {
+        display: flex;
+        min-height: 0;
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <docen-workbook filename="workbook.xlsx"></docen-workbook>
+    <script type="module" src="/demo/workbook.ts"></script>
+  </body>
+</html>
