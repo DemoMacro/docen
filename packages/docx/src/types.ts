@@ -288,6 +288,8 @@ export interface HeaderFooterSlots {
   default?: TiptapJSONContent[];
   first?: TiptapJSONContent[];
   even?: TiptapJSONContent[];
+  odd?: TiptapJSONContent[];
+  partNames?: { default?: string; first?: string; even?: string; odd?: string };
 }
 
 // -- Table nodes --

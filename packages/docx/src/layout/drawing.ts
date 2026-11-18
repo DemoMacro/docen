@@ -991,7 +991,7 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
       if (d) out.push(d);
     }
     if (isRecord(run.pict)) {
-      const d = projectVmlFloating(run.pict) ?? projectVmlGroup(run.pict, ctx);
+      const d = projectVmlFloating(run.pict) ?? projectVmlGroup(run.pict);
       if (d) out.push(d);
     }
   };
@@ -1137,7 +1137,7 @@ function commaPair(value: unknown): [number, number] | undefined {
  *  drawing box; `coordorigin`/`coordsize` map every child style rectangle
  *  into that box. Textboxes become real layout text boxes so legacy callout
  *  content participates in projection instead of leaking into body flow. */
-function projectVmlGroup(pict: Rec, ctx: ProjectContext): LayoutDrawing | undefined {
+function projectVmlGroup(pict: Rec): LayoutDrawing | undefined {
   const group = Array.isArray(pict.children)
     ? pict.children.find((child) => isRecord(child) && isRecord(child.group))?.group
     : undefined;
@@ -1166,8 +1166,20 @@ function projectVmlGroup(pict: Rec, ctx: ProjectContext): LayoutDrawing | undefi
         ? child.oval
         : undefined;
     if (!isRecord(leaf) || !isRecord(childStyle)) continue;
-    const position = commaPair(`${childStyle.left},${childStyle.top}`) ?? [0, 0];
-    const size = commaPair(`${childStyle.width},${childStyle.height}`);
+    const position = commaPair(
+      [childStyle.left, childStyle.top]
+        .map((value) =>
+          typeof value === "string" || typeof value === "number" ? String(value) : "",
+        )
+        .join(","),
+    ) ?? [0, 0];
+    const size = commaPair(
+      [childStyle.width, childStyle.height]
+        .map((value) =>
+          typeof value === "string" || typeof value === "number" ? String(value) : "",
+        )
+        .join(","),
+    );
     if (!size) continue;
     const [left, top] = position;
     const [childWidth, childHeight] = size;

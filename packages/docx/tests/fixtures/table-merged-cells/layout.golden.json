@@ -135,7 +135,8 @@
                   "colspan": 2,
                   "fill": "D9E2F3",
                   "rowspan": 1,
-                  "verticalAlign": "center"
+                  "verticalAlign": "center",
+                  "widthPx": 320
                 },
                 {
                   "blocks": [
@@ -182,7 +183,8 @@
                     }
                   ],
                   "rowspan": 2,
-                  "verticalAlign": "center"
+                  "verticalAlign": "center",
+                  "widthPx": 160
                 }
               ],
               "height": {
@@ -237,7 +239,8 @@
                       "widowControl": true
                     }
                   ],
-                  "rowspan": 1
+                  "rowspan": 1,
+                  "widthPx": 160
                 },
                 {
                   "blocks": [
@@ -282,7 +285,8 @@
                       "widowControl": true
                     }
                   ],
-                  "rowspan": 1
+                  "rowspan": 1,
+                  "widthPx": 160
                 }
               ]
             },
@@ -346,7 +350,8 @@
                     }
                   ],
                   "colspan": 3,
-                  "rowspan": 1
+                  "rowspan": 1,
+                  "widthPx": 480
                 }
               ]
             }

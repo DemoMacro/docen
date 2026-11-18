@@ -1133,6 +1133,15 @@ describe("layoutFlowSections", () => {
     expect(run.pages[1].items[0].yPx).toBe(30);
   });
 
+  it("applies an odd-page inset when the default slot is empty", () => {
+    const run = layoutFlowSections(
+      [{ blocks: [para(1)], opts: opts(100, { odd: { topPx: 30, bottomPx: 0 } }) }],
+      measurer,
+    );
+    expect(run.pages).toHaveLength(1);
+    expect(run.pages[0].items[0].yPx).toBe(30);
+  });
+
   it("bands a column-changing continuous section on the same page", () => {
     const twoCol = { count: 2, spacePx: 20, separate: false, equalWidth: true };
     const run = layoutFlowSections(

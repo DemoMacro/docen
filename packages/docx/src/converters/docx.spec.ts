@@ -74,6 +74,71 @@ describe("compileDocument numbering persistence", () => {
   });
 });
 
+describe("office-open model fidelity", () => {
+  it("keeps odd header/footer content and source part names through the editor model", () => {
+    const source: DocumentOptions = {
+      sections: [
+        {
+          children: [{ paragraph: { text: "Body" } }],
+          headers: {
+            odd: [{ paragraph: { text: "Odd header" } }],
+            partNames: { odd: "header7.xml" },
+          },
+          footers: {
+            odd: [{ paragraph: { text: "Odd footer" } }],
+            partNames: { odd: "footer4.xml" },
+          },
+        },
+      ],
+    };
+
+    const compiled = compileDocument(resolveDocument(source, docxExtensions), docxExtensions);
+
+    expect(compiled.sections?.[0]?.headers).toEqual({
+      odd: [{ paragraph: "Odd header" }],
+      partNames: { odd: "header7.xml" },
+    });
+    expect(compiled.sections?.[0]?.footers).toEqual({
+      odd: [{ paragraph: "Odd footer" }],
+      partNames: { odd: "footer4.xml" },
+    });
+  });
+
+  it("keeps field instruction and deleted text as non-visible run markers", () => {
+    const source: DocumentOptions = {
+      sections: [
+        {
+          children: [
+            {
+              paragraph: {
+                children: [
+                  {
+                    children: [
+                      { instructionText: " PAGE " },
+                      { deletedInstructionText: " DATE " },
+                      { deletedText: "removed" },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const resolved = resolveDocument(source, docxExtensions);
+    const visibleText = JSON.stringify(resolved.content);
+    const compiled = compileDocument(resolved, docxExtensions);
+    const roundTripped = JSON.stringify(compiled.sections?.[0]?.children);
+
+    expect(visibleText).not.toContain('"text":"removed"');
+    expect(roundTripped).toContain('"instructionText":" PAGE "');
+    expect(roundTripped).toContain('"deletedInstructionText":" DATE "');
+    expect(roundTripped).toContain('"deletedText":"removed"');
+  });
+});
+
 describe("compileDocument inline safety", () => {
   it("rejects unknown inline nodes instead of dropping them", () => {
     const json = docWithAttrs({});

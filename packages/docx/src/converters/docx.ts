@@ -181,12 +181,16 @@ type SectionHeaderFooterGroup = {
   default?: SectionChild[];
   first?: SectionChild[];
   even?: SectionChild[];
+  odd?: SectionChild[];
+  partNames?: { default?: string; first?: string; even?: string; odd?: string };
 };
 
 interface HeaderFooterSlots {
   default?: JSONContent[];
   first?: JSONContent[];
   even?: JSONContent[];
+  odd?: JSONContent[];
+  partNames?: { default?: string; first?: string; even?: string; odd?: string };
 }
 
 // ── DocxManager ──
@@ -412,7 +416,7 @@ export class DocxManager {
   ): SectionHeaderFooterGroup | undefined {
     if (!slots) return undefined;
     const group: SectionHeaderFooterGroup = {};
-    for (const slot of ["default", "first", "even"] as const) {
+    for (const slot of ["default", "first", "even", "odd"] as const) {
       const json = slots[slot];
       if (!json?.length) continue;
       const children: SectionChild[] = [];
@@ -423,6 +427,7 @@ export class DocxManager {
       }
       if (children.length > 0) group[slot] = children;
     }
+    if (slots.partNames) group.partNames = { ...slots.partNames };
     return Object.keys(group).length > 0 ? group : undefined;
   }
 
@@ -435,12 +440,13 @@ export class DocxManager {
   ): HeaderFooterSlots | null {
     if (!group) return null;
     const slots: HeaderFooterSlots = {};
-    for (const slot of ["default", "first", "even"] as const) {
+    for (const slot of ["default", "first", "even", "odd"] as const) {
       const children = group[slot];
       if (children?.length) {
         slots[slot] = this.resolveSectionChildren(children);
       }
     }
+    if (group.partNames) slots.partNames = { ...group.partNames };
     return Object.keys(slots).length > 0 ? slots : null;
   }
 
@@ -870,7 +876,11 @@ export class DocxManager {
           const data = (node.attrs?.data as string) ?? "{}";
           try {
             const parsed = parseJsonBinary(JSON.parse(data)) as ParagraphChild;
-            if (parsed) children.push(parsed);
+            if (parsed && isRunMarker(parsed)) {
+              children.push({ children: [parsed as NonNullable<RunOptions["children"]>[number]] });
+            } else if (parsed) {
+              children.push(parsed);
+            }
           } catch {
             /* malformed JSON — drop */
           }
@@ -1244,10 +1254,6 @@ export class DocxManager {
             parts.push(c.text);
             continue;
           }
-          if ("deletedText" in c && typeof c.deletedText === "string") {
-            parts.push(c.deletedText);
-            continue;
-          }
           // Reflective: reuse the inlineRules dispatch (same as top-level
           // ParagraphChild) so tab/pageBreak/columnBreak — and any custom
           // inline atom — are recognized here too. This replaces a parallel
@@ -1313,6 +1319,30 @@ export class DocxManager {
 
     return marks.length > 0 ? marks : undefined;
   }
+}
+
+function isRunMarker(child: ParagraphChild): boolean {
+  return [
+    "noBreakHyphen",
+    "softHyphen",
+    "instructionText",
+    "deletedInstructionText",
+    "deletedText",
+    "carriageReturn",
+    "lastRenderedPageBreak",
+    "separator",
+    "continuationSeparator",
+    "annotationRef",
+    "footnoteRef",
+    "endnoteRef",
+    "pgNum",
+    "dayShort",
+    "dayLong",
+    "monthShort",
+    "monthLong",
+    "yearShort",
+    "yearLong",
+  ].some((key) => key in child);
 }
 
 // ── Standalone functions ──

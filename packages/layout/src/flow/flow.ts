@@ -86,6 +86,7 @@ export interface FlowPageSegment {
 export interface FlowPageInsets {
   first?: { topPx: number; bottomPx: number };
   even?: { topPx: number; bottomPx: number };
+  odd?: { topPx: number; bottomPx: number };
   default?: { topPx: number; bottomPx: number };
 }
 
@@ -362,6 +363,7 @@ function canShareContinuousPage(
   const bottomInset = Math.max(
     previousOptions.pageInsets?.default?.bottomPx ?? 0,
     previousOptions.pageInsets?.even?.bottomPx ?? 0,
+    previousOptions.pageInsets?.odd?.bottomPx ?? 0,
     previousOptions.pageInsets?.first?.bottomPx ?? 0,
   );
   return continuousStartPx(page) <= section.opts.contentHeightPx - bottomInset;
@@ -576,7 +578,9 @@ class Flow {
         ? pi.first
         : globalIndex % 2 === 1 && pi.even
           ? pi.even
-          : pi.default;
+          : globalIndex % 2 === 0 && pi.odd
+            ? pi.odd
+            : pi.default;
     return { topPx: slot?.topPx ?? 0, bottomPx: slot?.bottomPx ?? 0 };
   }
 
@@ -1170,9 +1174,6 @@ class Flow {
           const headerH = sumRows(laid.rows.slice(0, headers));
           const body = this.freshPageBodyPx();
           if (headerH <= body) {
-            // A body row re-opens under a fresh band copy on the next page,
-            // so its whole-page room is the body net of the band.
-            const pageRoom = body - headerH;
             let k = headers;
             let h = headerH;
             while (k < laid.rows.length && h + laid.rows[k].heightPx <= space) {
@@ -1182,13 +1183,11 @@ class Flow {
             // No body row fits under the band whole — try splitting it
             // mid-content, else move the table whole.
             if (k === headers) {
-              const mid = this.midRowDepth(laid.rows[k], space - h, pageRoom);
+              const mid = this.midRowDepth(laid.rows[k], space - h);
               return mid != null ? { k, midDepth: mid } : { k: 0 };
             }
             const mid =
-              k < laid.rows.length
-                ? this.midRowDepth(laid.rows[k], space - h, pageRoom)
-                : undefined;
+              k < laid.rows.length ? this.midRowDepth(laid.rows[k], space - h) : undefined;
             return { k, midDepth: mid };
           }
         }
@@ -1202,10 +1201,10 @@ class Flow {
         // hold it whole (Word: progress beats clipping), else move whole —
         // midRowDepth itself refuses pageable rows.
         if (k === 0) {
-          const mid = this.midRowDepth(laid.rows[0], space, this.freshPageBodyPx());
+          const mid = this.midRowDepth(laid.rows[0], space);
           return mid != null ? { k: 0, midDepth: mid } : { k: 0 };
         }
-        const mid = this.midRowDepth(laid.rows[k], space - h, this.freshPageBodyPx());
+        const mid = this.midRowDepth(laid.rows[k], space - h);
         return { k, midDepth: mid };
       }
       case "group": {
@@ -1238,11 +1237,7 @@ class Flow {
    *  mid-row cut; exact heights never split because overflow clips. The cut
    *  needs content on BOTH sides in some cell — an empty-shell head or tail
    *  moves the row instead. */
-  private midRowDepth(
-    row: LaidOutRow | undefined,
-    depth: number,
-    pageRoom: number,
-  ): number | undefined {
+  private midRowDepth(row: LaidOutRow | undefined, depth: number): number | undefined {
     if (!row || depth <= 0 || depth >= row.heightPx) return undefined;
     if (row.exactHeight || row.cantSplit) return undefined;
     let head = false;

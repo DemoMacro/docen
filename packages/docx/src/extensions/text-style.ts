@@ -63,6 +63,7 @@ const NATIVE_RUN_ATTRS = {
   rightToLeftRaw: attrNative(),
   fitTextId: attrNative(),
   fontDuplicates: attrNative(),
+  extensionAttributes: attrNative(),
   glow: attrNative(),
   shadowEffect: attrNative(),
   reflection: attrNative(),

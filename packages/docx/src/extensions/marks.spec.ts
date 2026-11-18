@@ -64,6 +64,18 @@ function textStyleHighlight(json: JSONContent): unknown {
   return undefined;
 }
 
+function textStyleExtensionAttributes(json: JSONContent): unknown {
+  for (const child of json.content ?? []) {
+    if (child.type === "text") {
+      const mark = (child.marks ?? []).find((m) => m.type === "textStyle");
+      if (mark) return mark.attrs?.extensionAttributes;
+    }
+    const hit = textStyleExtensionAttributes(child);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
 describe("highlight mark export mapping", () => {
   it("emits a palette token and parses back as the mark", () => {
     const json = parseDOCXSync(generateDOCXSync(docWithHighlight("yellow")) as Uint8Array);
@@ -111,5 +123,46 @@ describe("highlight mark export mapping", () => {
     );
     expect(highlightColor(json)).toBeUndefined();
     expect(textStyleHighlight(json)).toBe("none");
+  });
+
+  it("round-trips namespaced run extension attributes through TextStyle", () => {
+    const json = parseDOCXSync(
+      generateDOCXSync({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "probe",
+                marks: [
+                  {
+                    type: "textStyle",
+                    attrs: {
+                      language: { value: "en-US" },
+                      extensionAttributes: [
+                        {
+                          element: "w:lang",
+                          occurrence: 0,
+                          attributes: { "w14:custom": "kept" },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }) as Uint8Array,
+    );
+    expect(textStyleExtensionAttributes(json)).toEqual([
+      {
+        element: "w:lang",
+        occurrence: 0,
+        attributes: { "w14:custom": "kept" },
+      },
+    ]);
   });
 });

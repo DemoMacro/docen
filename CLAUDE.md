@@ -6,7 +6,7 @@
 
 - **`docen`** — all-in-one aggregate entry: re-exports `@docen/docx` (converters/engine, via `docen/docx`) and `@docen/editor` (`<docen-document>` via `docen/editor`). One dependency covers both headless conversion and the full editor; the root entry stays side-effect-free so converter-only imports remain tree-shakable.
 - **`@docen/vue`** — Vue 3 adapter for `@docen/editor`: a typed `<DocenDocument>` component (`v-model` content + `v-slot="{ editor }"` + template-ref expose). `vue` is a peer dependency and `@docen/editor` a regular dependency, so the Vue surface stays isolated from the framework-neutral core.
-- **`@docen/editor`** — multi-editor assembly: a Fluent UI host (`<docen-workspace>` + UI surfaces) shared by the editor elements `<docen-document>` and `<docen-presentation>` (today) plus the `<docen-workbook>` stub (future); all UI surfaces (title-bar/ribbon/status-bar/panes) and engine extensions are contributed by **add-ins** (Office.js-style). Bundles the `@docen/docx` engine; owns the canvas stage, painting, and caret/selection mapping.
+- **`@docen/editor`** — multi-editor assembly: a Fluent UI host (`<docen-workspace>` + UI surfaces) shared by `<docen-document>`, `<docen-workbook>`, and `<docen-presentation>`; all UI surfaces (title-bar/ribbon/status-bar/panes) and engine extensions are contributed by **add-ins** (Office.js-style). Bundles the DOCX engine, the XLSX workbook model, and the canvas stage for document/presentation painting.
 - **`@docen/docx`** — the engine: Tiptap DOCX schema + converters + custom extensions + the layout projection (Tiptap JSON → LayoutDoc, incl. WMF/EMF+ metafile replay). No UI.
 - **`@docen/pptx`** — the PPTX engine: re-exports the OOXML parse/generate surface from `@office-open/pptx` and projects `PresentationOptions` into the drawing members the core painter paints (`scene/` → `projectPresentation`). No UI.
 - **`@docen/markdown`** — the format-agnostic Markdown syntax layer: parses Markdown into a neutral IR (heading/nested lists/tables/quotes/inline marks) and renders it back. Format packages implement `MarkdownMapper<T>` to bind their own model; `@docen/docx` ships the reference mapper and re-exports the one-argument `parseMarkdown`/`generateMarkdown`.
@@ -17,7 +17,7 @@
 - **`@docen/deduplicate`** — document comparison (SimHash + Winnowing fingerprinting, `compareDocuments`/`findDuplicates`) for the editors' future compare feature. Standalone; no editor dependencies.
 - **`@office-open/*`** — OOXML parse/generate APIs (external). The canonical document model.
 
-The `xlsx` workbook editor is the last unimplemented one (`packages/editor/src/workbook.ts` is a stub). It will reuse the same host + add-in system in `ui/`, swapping only the engine.
+The `xlsx` workbook editor reuses the same host surface and keeps `WorkbookOptions` as its editable persistence model. Its grid is currently DOM-backed; large-sheet virtualization and a shared canvas grid painter remain follow-up work.
 
 ## Build
 
@@ -110,7 +110,7 @@ packages/editor/src/ — multi-editor host + add-ins
     addin.ts ribbon.ts commands/ components/ extensions/ i18n.ts
   presentation/   <docen-presentation> (index/commands/chrome/ribbon/slides-panel/hit-test/i18n)
   drawing/        shared drawing editing (gestures/overlay/crop, format tabs) used by the editors
-  workbook.ts     <docen-workbook> stub — the future editor, reuses host + add-ins
+  workbook.ts     <docen-workbook> — XLSX grid editor over WorkbookOptions
 
 packages/core/src/       the scene painter: painter.ts (orchestration) + paint/ (context/paragraph/drawing/image/table)
 packages/deduplicate/src/  document comparison (SimHash + Winnowing)

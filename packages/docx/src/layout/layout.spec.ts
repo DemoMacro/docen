@@ -1617,6 +1617,32 @@ describe("projectDocument blocks", () => {
     expect(para.inline[0]).toMatchObject({ kind: "text", text: "c" });
   });
 
+  it("uses cell widths when the table grid is omitted", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          table: {
+            tableGridOmitted: true,
+            rows: [
+              {
+                cells: [
+                  {
+                    width: { size: 1500, type: "twips" },
+                    children: [{ paragraph: { children: ["wide"] } }],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const table = blocks[0];
+    if (table?.kind !== "table") throw new Error("expected table");
+    expect(table.columnWidthsPx).toBeUndefined();
+    expect(table.rows[0]?.cells[0]?.widthPx).toBe(100);
+  });
+
   it("projects table indent (w:tblInd) to indentPx", () => {
     const { blocks } = oneSection(
       doc([

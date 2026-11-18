@@ -4,7 +4,6 @@
 
 import {
   twipToPx,
-  type LayoutBlock,
   type LayoutBorderEdge,
   type LayoutCellInsets,
   type LayoutTable,
@@ -144,6 +143,7 @@ function projectCell(
   rowspan?: number,
   colspan?: number,
 ): LayoutCell {
+  const width = toTableWidth(c.width);
   const shd = isRecord(c.shading) ? c.shading : undefined;
   const fill =
     shd && shd.type !== "nil"
@@ -153,6 +153,7 @@ function projectCell(
   return {
     colspan: colspan ?? c.columnSpan,
     rowspan: rowspan ?? 1,
+    widthPx: width?.type === "px" ? width.px : undefined,
     insets: toCellInsets(c.margins),
     borders: toBorders(c.borders, ctx.themeColors),
     fill,

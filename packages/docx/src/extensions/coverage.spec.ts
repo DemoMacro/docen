@@ -1,6 +1,7 @@
 import type { DocumentOptions, ParagraphChild, RunOptions, SectionChild } from "@office-open/docx";
 import { generateDocumentSync, parseDocumentSync } from "@office-open/docx";
 import type { JSONContent } from "@tiptap/core";
+import { getSchema } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 
 import { compileDocument, docxExtensions, resolveDocument } from "../index";
@@ -502,6 +503,45 @@ describe("run children passthrough", () => {
     };
     const { compiled } = roundTrip([{ paragraph: { children: [run] } }]);
     expect(JSON.stringify(compiled)).toContain("pageBreak");
+  });
+});
+
+describe("real-XML run marker round-trip", () => {
+  it("preserves no-break and soft hyphens through the editor schema", () => {
+    const source = generateDocumentSync({
+      sections: [
+        {
+          children: [
+            {
+              paragraph: {
+                children: [
+                  { children: [{ text: "no" }, { noBreakHyphen: true }, { text: "break" }] },
+                  { children: [{ text: "soft" }, { softHyphen: true }, { text: "hyphen" }] },
+                  { children: [{ carriageReturn: true }] },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const parsed = parseDocumentSync(new Uint8Array(source as Buffer));
+    const resolved = resolveDocument(parsed, docxExtensions);
+    expect(JSON.stringify(resolved)).toContain("noBreakHyphen");
+    expect(JSON.stringify(resolved)).toContain("softHyphen");
+    const editorDocument = getSchema(docxExtensions).nodeFromJSON(resolved).toJSON() as JSONContent;
+    const compiled = compileDocument(editorDocument, docxExtensions);
+    const generated = generateDocumentSync(compiled);
+    const reparsed = parseDocumentSync(new Uint8Array(generated as Buffer));
+    const children = reparsed.sections[0]?.children?.[0];
+    const paragraphChild = children !== undefined && "paragraph" in children ? children : undefined;
+    const runChildren = paragraphChild?.paragraph;
+
+    expect(JSON.stringify(editorDocument)).toContain("noBreakHyphen");
+    expect(JSON.stringify(editorDocument)).toContain("softHyphen");
+    expect(JSON.stringify(runChildren)).toContain("noBreakHyphen");
+    expect(JSON.stringify(runChildren)).toContain("softHyphen");
+    expect(JSON.stringify(runChildren)).toContain("carriageReturn");
   });
 });
 

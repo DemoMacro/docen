@@ -32,12 +32,14 @@ export interface ProjectedPageFurniture {
   header?: LayoutBlock[];
   firstHeader?: LayoutBlock[];
   evenHeader?: LayoutBlock[];
+  oddHeader?: LayoutBlock[];
   footer?: LayoutBlock[];
   firstFooter?: LayoutBlock[];
   evenFooter?: LayoutBlock[];
+  oddFooter?: LayoutBlock[];
   /** w:titlePg — page 1 uses the `first` slots instead of `default`. */
   titlePage: boolean;
-  /** settings' w:evenAndOddHeaders — even pages use the `even` slots. */
+  /** settings' w:evenAndOddHeaders — physical page parity selects even/odd slots. */
   evenAndOddHeaders: boolean;
   headerDistancePx: number;
   footerDistancePx: number;

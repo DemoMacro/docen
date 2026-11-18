@@ -18,6 +18,10 @@ import type { DocumentOptions, SectionChild, SectionOptions } from "@office-open
 
 type BackgroundRawMedia = { fileName?: string; type?: string; data?: Uint8Array };
 
+function isOn(value: unknown): boolean {
+  return value === true || value === "true" || value === "1" || value === "on" || value === "t";
+}
+
 /** Read docen's raw package-member fallback fields without widening the public
  *  background type; the structured image/theme fields stay statically typed. */
 function rawBackgroundFields(value: DocumentOptions["background"]): {
@@ -198,7 +202,7 @@ export function projectFlowBox(
   const right = side(m.right, 1800);
   const gutter = side(m.gutter, 0);
   const gutterValue = settings?.gutterAtTop;
-  const gutterAtTop = gutterValue === true || gutterValue === "1";
+  const gutterAtTop = isOn(gutterValue);
   const grid: Rec = isRecord(sp.grid) ? sp.grid : {};
   const pitchTw = measureTwip(grid.linePitch);
   const linePitchPx =
@@ -210,8 +214,7 @@ export function projectFlowBox(
     contentHeightPx: twipToPx(height) - top - bottom - (gutterAtTop ? gutter : 0),
     contentLeftPx: left,
     contentTopPx: top + (gutterAtTop ? gutter : 0),
-    mirrorMargins:
-      settings?.mirrorMargins === true || settings?.mirrorMargins === "1" ? true : undefined,
+    mirrorMargins: isOn(settings?.mirrorMargins) ? true : undefined,
     linePitchPx,
     // Word's "both" (justified vertical stretch) is unmodeled — it flows as top.
     verticalAlign:
@@ -238,6 +241,7 @@ export function inheritFurnitureSlots(
     default: own.default ?? prev.default,
     first: own.first ?? prev.first,
     even: own.even ?? prev.even,
+    odd: own.odd ?? prev.odd,
   };
 }
 
@@ -280,11 +284,13 @@ export function projectPageFurniture(
     header: projectSlots(section?.headers?.default),
     firstHeader: projectSlots(section?.headers?.first),
     evenHeader: projectSlots(section?.headers?.even),
+    oddHeader: projectSlots(section?.headers?.odd),
     footer: projectSlots(section?.footers?.default),
     firstFooter: projectSlots(section?.footers?.first),
     evenFooter: projectSlots(section?.footers?.even),
+    oddFooter: projectSlots(section?.footers?.odd),
     titlePage: props.titlePage === true,
-    evenAndOddHeaders: doc.settings?.evenAndOddHeaders === true,
+    evenAndOddHeaders: isOn(doc.settings?.evenAndOddHeaders),
     headerDistancePx: twipToPx(measureTwip(margin.header) ?? 720),
     footerDistancePx: twipToPx(measureTwip(margin.footer) ?? 720),
   };
