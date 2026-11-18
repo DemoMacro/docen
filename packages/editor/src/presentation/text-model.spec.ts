@@ -41,6 +41,14 @@ describe("text model", () => {
     expect(paragraphs[0]?.children?.[1]).toMatchObject({ text: "after", bold: true });
   });
 
+  it("keeps zero-width anchors after the edited text", () => {
+    const field = { type: "slidenum", text: "1" };
+    const source = shapeSource([{ children: [{ text: "before", bold: true }, field] }]);
+    writeTextModel(source, "after", "before");
+    const paragraphs = source.shape.textBody?.paragraphs as ParagraphDescriptorOptions[];
+    expect(paragraphs[0]?.children).toEqual([{ text: "after", bold: true }, field]);
+  });
+
   it("keeps paragraph properties when Enter creates a new paragraph", () => {
     const properties = { alignment: "center", bullet: { type: "char" } };
     const source = shapeSource([{ properties, children: [{ text: "before" }] }]);

@@ -139,7 +139,7 @@ export interface CanvasStageSection {
 }
 
 /** [default, first, even] slot pick order. */
-const FURNITURE_SLOTS = [0, 1, 2] as const;
+const FURNITURE_SLOTS = [0, 1, 2, 3] as const;
 
 /** Per-section PAGE field offsets (shown number − physical page number): a
  *  w:start section restarts the count on its first physical page; later
@@ -181,8 +181,12 @@ export function layFurnitureSections(
       return { stack: laid.stack, heightPx: laid.heightPx };
     };
     return {
-      header: FURNITURE_SLOTS.map((slot) => lay([f.header, f.firstHeader, f.evenHeader][slot])),
-      footer: FURNITURE_SLOTS.map((slot) => lay([f.footer, f.firstFooter, f.evenFooter][slot])),
+      header: FURNITURE_SLOTS.map((slot) =>
+        lay([f.header, f.firstHeader, f.evenHeader, f.oddHeader][slot]),
+      ),
+      footer: FURNITURE_SLOTS.map((slot) =>
+        lay([f.footer, f.firstFooter, f.evenFooter, f.oddFooter][slot]),
+      ),
     };
   });
 }
@@ -965,9 +969,9 @@ export class CanvasStage {
 
   /** Which furniture slot a page displays — the edit story's data source
    *  (an absent first/even slot falls back to default at pick time). */
-  slotOfPage(page: number): "default" | "first" | "even" {
+  slotOfPage(page: number): "default" | "first" | "even" | "odd" {
     const slot = this.slotOf(page);
-    return slot === 1 ? "first" : slot === 2 ? "even" : "default";
+    return slot === 1 ? "first" : slot === 2 ? "even" : slot === 3 ? "odd" : "default";
   }
 
   /** A section's slot stack for a page (an absent slot falls back to
@@ -1158,6 +1162,12 @@ export class CanvasStage {
     const local = index - this.ctx.sectionOfPage.indexOf(this.ctx.sectionOfPage[index] ?? 0);
     if (local === 0 && f?.titlePage) return 1;
     if ((index + 1) % 2 === 0 && f?.evenAndOddHeaders) return 2;
+    if (
+      (index + 1) % 2 === 1 &&
+      f?.evenAndOddHeaders &&
+      (f.oddHeader !== undefined || f.oddFooter !== undefined)
+    )
+      return 3;
     return 0;
   }
 

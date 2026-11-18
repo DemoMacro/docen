@@ -12,6 +12,12 @@ describe("DocenWorkbook", () => {
       worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "value" }] }] }],
     });
 
+    expect(editor.shadowRoot?.querySelector("docen-workspace docen-title-bar")).toBeTruthy();
+    expect(editor.shadowRoot?.querySelector("docen-workspace docen-ribbon")).toBeTruthy();
+    expect(editor.shadowRoot?.querySelector("docen-workspace docen-document-area")).toBeTruthy();
+    expect(editor.shadowRoot?.querySelector('[data-role="canvas"]')).toBeTruthy();
+    expect(editor.shadowRoot?.querySelector("table")).toBeNull();
+
     expect(editor.getContent()).toEqual({
       worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "value" }] }] }],
     });
@@ -43,6 +49,138 @@ describe("DocenWorkbook", () => {
     expect(parsed.worksheets?.[0]?.rows?.[1]?.cells?.[0]).toMatchObject({
       formula: { formula: "SUM(A1:B1)" },
       value: 5,
+    });
+    editor.remove();
+  });
+
+  it("preserves formula metadata and a cached date when editing a formula", () => {
+    const editor = new DocenWorkbook();
+    const cachedDate = new Date("2026-01-02T00:00:00.000Z");
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                {
+                  reference: "A1",
+                  formula: {
+                    formula: "SUM(B1:B2)",
+                    type: "array",
+                    reference: "A1:A2",
+                    sharedIndex: 7,
+                    aca: true,
+                    dt2D: true,
+                    dtr: true,
+                    del1: true,
+                    del2: true,
+                    inputCell1: "B1",
+                    inputCell2: "B2",
+                    calculateCell: true,
+                    arrayContext: true,
+                  },
+                  value: cachedDate,
+                  valueRaw: "46024",
+                  cachedValueTypeRaw: "n",
+                  typeRaw: "n",
+                  cellMetadataId: 3,
+                  valueMetadataId: 4,
+                  phonetic: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    formula!.value = "=SUM(C1:C2)";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      formula: {
+        formula: "SUM(C1:C2)",
+        type: "array",
+        reference: "A1:A2",
+        sharedIndex: 7,
+        aca: true,
+        dt2D: true,
+        dtr: true,
+        del1: true,
+        del2: true,
+        inputCell1: "B1",
+        inputCell2: "B2",
+        calculateCell: true,
+        arrayContext: true,
+      },
+      value: cachedDate,
+      valueRaw: "46024",
+      cachedValueTypeRaw: "n",
+      typeRaw: "n",
+      cellMetadataId: 3,
+      valueMetadataId: 4,
+      phonetic: true,
+    });
+    editor.remove();
+  });
+
+  it("preserves a rich-text cached value when editing a formula", () => {
+    const editor = new DocenWorkbook();
+    const cachedValue = {
+      text: "cached result",
+      runs: [{ text: "cached " }, { text: "result", properties: { bold: true } }],
+      textSpaceRaw: "preserve" as const,
+    };
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", formula: { formula: "A2", type: "shared" }, value: cachedValue },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    formula!.value = "=B2";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      formula: { formula: "B2", type: "shared" },
+      value: cachedValue,
+    });
+    editor.remove();
+  });
+
+  it("does not rewrite a rich-text value when the displayed entry is unchanged", () => {
+    const editor = new DocenWorkbook();
+    const value = {
+      text: "unchanged",
+      runs: [{ text: "unchanged", properties: { italic: true } }],
+      textSpaceRaw: "preserve" as const,
+    };
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Data", rows: [{ cells: [{ reference: "A1", value, inline: true }] }] }],
+    });
+
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toEqual({
+      reference: "A1",
+      value,
+      inline: true,
     });
     editor.remove();
   });
@@ -81,7 +219,7 @@ describe("DocenWorkbook", () => {
       reference: "A1",
       value: "after",
       style: 3,
-      graphics: [{ type: "hyperlink", target: "https://example.com" }],
+      graphics: [{ type: "object", href: "https://example.com" }],
     });
     expect(changes).toHaveLength(1);
     editor.remove();
@@ -113,6 +251,45 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("removes a newly created cell and row when the edit is undone", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    name!.value = "C4";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "42";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows).toEqual([
+      { rowNumber: 4, cells: [{ reference: "C4", value: 42 }] },
+    ]);
+
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows).toBeUndefined();
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows).toEqual([
+      { rowNumber: 4, cells: [{ reference: "C4", value: 42 }] },
+    ]);
+    editor.remove();
+  });
+
+  it("discards the previous cell editor when replacing workbook content", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Old" }] });
+    editor.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="canvas"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    expect(editor.shadowRoot?.querySelector(".editor")).toBeTruthy();
+
+    editor.setContent({ worksheets: [{ name: "New" }] });
+    expect(editor.shadowRoot?.querySelector(".editor")).toBeNull();
+    expect(editor.activeSheet?.name).toBe("New");
+    editor.remove();
+  });
+
   it("keeps worksheet tabs in workbook order", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -122,6 +299,58 @@ describe("DocenWorkbook", () => {
 
     const tabs = [...(editor.shadowRoot?.querySelectorAll<HTMLElement>("[data-sheet]") ?? [])];
     expect(tabs.map((tab) => tab.textContent)).toEqual(["First", "Second", "Third"]);
+    editor.remove();
+  });
+
+  it("hides non-visible worksheets and activates the first visible sheet", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        { name: "Hidden", state: "hidden" },
+        { name: "Visible", state: "visible" },
+        { name: "VeryHidden", state: "veryHidden" },
+      ],
+    });
+
+    expect(editor.activeSheet?.name).toBe("Visible");
+    expect(
+      [...editor.shadowRoot!.querySelectorAll<HTMLElement>("[data-sheet]")].map(
+        (tab) => tab.textContent,
+      ),
+    ).toEqual(["Visible"]);
+    editor.remove();
+  });
+
+  it("edits merged cells through their top-left cell and moves past the merged range", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          mergeCells: [{ ref: "A1:B2" }],
+          rows: [{ cells: [{ reference: "A1", value: "anchor" }] }],
+        },
+      ],
+    });
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    name!.value = "B2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(name!.value).toBe("A1");
+    expect(formula!.value).toBe("anchor");
+
+    formula!.value = "edited";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe("edited");
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells).toBeUndefined();
+
+    editor.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="canvas"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(name!.value).toBe("A3");
     editor.remove();
   });
 });

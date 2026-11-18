@@ -735,6 +735,13 @@ describe("slide notes", () => {
   it("reads the string shorthand and the structured text sugar", () => {
     expect(slideNotesOf({ notes: "spoken" })).toBe("spoken");
     expect(slideNotesOf({ notes: { text: "structured" } })).toBe("structured");
+    expect(
+      slideNotesOf({
+        notes: {
+          children: [{ shape: { textBody: { paragraphs: [{ children: [{ text: "body" }] }] } } }],
+        },
+      }),
+    ).toBe("body");
     expect(slideNotesOf({})).toBe("");
   });
 
@@ -745,10 +752,14 @@ describe("slide notes", () => {
     writeSlideNotes(plain, "");
     expect("notes" in plain).toBe(false);
 
-    const structured: SlideOptions = { notes: { text: "old" } };
+    const structured: SlideOptions = {
+      notes: {
+        children: [{ shape: { textBody: { paragraphs: [{ children: [{ text: "old" }] }] } } }],
+      },
+    };
     writeSlideNotes(structured, "new");
-    expect(structured.notes).toEqual({ text: "new" });
+    expect(slideNotesOf(structured)).toBe("new");
     writeSlideNotes(structured, "");
-    expect(structured.notes).toEqual({});
+    expect(slideNotesOf(structured)).toBe("");
   });
 });

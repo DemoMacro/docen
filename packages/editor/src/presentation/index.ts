@@ -133,6 +133,7 @@ import {
 import { MediaPlayer, type MediaPlayback } from "./media-player";
 import { TABLE_STYLE_IDS, tableDesignTab, tableLayoutTab } from "./ribbon";
 import { ANIMATION_PRESETS, presentationRibbonTabs, TRANSITION_PRESETS } from "./ribbon";
+import { hasVisibleSlideAfter, visibleSlideAt } from "./show-navigation";
 import { changedSlides } from "./slide-diff";
 import {
   paintSlideDeck,
@@ -317,6 +318,12 @@ async function objectIconDataUrl(sourceName: string): Promise<string> {
 interface DeckEdit {
   undo(): void;
   redo(): void;
+}
+
+function isPresentationOptions(value: unknown): value is PresentationOptions {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const slides = (value as { slides?: unknown }).slides;
+  return slides === undefined || Array.isArray(slides);
 }
 
 /** One findable occurrence: the run carrying it, where it sits in the run's
@@ -522,6 +529,7 @@ class DocenPresentation extends AddinHost {
   #showingSlide = 0;
   #savedZoom = 100;
   #showWheelAt = 0;
+  #showAdvanceTimer?: number;
   /** Click-triggered show-animation groups still waiting for user input. */
   #showAnimationGroups: ShowAnimationGroup[] = [];
   /** PowerPoint's Slide Sorter: a modal browser over the existing thumbnail
@@ -560,6 +568,9 @@ class DocenPresentation extends AddinHost {
   #langObserver?: MutationObserver;
   #unsubLang?: () => void;
   #scrollRaf?: number;
+  #connectionGeneration = 0;
+  #openGeneration = 0;
+  #readyPending = false;
 
   /** Template refs into the thumbnails panel (see chrome.ts). */
   @observable thumbStrip?: HTMLElement;
@@ -579,12 +590,13 @@ class DocenPresentation extends AddinHost {
     this.#langObserver = new MutationObserver(() => this.#syncLang());
     this.#langObserver.observe(this, { attributes: true, attributeFilter: ["lang"] });
     this.#syncLang();
-    void this.#connect();
+    const generation = ++this.#connectionGeneration;
+    void this.#connect(generation);
   }
 
-  async #connect(): Promise<void> {
+  async #connect(generation: number): Promise<void> {
     await registerComponents();
-    if (!this.isConnected) return;
+    if (!this.isConnected || generation !== this.#connectionGeneration) return;
     applyTheme(resolveTheme(this.getAttribute("theme")));
     const root = this.shadowRoot!;
     root.addEventListener("command", this.#onCommand as EventListener);
@@ -693,9 +705,14 @@ class DocenPresentation extends AddinHost {
     this.#unsubLang = observeLang(() => this.#renderChrome());
     this.#renderChrome();
     if (this.#pres) this.#renderDeck();
+    if (this.#presJson && this.#readyPending) {
+      this.#readyPending = false;
+      this.#dispatch("docen:ready");
+    }
   }
 
   disconnectedCallback(): void {
+    this.#stopShow(false);
     super.disconnectedCallback();
     this.#shapeDrawer?.destroy();
     this.#shapeDrawer = null;
@@ -727,11 +744,13 @@ class DocenPresentation extends AddinHost {
       ?.querySelector("docen-link-dialog")
       ?.removeEventListener("link:ok", this.#onLinkOk as EventListener);
     document.removeEventListener("fullscreenchange", this.#onFullscreenChange);
+    document.removeEventListener("selectionchange", this.#onDocumentSelectionChange);
     this.selectList?.removeEventListener("click", this.#onSelectListClick);
     this.#area()?.removeEventListener("wheel", this.#onShowWheel);
     this.#area()?.removeEventListener("scroll", this.#onScroll);
     this.thumbStrip?.removeEventListener("click", this.#onThumbClick);
-    this.#stage.removeEventListener("pointerdown", this.#onStagePointerDown);
+    this.#stage.removeEventListener("pointerdown", this.#onStagePointerDown, true);
+    this.#stage.removeEventListener("pointermove", this.#onStagePointerMove);
     this.#stage.removeEventListener("dblclick", this.#onStageDblClick);
     document.removeEventListener("keydown", this.#onKeyDown);
     this.#overlay?.el.remove();
@@ -745,13 +764,17 @@ class DocenPresentation extends AddinHost {
     this.#app = null;
     this.#thumbApp?.destroy();
     this.#thumbApp = null;
+    if (this.#presJson) this.#readyPending = true;
+    this.#connectionGeneration++;
   }
 
   /** Parse a .pptx payload, paint every slide, and stamp the chrome (filename
    *  attribute + status bar). Safe before connection — the deck renders on
    *  connect. */
   async openPresentation(data: DataType): Promise<void> {
+    const generation = ++this.#openGeneration;
     const pres = await parsePresentation(data);
+    if (generation !== this.#openGeneration) return;
     this.#setPresentation(pres);
   }
 
@@ -762,8 +785,9 @@ class DocenPresentation extends AddinHost {
   }
 
   setContent(content: unknown): void {
-    if (!content || typeof content !== "object" || Array.isArray(content)) return;
-    this.#setPresentation(structuredClone(content) as PresentationOptions);
+    if (!isPresentationOptions(content)) return;
+    this.#openGeneration++;
+    this.#setPresentation(structuredClone(content));
   }
 
   /** Generate the current model for a host that owns persistence. */
@@ -775,6 +799,8 @@ class DocenPresentation extends AddinHost {
   /** Drop the open deck and reset the chrome. */
   closePresentation(): void {
     if (this.#emitCancelable("docen:close")) return;
+    this.#endShow();
+    this.#openGeneration++;
     this.#presJson = null;
     this.#pres = null;
     this.#exitTextEditing(false);
@@ -804,7 +830,16 @@ class DocenPresentation extends AddinHost {
 
   /** Install a new deck and reset all per-deck edit state. */
   #setPresentation(pres: PresentationOptions): void {
+    this.#endShow();
     this.#presJson = pres;
+    this.#showSetup = {
+      from: 1,
+      to: Number.POSITIVE_INFINITY,
+      loop: pres.show?.loop ?? false,
+      narration: pres.show?.showNarration ?? true,
+      animations: pres.show?.showAnimation ?? true,
+      timings: pres.show?.useTimings ?? true,
+    };
     this.#exitTextEditing(false);
     this.#selection = null;
     this.#history.clear();
@@ -829,11 +864,14 @@ class DocenPresentation extends AddinHost {
     // The base class attaches an empty shadowRoot ahead of connect, so
     // shadowRoot presence does not mean the template stamped — same bail
     // #renderChrome does until connectedCallback renders the stored deck.
-    if (!this.shadowRoot?.querySelector(".stage")) return;
+    if (!this.isConnected || !this.shadowRoot?.querySelector(".stage")) {
+      this.#readyPending = true;
+      return;
+    }
+    this.#readyPending = false;
     this.#renderDeck();
     this.#renderChrome();
     this.#dispatch("docen:ready");
-    this.#dispatch("docen:change");
   }
 
   /** Dispatch a non-cancelable lifecycle/content event for hosts that own
@@ -1635,6 +1673,7 @@ class DocenPresentation extends AddinHost {
         lastWritten = editor.value;
         writeText(source!, editor.value);
         this.#reproject(sel.slide);
+        this.#dispatch("docen:change");
       });
     };
     editor.addEventListener("keydown", (event) => {
@@ -1916,6 +1955,7 @@ class DocenPresentation extends AddinHost {
         lastWritten = editor.value;
         writeText({ kind: "cell", cell: source }, editor.value);
         this.#reproject(found.slide);
+        this.#dispatch("docen:change");
       });
     };
     editor.addEventListener("input", () => {
@@ -2355,7 +2395,6 @@ class DocenPresentation extends AddinHost {
       }
     }
     this.#renderSelectionPane();
-    this.#dispatch("docen:change");
   }
 
   /** Strip-space box → slide-local: drop the slide's strip offset (the
@@ -2368,8 +2407,18 @@ class DocenPresentation extends AddinHost {
 
   /** Record a reversible edit; a new edit truncates the redo branch. */
   #pushEdit(edit: DeckEdit): void {
-    this.#history.push(edit);
+    this.#history.push({
+      undo: () => {
+        edit.undo();
+        this.#dispatch("docen:change");
+      },
+      redo: () => {
+        edit.redo();
+        this.#dispatch("docen:change");
+      },
+    });
     this.#syncQat();
+    this.#dispatch("docen:change");
   }
 
   /** Commit a drag gesture to the selected object (a child or a group
@@ -4243,18 +4292,41 @@ class DocenPresentation extends AddinHost {
         )?.value;
         const fromValue = Number(dialog.querySelector<HTMLInputElement>("#setup-from")?.value);
         const toValue = Number(dialog.querySelector<HTMLInputElement>("#setup-to")?.value);
-        this.#showSetup = {
+        const before = structuredClone(this.#presJson?.show ?? {});
+        const setup = {
           from: Math.max(1, Math.min(last, Number.isFinite(fromValue) ? fromValue : 1)),
           to:
             range === "range"
               ? Math.max(1, Math.min(last, Number.isFinite(toValue) ? toValue : last))
               : Number.POSITIVE_INFINITY,
           loop: dialog.querySelector<HTMLInputElement>("#setup-loop")?.checked === true,
-          narration: dialog.querySelector<HTMLInputElement>("#setup-narration")?.checked !== true,
-          animations: dialog.querySelector<HTMLInputElement>("#setup-animations")?.checked !== true,
-          timings: dialog.querySelector<HTMLInputElement>("#setup-timings")?.checked !== false,
+          narration: dialog.querySelector<HTMLInputElement>("#setup-narration")?.checked === true,
+          animations: dialog.querySelector<HTMLInputElement>("#setup-animations")?.checked === true,
+          timings: dialog.querySelector<HTMLInputElement>("#setup-timings")?.checked === true,
         };
-        if (this.#showSetup.to < this.#showSetup.from) this.#showSetup.to = this.#showSetup.from;
+        if (setup.to < setup.from) setup.to = setup.from;
+        this.#showSetup = setup;
+        this.#clearShowAdvanceTimer();
+        const show = {
+          ...before,
+          loop: setup.loop,
+          showNarration: setup.narration,
+          showAnimation: setup.animations,
+          useTimings: setup.timings,
+        };
+        if (JSON.stringify(show) !== JSON.stringify(before) && this.#presJson) {
+          this.#presJson.show = show;
+          this.#pushEdit({
+            undo: () => {
+              if (Object.keys(before).length) this.#presJson!.show = structuredClone(before);
+              else delete this.#presJson!.show;
+            },
+            redo: () => {
+              this.#presJson!.show = structuredClone(show);
+            },
+          });
+        }
+        if (this.#presenting) this.#scheduleShowAdvance();
         dialog.close();
       } else if (action?.dataset.setupAction === "cancel") dialog.close();
     });
@@ -4289,7 +4361,13 @@ class DocenPresentation extends AddinHost {
     // place in the tree's child order, and the partial repaints'
     // remove-and-append has long since shuffled that order.
     this.#renderDeck();
-    this.#gotoShowSlide(from === "beginning" ? this.#showSetup.from - 1 : this.#activeSlideIndex());
+    const started = this.#gotoShowSlide(
+      from === "beginning" ? this.#showSetup.from - 1 : this.#activeSlideIndex(),
+    );
+    if (!started) {
+      this.#stopShow(true);
+      return;
+    }
     void this.#workspaceEl()
       ?.requestFullscreen?.()
       .catch(() => {});
@@ -4298,27 +4376,70 @@ class DocenPresentation extends AddinHost {
   /** Leave the presenting state and restore the zoom and viewport. */
   #endShow(): void {
     if (!this.#presenting) return;
+    this.#stopShow(true);
+    this.#workspaceEl()?.classList.remove("presenting");
+    this.#revealSlide(this.#showingSlide);
+  }
+
+  #stopShow(restoreZoom: boolean): void {
+    this.#clearShowAdvanceTimer();
     this.#presenting = false;
+    this.#showAnimationGroups = [];
     this.#workspaceEl()?.classList.remove("presenting");
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    this.#setZoom(this.#savedZoom);
-    this.#revealSlide(this.#showingSlide);
+    if (restoreZoom) this.#setZoom(this.#savedZoom);
   }
 
   /** Jump to a slide (clamped) with an instant scroll — the slideshow's own
    *  paging has no smooth travel — and play its entrance animations. */
-  #gotoShowSlide(index: number): void {
+  #gotoShowSlide(index: number, direction: 1 | -1 = 1): boolean {
     const pres = this.#pres;
     const area = this.#area();
-    if (!pres || !area) return;
+    if (!pres || !area) return false;
+    this.#clearShowAdvanceTimer();
     this.#mediaPlayer?.hide();
     const setupFrom = Math.max(0, this.#showSetup.from - 1);
     const setupTo = Math.min(pres.slides.length - 1, this.#showSetup.to - 1);
-    this.#showingSlide = Math.max(setupFrom, Math.min(setupTo, index));
+    const showing = visibleSlideAt(
+      this.#presJson?.slides ?? [],
+      setupFrom,
+      setupTo,
+      index,
+      direction,
+    );
+    if (showing === undefined) return false;
+    this.#showingSlide = showing;
     const pitch = (pres.heightPx + SLIDE_GAP_PX) * (this.#zoom / 100);
     area.scrollTo({ top: this.#showingSlide * pitch, behavior: "instant" as ScrollBehavior });
     this.#syncSlideIndicator();
     this.#playShowAnimations(this.#showingSlide);
+    this.#scheduleShowAdvance();
+    return true;
+  }
+
+  #clearShowAdvanceTimer(): void {
+    if (this.#showAdvanceTimer === undefined) return;
+    window.clearTimeout(this.#showAdvanceTimer);
+    this.#showAdvanceTimer = undefined;
+  }
+
+  #scheduleShowAdvance(): void {
+    const pres = this.#pres;
+    if (!this.#presenting || !pres || !this.#showSetup.timings) return;
+    const transition = this.#presJson?.slides?.[this.#showingSlide]?.transition;
+    if (typeof transition !== "object" || transition.advanceAfterTime === undefined) return;
+    const delay = transition.advanceAfterTime;
+    if (!Number.isFinite(delay) || delay < 0) return;
+    const hasNext = hasVisibleSlideAfter(
+      this.#presJson?.slides ?? [],
+      this.#showingSlide,
+      this.#showSetup.to - 1,
+    );
+    if (!hasNext && !this.#showSetup.loop) return;
+    this.#showAdvanceTimer = window.setTimeout(() => {
+      this.#showAdvanceTimer = undefined;
+      this.#advanceShow(true);
+    }, delay);
   }
 
   /** Play a slide's entrance animations in the live show. Automatic entries
@@ -4457,14 +4578,15 @@ class DocenPresentation extends AddinHost {
 
   /** Advance within the configured range; `loop` wraps back to its first
    *  slide, otherwise the show stays on the last slide. */
-  #advanceShow(): void {
+  #advanceShow(automatic = false): void {
     const pres = this.#pres;
     if (!pres) return;
-    if (this.#playNextShowAnimationGroup()) return;
+    if (!automatic && this.#playNextShowAnimationGroup()) return;
     const last = Math.min(pres.slides.length - 1, this.#showSetup.to - 1);
-    if (this.#showingSlide >= last && this.#showSetup.loop)
-      this.#gotoShowSlide(Math.max(0, this.#showSetup.from - 1));
-    else this.#gotoShowSlide(this.#showingSlide + 1);
+    const next = this.#showingSlide + 1;
+    const hasNext = hasVisibleSlideAfter(this.#presJson?.slides ?? [], this.#showingSlide, last);
+    if (hasNext) this.#gotoShowSlide(next);
+    else if (this.#showSetup.loop) this.#gotoShowSlide(Math.max(0, this.#showSetup.from - 1));
   }
 
   /** Wheel paging in the show, throttled — one notch is one slide. */
@@ -4475,7 +4597,7 @@ class DocenPresentation extends AddinHost {
     if (now - this.#showWheelAt < 300) return;
     this.#showWheelAt = now;
     if (event.deltaY > 0) this.#advanceShow();
-    else this.#gotoShowSlide(this.#showingSlide - 1);
+    else this.#gotoShowSlide(this.#showingSlide - 1, -1);
   };
 
   /** The browser's Escape leaves fullscreen ahead of us — fold the show up
@@ -6011,9 +6133,9 @@ class DocenPresentation extends AddinHost {
         this.#advanceShow();
       } else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) {
         event.preventDefault();
-        this.#gotoShowSlide(this.#showingSlide - 1);
+        this.#gotoShowSlide(this.#showingSlide - 1, -1);
       } else if (event.key === "Home") {
-        this.#gotoShowSlide(0);
+        this.#gotoShowSlide(this.#showSetup.from - 1);
       } else if (event.key === "End") {
         this.#gotoShowSlide((this.#pres?.slides.length ?? 1) - 1);
       }

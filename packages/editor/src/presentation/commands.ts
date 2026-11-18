@@ -345,17 +345,30 @@ export function firstCellRunSizeOf(cell: TableCellOptions): number {
 /** The slide's speaker notes as plain text (the string shorthand, or the
  *  structured notes slide's text sugar). */
 export function slideNotesOf(slide: SlideOptions): string {
-  return typeof slide.notes === "string" ? slide.notes : (slide.notes?.text ?? "");
+  if (typeof slide.notes === "string") return slide.notes;
+  if (!slide.notes) return "";
+  if (slide.notes.children) {
+    for (const child of slide.notes.children) {
+      if ("shape" in child && child.shape.textBody) {
+        const text = shapeTextOf(child.shape);
+        if (text) return text;
+      }
+    }
+  }
+  return slide.notes.text ?? "";
 }
 
-/** Write the speaker notes back: the string shorthand for the plain case,
- *  the structured object's text sugar when the slide already carries one
- *  (stringify prefers that object's structured path, so the edit is
- *  best-effort there). */
+/** Write the speaker notes back into the structured notes body when present. */
 export function writeSlideNotes(slide: SlideOptions, text: string): void {
   if (slide.notes && typeof slide.notes === "object") {
-    if (text) slide.notes.text = text;
-    else delete slide.notes.text;
+    const body = slide.notes.children?.find((child) => "shape" in child && child.shape.textBody);
+    if (body && "shape" in body && body.shape.textBody) {
+      writeShapeText(body.shape, text);
+      delete slide.notes.text;
+    } else if (slide.notes.children === undefined) {
+      if (text) slide.notes.text = text;
+      else delete slide.notes.text;
+    }
   } else if (text) slide.notes = text;
   else delete slide.notes;
 }

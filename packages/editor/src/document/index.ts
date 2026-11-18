@@ -2035,7 +2035,12 @@ class DocenDocument extends AddinHost<Editor> {
   #readStorySource(kind: StoryKind, slot: StorySlot, page: number): JSONContent[] {
     const editor = this.editor;
     if (!editor) return [];
-    const merged: { default?: JSONContent[]; first?: JSONContent[]; even?: JSONContent[] } = {};
+    const merged: {
+      default?: JSONContent[];
+      first?: JSONContent[];
+      even?: JSONContent[];
+      odd?: JSONContent[];
+    } = {};
     for (let i = this.#sectionOfPage[page] ?? 0; i >= 0; i--) {
       const pos = this.#sectPrPosOfSection(i);
       const attrs =
@@ -2043,12 +2048,18 @@ class DocenDocument extends AddinHost<Editor> {
           ? (editor.state.doc.nodeAt(pos)?.attrs as Record<string, unknown> | undefined)
           : (editor.state.doc.attrs as Record<string, unknown> | undefined);
       const group = attrs?.[this.#slotsKeyOf(kind)] as
-        | { default?: JSONContent[]; first?: JSONContent[]; even?: JSONContent[] }
+        | {
+            default?: JSONContent[];
+            first?: JSONContent[];
+            even?: JSONContent[];
+            odd?: JSONContent[];
+          }
         | undefined;
       if (!group) continue;
       merged.default ??= group.default;
       merged.first ??= group.first;
       merged.even ??= group.even;
+      merged.odd ??= group.odd;
     }
     return merged[slot] ?? merged.default ?? [];
   }
@@ -2252,9 +2263,10 @@ class DocenDocument extends AddinHost<Editor> {
     for (const key of ["sectionHeaders", "sectionFooters"] as const) {
       const group = this.#readSlotsGroup(key);
       const next: Record<string, unknown> = {};
-      for (const slot of ["default", "first", "even"] as const) {
+      for (const slot of ["default", "first", "even", "odd"] as const) {
         if (group[slot] !== undefined) next[slot] = strip(group[slot]);
       }
+      if (group.partNames !== undefined) next.partNames = group.partNames;
       this.#writeSlots(key, next);
     }
   }
@@ -2276,7 +2288,7 @@ class DocenDocument extends AddinHost<Editor> {
     const bottomMargin = flow.pageHeightPx - flow.contentTopPx - flow.contentHeightPx;
     const headerDistance = furniture.headerDistancePx ?? 48;
     const footerDistance = furniture.footerDistancePx ?? 48;
-    const height = (kind: "header" | "footer", slot: 0 | 1 | 2): number | undefined =>
+    const height = (kind: "header" | "footer", slot: 0 | 1 | 2 | 3): number | undefined =>
       laid?.[kind][slot]?.heightPx;
     const inset = (headerPx: number | undefined, footerPx: number | undefined) => {
       const top = Math.max(0, headerDistance + (headerPx ?? 0) - topMargin);
@@ -2285,24 +2297,30 @@ class DocenDocument extends AddinHost<Editor> {
         ? { topPx: Math.round(top), bottomPx: Math.round(bottom) }
         : undefined;
     };
-    const def = inset(height("header", 0), height("footer", 0));
-    if (!def) return undefined;
-    const out: FlowPageInsets = { default: def };
+    const out: FlowPageInsets = {};
+    const defaultInset = inset(height("header", 0), height("footer", 0));
+    if (defaultInset) out.default = defaultInset;
     if (furniture.titlePage) {
-      out.first =
-        inset(
-          height("header", 1) ?? height("header", 0),
-          height("footer", 1) ?? height("footer", 0),
-        ) ?? undefined;
+      const firstHeader = height("header", 1) ?? height("header", 0);
+      const firstFooter = height("footer", 1) ?? height("footer", 0);
+      const first = inset(firstHeader, firstFooter);
+      if (first) out.first = first;
     }
     if (furniture.evenAndOddHeaders) {
-      out.even =
-        inset(
-          height("header", 2) ?? height("header", 0),
-          height("footer", 2) ?? height("footer", 0),
-        ) ?? undefined;
+      const even = inset(
+        height("header", 2) ?? height("header", 0),
+        height("footer", 2) ?? height("footer", 0),
+      );
+      if (even) out.even = even;
+      if (furniture.oddHeader !== undefined || furniture.oddFooter !== undefined) {
+        const odd = inset(
+          height("header", 3) ?? height("header", 0),
+          height("footer", 3) ?? height("footer", 0),
+        );
+        if (odd) out.odd = odd;
+      }
     }
-    return out;
+    return Object.keys(out).length > 0 ? out : undefined;
   }
 
   /** The PM node position of a drawing hit's target — the host paragraph's

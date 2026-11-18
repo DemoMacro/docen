@@ -20,6 +20,7 @@ interface StyledPiece {
   text: string;
   style?: Omit<TextRunOptions, "text">;
   source?: unknown;
+  side?: "after";
 }
 
 /** One editable paragraph: its OOXML properties plus styled text pieces. */
@@ -133,7 +134,7 @@ function piecesBefore(line: EditableLine, offset: number): StyledPiece[] {
   const kept: StyledPiece[] = [];
   let consumed = 0;
   for (const piece of line.pieces) {
-    if (piece.source != null && offset === consumed) {
+    if (piece.source != null && offset === consumed && piece.side !== "after") {
       kept.push(piece);
       consumed += piece.text.length;
       continue;
@@ -146,10 +147,20 @@ function piecesBefore(line: EditableLine, offset: number): StyledPiece[] {
   return kept;
 }
 
-function piecesAfter(line: EditableLine, offset: number): StyledPiece[] {
+function piecesAfter(line: EditableLine, offset: number, preserveBoundary = false): StyledPiece[] {
   const kept: StyledPiece[] = [];
   let consumed = 0;
   for (const piece of line.pieces) {
+    if (piece.source != null) {
+      if (
+        offset < consumed ||
+        (preserveBoundary && offset === consumed) ||
+        (piece.side === "after" && offset === consumed)
+      )
+        kept.push(piece);
+      consumed += piece.text.length;
+      continue;
+    }
     const sliceStart = Math.min(piece.text.length, Math.max(0, offset - consumed));
     const text = piece.text.slice(sliceStart);
     if (text) kept.push({ ...piece, text });
@@ -166,7 +177,13 @@ function removeRange(lines: EditableLine[], start: number, end: number): Editabl
   if (!first || !last) return [...lines];
 
   const before = piecesBefore(first, from.offset);
-  const after = piecesAfter(last, to.offset);
+  const after = piecesAfter(
+    last,
+    to.offset,
+    from.line !== to.line || from.offset !== to.offset,
+  ).map((piece): StyledPiece =>
+    piece.source == null ? piece : { ...piece, side: "after" as const },
+  );
   const merged: EditableLine = { properties: first.properties, pieces: [...before, ...after] };
   if (from.line === to.line) {
     return lines.toSpliced(from.line, 1, merged);

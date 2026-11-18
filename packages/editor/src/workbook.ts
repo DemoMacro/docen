@@ -1,3 +1,4 @@
+import { ptToPx } from "@docen/layout";
 import { attr, css, customElement, FASTElement, html } from "@microsoft/fast-element";
 import {
   columnToLetter,
@@ -5,22 +6,35 @@ import {
   parseA1Cell,
   parseWorkbook,
   type CellOptions,
+  type RowOptions,
   type WorkbookOptions,
   type WorksheetOptions,
 } from "@office-open/xlsx";
 import type { App as LeaferApp } from "leafer-ui";
 
+import "./ui/components/workspace/workspace";
+import "./ui/components/workspace/title-bar";
+import "./ui/components/workspace/document-area";
+import "./ui/components/ribbon/ribbon";
+import "./ui/components/ribbon/ribbon-panel";
+
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
-const ROW_HEIGHT = 24;
-const COLUMN_WIDTH = 96;
+const ROW_HEIGHT = 20;
+const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
 const MIN_ROWS = 20;
 const MIN_COLUMNS = 12;
 
 interface CellEdit {
+  sheet: WorksheetOptions;
+  row: RowOptions;
   cell: CellOptions;
-  before: CellOptions;
+  before: CellOptions | null;
   after: CellOptions;
+  rowCreated: boolean;
+  cellCreated: boolean;
+  rowsPresent: boolean;
+  cellsPresent: boolean;
 }
 
 type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
@@ -35,25 +49,56 @@ interface CellRange {
 
 const styles = css`
   :host {
-    display: flex;
+    display: block;
+    height: 100%;
     min-width: 0;
     min-height: 0;
-    height: 100%;
-    flex-direction: column;
-    background: #f8f9fb;
-    color: #242424;
-    font-family: "Segoe UI", system-ui, sans-serif;
-    font-size: 13px;
   }
-  .toolbar {
+  docen-workspace {
+    height: 100%;
+  }
+  docen-title-bar {
+    --workbook-header-gap: 6px;
+  }
+  .header-controls {
     display: flex;
     align-items: center;
+    gap: var(--workbook-header-gap);
+    min-width: 0;
+  }
+  .filename {
+    max-width: 32vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--docen-color-text-muted, #6b6b6b);
+  }
+  docen-ribbon-panel {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 4px 8px;
     gap: 6px;
+    box-sizing: border-box;
+    background: var(--docen-color-bg, #fff);
+  }
+  docen-document-area {
+    --docen-page-gap: 0px;
+  }
+  .status {
     flex: 0 0 auto;
-    min-height: 42px;
-    padding: 5px 10px;
-    border-bottom: 1px solid #d9dce1;
-    background: #fff;
+    padding-inline: 12px;
+    color: var(--docen-color-text-muted, #6b6b6b);
+    font-size: 12px;
+  }
+  .surface {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    flex-direction: column;
+    overflow: hidden;
   }
   button,
   input {
@@ -87,14 +132,6 @@ const styles = css`
     padding: 5px 8px;
     border: 1px solid #d5d8dd;
     border-radius: 4px;
-  }
-  .surface {
-    display: flex;
-    flex: 1 1 auto;
-    min-height: 0;
-    min-width: 0;
-    flex-direction: column;
-    overflow: hidden;
   }
   .grid-wrap {
     flex: 1 1 auto;
@@ -138,11 +175,6 @@ const styles = css`
     color: #0f6cbd;
     box-shadow: 0 -1px 0 #0f6cbd inset;
   }
-  .status {
-    margin-inline-start: auto;
-    color: #69717c;
-    font-size: 12px;
-  }
   .editor {
     box-sizing: border-box;
     width: 100%;
@@ -158,29 +190,42 @@ const styles = css`
 `;
 
 const template = html<DocenWorkbook>`
-  <div class="toolbar" part="toolbar">
-    <button type="button" data-action="open">Open</button>
-    <button type="button" data-action="save">Save</button>
-    <button type="button" data-action="undo" disabled>Undo</button>
-    <button type="button" data-action="redo" disabled>Redo</button>
-    <input class="name-box" data-role="name" aria-label="Cell reference" value="A1" />
-    <input
-      class="formula"
-      data-role="formula"
-      aria-label="Formula bar"
-      placeholder="Enter value or formula"
-    />
-    <input data-role="file" type="file" accept=".xlsx" hidden />
-    <span class="status" data-role="status">Open an XLSX workbook</span>
-  </div>
-  <div class="surface">
-    <div class="grid-wrap" data-role="grid">
-      <div class="canvas-surface" data-role="canvas" tabindex="0" aria-label="Worksheet"></div>
-    </div>
-  </div>
-  <div class="sheets" data-role="sheets">
-    <button type="button" data-action="add-sheet" aria-label="Add worksheet">+</button>
-  </div>
+  <docen-workspace>
+    <docen-title-bar slot="header">
+      <div slot="start" class="header-controls">
+        <strong>Excel</strong>
+        <button type="button" data-action="open">Open</button>
+        <button type="button" data-action="save">Save</button>
+        <button type="button" data-action="undo" disabled>Undo</button>
+        <button type="button" data-action="redo" disabled>Redo</button>
+        <span class="filename" data-role="filename">Workbook</span>
+      </div>
+    </docen-title-bar>
+    <docen-ribbon slot="ribbon">
+      <docen-ribbon-panel value="workbook" data-active>
+        <input class="name-box" data-role="name" aria-label="Cell reference" value="A1" />
+        <span>fx</span>
+        <input
+          class="formula"
+          data-role="formula"
+          aria-label="Formula bar"
+          placeholder="Enter value or formula"
+        />
+      </docen-ribbon-panel>
+    </docen-ribbon>
+    <docen-document-area>
+      <div class="surface">
+        <div class="grid-wrap" data-role="grid">
+          <div class="canvas-surface" data-role="canvas" tabindex="0" aria-label="Worksheet"></div>
+        </div>
+        <div class="sheets" data-role="sheets">
+          <button type="button" data-action="add-sheet" aria-label="Add worksheet">+</button>
+        </div>
+      </div>
+    </docen-document-area>
+    <span slot="status" class="status" data-role="status">Open an XLSX workbook</span>
+  </docen-workspace>
+  <input data-role="file" type="file" accept=".xlsx" hidden />
 `;
 
 /** `<docen-workbook>` — a workbook editor backed by `WorkbookOptions`. */
@@ -191,6 +236,7 @@ class DocenWorkbook extends FASTElement {
   #workbook: WorkbookOptions | null = null;
   #sheetIndex = 0;
   #selected = { row: 1, column: 1 };
+  #openGeneration = 0;
   #history: CellEdit[] = [];
   #redo: CellEdit[] = [];
   #app: LeaferApp | null = null;
@@ -248,26 +294,34 @@ class DocenWorkbook extends FASTElement {
   }
 
   setContent(content: WorkbookOptions): void {
+    this.#openGeneration++;
+    this.#discardCellEdit();
     this.#workbook = structuredClone(content);
-    this.#sheetIndex = 0;
+    this.#sheetIndex = this.#firstVisibleSheetIndex(content) ?? 0;
     this.#selected = { row: 1, column: 1 };
     this.#clearHistory();
+    const filename = this.shadowRoot?.querySelector<HTMLElement>('[data-role="filename"]');
+    if (filename) filename.textContent = this.filename ?? "Workbook";
     this.#render();
     this.#dispatch("docen:ready");
   }
 
   async openXLSX(input: WorkbookInput): Promise<void> {
+    const generation = ++this.#openGeneration;
     const data =
       input instanceof Blob
         ? new Uint8Array(await input.arrayBuffer())
         : input instanceof ArrayBuffer
           ? new Uint8Array(input)
           : input;
-    this.setContent(await parseWorkbook(data));
+    const workbook = await parseWorkbook(data);
+    if (generation !== this.#openGeneration) return;
+    this.setContent(workbook);
   }
 
   async saveXLSX(): Promise<Uint8Array> {
     if (!this.#workbook) throw new Error("No workbook is open");
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     return generateWorkbook(this.#workbook);
   }
 
@@ -295,7 +349,8 @@ class DocenWorkbook extends FASTElement {
     const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
     if (action === "open")
       this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="file"]')?.click();
-    else if (action === "save") void this.saveAs();
+    else if (action === "save")
+      void this.saveAs().catch((error: unknown) => this.#showError(error));
     else if (action === "undo") this.#undo();
     else if (action === "redo") this.#redoEdit();
     else if (action === "add-sheet") this.#addSheet();
@@ -316,12 +371,13 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (target instanceof HTMLInputElement || !this.#workbook) return;
-    if (event.ctrlKey && event.key.toLowerCase() === "z") {
+    const primaryModifier = event.ctrlKey || event.metaKey;
+    if (primaryModifier && event.key.toLowerCase() === "z") {
       event.preventDefault();
       this.#undo();
       return;
     }
-    if (event.ctrlKey && event.key.toLowerCase() === "y") {
+    if (primaryModifier && event.key.toLowerCase() === "y") {
       event.preventDefault();
       this.#redoEdit();
       return;
@@ -341,7 +397,7 @@ class DocenWorkbook extends FASTElement {
     if (target.dataset.role === "name") {
       const parsed = parseA1Cell(target.value.trim().toUpperCase());
       if (parsed) {
-        this.#selected = { row: parsed.row, column: parsed.col };
+        this.#selected = this.#selectionOf({ row: parsed.row, column: parsed.col });
         this.#updateSelection();
       } else {
         target.value = this.#selectedReference();
@@ -349,7 +405,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (target.dataset.role !== "file" || !target.files?.[0]) return;
-    void this.openXLSX(target.files[0]);
+    void this.openXLSX(target.files[0]).catch((error: unknown) => this.#showError(error));
     target.value = "";
   };
 
@@ -362,7 +418,7 @@ class DocenWorkbook extends FASTElement {
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    this.#selected = cell;
+    this.#selected = this.#selectionOf(cell);
     this.#updateSelection();
     this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
   };
@@ -370,13 +426,14 @@ class DocenWorkbook extends FASTElement {
   #onCanvasDoubleClick = (event: MouseEvent): void => {
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
-    this.#selected = cell;
+    this.#selected = this.#selectionOf(cell);
     this.#updateSelection();
     this.#startCellEdit();
   };
 
   #selectSheet(index: number): void {
-    if (!this.#workbook?.worksheets?.[index]) return;
+    const sheet = this.#workbook?.worksheets?.[index];
+    if (!sheet || (sheet.state !== undefined && sheet.state !== "visible")) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     this.#sheetIndex = index;
     this.#selected = { row: 1, column: 1 };
@@ -428,22 +485,46 @@ class DocenWorkbook extends FASTElement {
   #writeCell(entry: string): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
+    const rowsPresent = sheet.rows !== undefined;
+    const rowIndex = (sheet.rows ?? []).findIndex(
+      (row, index) => (row.rowNumber ?? index + 1) === this.#selected.row,
+    );
+    const rowCreated = rowIndex < 0;
+    const cellsPresent = rowIndex >= 0 && sheet.rows![rowIndex]!.cells !== undefined;
     const existing = this.#findCell(sheet, this.#selected.row, this.#selected.column);
+    if (existing && entry === this.#entryOf(existing)) {
+      this.#discardCellEdit();
+      this.#render();
+      return;
+    }
     if (!existing && entry.trim() === "") {
       this.#discardCellEdit();
       this.#render();
       return;
     }
     const cell = existing ?? this.#cellAt(sheet, this.#selected.row, this.#selected.column);
-    const before = structuredClone(cell);
+    const row = sheet.rows!.find(
+      (item, index) => (item.rowNumber ?? index + 1) === this.#selected.row,
+    )!;
+    const before = existing ? structuredClone(cell) : null;
     this.#applyEntry(cell, entry);
     const after = structuredClone(cell);
-    if (JSON.stringify(before) === JSON.stringify(after)) {
+    if (before && JSON.stringify(before) === JSON.stringify(after)) {
       this.#discardCellEdit();
       this.#render();
       return;
     }
-    this.#history.push({ cell, before, after });
+    this.#history.push({
+      sheet,
+      row,
+      cell,
+      before,
+      after,
+      rowCreated,
+      cellCreated: existing === undefined,
+      rowsPresent,
+      cellsPresent,
+    });
     this.#redo = [];
     this.#discardCellEdit();
     this.#render();
@@ -453,7 +534,17 @@ class DocenWorkbook extends FASTElement {
   #undo(): void {
     const edit = this.#history.pop();
     if (!edit) return;
-    this.#restoreCell(edit.cell, edit.before);
+    if (edit.cellCreated) {
+      edit.row.cells = edit.row.cells?.filter((cell) => cell !== edit.cell);
+      if (edit.rowCreated) {
+        edit.sheet.rows = edit.sheet.rows?.filter((row) => row !== edit.row);
+        if (!edit.rowsPresent) delete edit.sheet.rows;
+      } else if (!edit.cellsPresent) {
+        delete edit.row.cells;
+      }
+    } else if (edit.before) {
+      this.#restoreCell(edit.cell, edit.before);
+    }
     this.#redo.push(edit);
     this.#render();
     this.#dispatch("docen:change");
@@ -462,6 +553,12 @@ class DocenWorkbook extends FASTElement {
   #redoEdit(): void {
     const edit = this.#redo.pop();
     if (!edit) return;
+    if (edit.rowCreated && !edit.sheet.rows?.includes(edit.row)) {
+      (edit.sheet.rows ??= []).push(edit.row);
+    }
+    if (edit.cellCreated && !edit.row.cells?.includes(edit.cell)) {
+      (edit.row.cells ??= []).push(edit.cell);
+    }
     this.#restoreCell(edit.cell, edit.after);
     this.#history.push(edit);
     this.#render();
@@ -479,11 +576,36 @@ class DocenWorkbook extends FASTElement {
   }
 
   #moveSelection(rowDelta: number, columnDelta: number): void {
+    const range = this.activeSheet
+      ? this.#mergeContaining(this.activeSheet, this.#selected.row, this.#selected.column)
+      : undefined;
+    const row =
+      rowDelta > 0
+        ? (range?.endRow ?? this.#selected.row) + 1
+        : rowDelta < 0
+          ? (range?.startRow ?? this.#selected.row) - 1
+          : this.#selected.row;
+    const column =
+      columnDelta > 0
+        ? (range?.endColumn ?? this.#selected.column) + 1
+        : columnDelta < 0
+          ? (range?.startColumn ?? this.#selected.column) - 1
+          : this.#selected.column;
     this.#selected = {
-      row: Math.max(1, this.#selected.row + rowDelta),
-      column: Math.max(1, this.#selected.column + columnDelta),
+      row: Math.max(1, row),
+      column: Math.max(1, column),
     };
+    this.#selected = this.#selectionOf(this.#selected);
     this.#updateSelection();
+  }
+
+  #selectionOf(cell: { row: number; column: number }): { row: number; column: number } {
+    const range = this.activeSheet
+      ? this.#mergeContaining(this.activeSheet, cell.row, cell.column)
+      : undefined;
+    return range
+      ? { row: range.startRow, column: range.startColumn }
+      : { row: cell.row, column: cell.column };
   }
 
   #render(): void {
@@ -493,9 +615,12 @@ class DocenWorkbook extends FASTElement {
     const grid = root.querySelector<HTMLElement>('[data-role="grid"]');
     const tabs = root.querySelector<HTMLElement>('[data-role="sheets"]');
     if (!grid || !tabs) return;
+    const filename = root.querySelector<HTMLElement>('[data-role="filename"]');
+    if (filename) filename.textContent = this.filename ?? "Workbook";
     tabs.querySelectorAll("[data-sheet]").forEach((tab) => tab.remove());
     this.#renderGrid(sheet);
     for (const [index, item] of (this.#workbook?.worksheets ?? []).entries()) {
+      if (item.state !== undefined && item.state !== "visible") continue;
       const tab = document.createElement("button");
       tab.type = "button";
       tab.className = "sheet-tab";
@@ -629,7 +754,7 @@ class DocenWorkbook extends FASTElement {
             strokeWidth: selected ? 2 : 1,
           }),
         );
-        const text = this.#displayOf(cell);
+        const text = this.#displayOf(cell, style);
         if (text)
           tree.add(
             new Text({
@@ -637,7 +762,7 @@ class DocenWorkbook extends FASTElement {
               y: y + 5,
               text,
               fill: cell.formula ? "#215e9b" : this.#textColorOf(style),
-              fontSize: style?.font?.size ?? 13,
+              fontSize: ptToPx(style?.font?.size ?? 11),
               fontFamily: style?.font?.font,
               fontWeight: style?.font?.bold ? "bold" : "normal",
               fontStyle: style?.font?.italic ? "italic" : "normal",
@@ -689,6 +814,13 @@ class DocenWorkbook extends FASTElement {
     return { rows, columns };
   }
 
+  #firstVisibleSheetIndex(workbook: WorkbookOptions): number | undefined {
+    const index = workbook.worksheets?.findIndex(
+      (sheet) => sheet.state === undefined || sheet.state === "visible",
+    );
+    return index === undefined || index < 0 ? undefined : index;
+  }
+
   #metricsOf(sheet: WorksheetOptions | null): {
     headerHeight: number;
     width: number;
@@ -731,7 +863,10 @@ class DocenWorkbook extends FASTElement {
   #columnWidthOf(sheet: WorksheetOptions | null, column: number): number {
     const definition = sheet?.columns?.find((item) => column >= item.min && column <= item.max);
     if (definition?.hidden) return 0;
-    if (definition?.width !== undefined) return Math.max(24, Math.round(definition.width * 8));
+    if (definition?.width !== undefined) {
+      const width = Math.floor(((256 * definition.width + Math.floor(128 / 7)) / 256) * 7);
+      return Math.max(24, width);
+    }
     return COLUMN_WIDTH;
   }
 
@@ -794,8 +929,33 @@ class DocenWorkbook extends FASTElement {
       font: xf.fontId === undefined ? undefined : this.#workbook?.fonts?.[xf.fontId],
       fill: xf.fillId === undefined ? undefined : this.#workbook?.fills?.[xf.fillId],
       border: xf.borderId === undefined ? undefined : this.#workbook?.borders?.[xf.borderId],
+      numFmt: this.#numberFormatOf(xf.numFmtId),
       alignment: xf.alignment,
     };
+  }
+
+  #numberFormatOf(id: number | undefined): string | undefined {
+    if (id === undefined) return undefined;
+    const custom = this.#workbook?.numFmts?.find((item) => item.numFmtId === id)?.formatCode;
+    if (custom) return custom;
+    return {
+      0: "0",
+      1: "0",
+      2: "0.00",
+      3: "#,##0",
+      4: "#,##0.00",
+      9: "0%",
+      10: "0.00%",
+      14: "m/d/yy",
+      15: "d-mmm-yy",
+      16: "d-mmm",
+      17: "mmm-yy",
+      18: "h:mm AM/PM",
+      19: "h:mm:ss AM/PM",
+      20: "h:mm",
+      21: "h:mm:ss",
+      22: "m/d/yy h:mm",
+    }[id];
   }
 
   #colorOf(color: CellColor | undefined, fallback: string): string {
@@ -908,20 +1068,97 @@ class DocenWorkbook extends FASTElement {
     return this.#displayOf(cell);
   }
 
-  #displayOf(cell: CellOptions): string {
+  #displayOf(cell: CellOptions, style?: CellStyle): string {
     const value = cell.value;
     if (value === null || value === undefined) return "";
-    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    if (value instanceof Date) return this.#formatDate(value, style?.numFmt);
+    if (typeof value === "number") return this.#formatNumber(value, style?.numFmt);
     if (typeof value === "object")
       return value.text ?? value.runs?.map((run) => run.text).join("") ?? "";
     return String(value);
   }
 
+  #formatDate(value: Date, format?: string): string {
+    if (!format) return value.toISOString().slice(0, 10);
+    const hour24 = value.getUTCHours();
+    const hour12 = hour24 % 12 || 12;
+    const month = value.getUTCMonth() + 1;
+    const day = value.getUTCDate();
+    const year = value.getUTCFullYear();
+    const minute = value.getUTCMinutes();
+    const second = value.getUTCSeconds();
+    const monthNames = [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December",
+    ];
+    const shortMonthNames = monthNames.map((name) => name.slice(0, 3));
+    const pad = (number: number): string => String(number).padStart(2, "0");
+    const meridiem = hour24 < 12 ? "AM" : "PM";
+    const tokens: Array<[RegExp, string]> = [
+      [/AM\/PM/gi, meridiem],
+      [/yyyy/gi, String(year)],
+      [/mmmm/gi, monthNames[month - 1] ?? ""],
+      [/mmm/gi, shortMonthNames[month - 1] ?? ""],
+      [/yy/gi, String(year).slice(-2)],
+      [/dd/gi, pad(day)],
+      [/d/gi, String(day)],
+      [/hh/gi, pad(hour12)],
+      [/h/gi, String(hour12)],
+      [/ss/gi, pad(second)],
+      [/s/gi, String(second)],
+      [/mm/gi, pad(minute)],
+      [/m/gi, String(month)],
+    ];
+    const replacements: string[] = [];
+    let output = format;
+    for (const [pattern, replacement] of tokens) {
+      const marker = `@{${replacements.length}}@`;
+      output = output.replace(pattern, marker);
+      replacements.push(replacement);
+    }
+    return output.replace(
+      /@\{(\d+)\}@/g,
+      (_match, index: string) => replacements[Number(index)] ?? "",
+    );
+  }
+
+  #formatNumber(value: number, format?: string): string {
+    if (!format) return String(value);
+    const percent = format.includes("%");
+    const source = percent ? value * 100 : value;
+    const decimal = format.match(/\.([0#]+)/)?.[1]?.length ?? 0;
+    const grouped = format.includes(",");
+    return (
+      source.toLocaleString("en-US", {
+        useGrouping: grouped,
+        minimumFractionDigits: decimal,
+        maximumFractionDigits: decimal,
+      }) + (percent ? "%" : "")
+    );
+  }
+
   #applyEntry(cell: CellOptions, entry: string): void {
     const reference = cell.reference ?? this.#selectedReference();
     const value = entry.trim();
+    if (value.startsWith("=")) {
+      cell.reference = reference;
+      cell.formula =
+        typeof cell.formula === "object"
+          ? { ...cell.formula, formula: value.slice(1) }
+          : value.slice(1);
+      return;
+    }
     delete cell.formula;
-    delete cell.value;
     delete cell.valueRaw;
     delete cell.inlineValueRaw;
     delete cell.cachedValueTypeRaw;
@@ -929,27 +1166,20 @@ class DocenWorkbook extends FASTElement {
     delete cell.typeRaw;
     delete cell.inline;
     delete cell.sharedIndex;
-    if (value.startsWith("=")) {
-      cell.reference = reference;
-      cell.formula = value.slice(1);
-      return;
-    }
+    cell.reference = reference;
     if (value === "") {
-      cell.reference = reference;
+      delete cell.value;
       return;
     }
     if (value === "TRUE") {
-      cell.reference = reference;
       cell.value = true;
       return;
     }
     if (value === "FALSE") {
-      cell.reference = reference;
       cell.value = false;
       return;
     }
     const number = Number(value);
-    cell.reference = reference;
     cell.value = Number.isFinite(number) ? number : entry;
   }
 
@@ -961,6 +1191,11 @@ class DocenWorkbook extends FASTElement {
         detail: name === "docen:change" ? { dirty: true } : undefined,
       }),
     );
+  }
+
+  #showError(error: unknown): void {
+    const status = this.shadowRoot?.querySelector<HTMLElement>('[data-role="status"]');
+    if (status) status.textContent = error instanceof Error ? error.message : String(error);
   }
 
   #updateSelection(): void {

@@ -111,7 +111,7 @@ function wordUnitsForward(text: string, offset: number): number {
  *  time: its editor, map, and render schedule live beside the main story's,
  *  and every input handler routes through the active one. */
 export type StoryKind = "header" | "footer";
-export type StorySlot = "default" | "first" | "even";
+export type StorySlot = "default" | "first" | "even" | "odd";
 
 export interface EditBridgeStory {
   /** Live furniture geometry for a page — null when the doc has no
