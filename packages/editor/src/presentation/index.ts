@@ -83,6 +83,7 @@ import {
   bodyParagraphsOf,
   cellParagraphsOf,
   cellTextOf,
+  mergedCellParagraphsOf,
   childRunsOf,
   deleteSlideAt,
   nonVisualOf,
@@ -5189,11 +5190,7 @@ class DocenPresentation extends AddinHost {
     const fromRow = Math.min(...slots.map((slot) => slot.row));
     const target = slots.find((slot) => slot.row === fromRow && slot.col === fromCol);
     if (slots.length < 2 || !target) return;
-    const text = slots
-      .filter((slot) => slot.cell !== target.cell)
-      .map((slot) => cellTextOf(slot.cell))
-      .filter(Boolean)
-      .join("\n");
+    const paragraphs = mergedCellParagraphsOf(slots.map((slot) => slot.cell));
     const removed = new Set(slots.filter((slot) => slot.cell !== target.cell).map((s) => s.cell));
     this.#mutateSelectedTable((table) => {
       for (const row of table.rows) row.cells = row.cells.filter((cell) => !removed.has(cell));
@@ -5203,7 +5200,8 @@ class DocenPresentation extends AddinHost {
       else delete target.cell.columnSpan;
       if (toRow > fromRow) target.cell.rowSpan = toRow - fromRow + 1;
       else delete target.cell.rowSpan;
-      if (text) writeText({ kind: "cell", cell: target.cell }, text);
+      target.cell.children = paragraphs;
+      delete target.cell.text;
     });
     this.#tableAnchor = { row: target.row, col: target.col };
     this.#setTableSelection({

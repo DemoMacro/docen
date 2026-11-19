@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   cellTextOf,
+  mergedCellParagraphsOf,
   deleteSlideAt,
   duplicateSlideAt,
   firstRunSizeOf,
@@ -367,6 +368,35 @@ describe("cellTextOf / writeCellText", () => {
     const cell = cellOf([]);
     writeCellText(cell, "");
     expect(cellTextOf(cell)).toBe("");
+  });
+});
+
+describe("mergedCellParagraphsOf", () => {
+  it("preserves paragraph and run formatting across cells", () => {
+    const firstParagraph = {
+      properties: { alignment: "center", level: 1 },
+      children: [{ text: "first", bold: true, size: 24 }],
+    };
+    const secondParagraph = {
+      properties: { alignment: "right" },
+      children: [{ text: "second", italic: true, font: "Aptos" }],
+    };
+    const cells = [cellOf([firstParagraph]), cellOf([secondParagraph])];
+
+    const merged = mergedCellParagraphsOf(cells);
+
+    expect(merged).toEqual([
+      {
+        properties: { alignment: "center", level: 1 },
+        children: [{ text: "first", bold: true, size: 24 }],
+      },
+      {
+        properties: { alignment: "right" },
+        children: [{ text: "second", italic: true, font: "Aptos" }],
+      },
+    ]);
+    expect(merged[0]).not.toBe(firstParagraph);
+    expect(merged[0]!.children![0]).not.toBe(firstParagraph.children[0]);
   });
 });
 

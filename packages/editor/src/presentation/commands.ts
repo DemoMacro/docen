@@ -116,6 +116,12 @@ export function cellParagraphsOf(cell: TableCellOptions): ParagraphDescriptorOpt
   return paragraphsOf(paragraphs as ParagraphDescriptorOptions[]);
 }
 
+export function mergedCellParagraphsOf(
+  cells: readonly TableCellOptions[],
+): ParagraphDescriptorOptions[] {
+  return cells.flatMap((cell) => structuredClone(cellParagraphsOf(cell)));
+}
+
 /** Word's toggle: a flag every run already carries is cleared, otherwise it
  *  is applied. No runs — no change. */
 export function toggleRunFlag(
