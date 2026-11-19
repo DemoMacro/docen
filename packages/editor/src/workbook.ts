@@ -1453,7 +1453,13 @@ class DocenWorkbook extends FASTElement {
         const selected =
           this.#mergeContains(range, this.#selected.row, this.#selected.column) ||
           (this.#selected.row === row && this.#selected.column === column);
-        const style = this.#styleOf(cell, sheet, row, column);
+        const style = this.#conditionalStyleOf(
+          sheet,
+          row,
+          column,
+          cell,
+          this.#styleOf(cell, sheet, row, column),
+        );
         tree.add(
           new Rect({
             x,
@@ -1789,6 +1795,96 @@ class DocenWorkbook extends FASTElement {
       this.#styleValue(row?.style),
       this.#styleValue(cell.style),
     );
+  }
+
+  #conditionalStyleOf(
+    sheet: WorksheetOptions,
+    row: number,
+    column: number,
+    cell: CellOptions,
+    base: CellStyle | undefined,
+  ): CellStyle | undefined {
+    const rules = (sheet.conditionalFormats ?? [])
+      .filter((format) =>
+        format.sqref.split(/\s+/).some((reference) => {
+          const range = this.#parseRange(reference);
+          return (
+            range !== undefined &&
+            row >= range.startRow &&
+            row <= range.endRow &&
+            column >= range.startColumn &&
+            column <= range.endColumn
+          );
+        }),
+      )
+      .flatMap((format) => format.rules)
+      .sort(
+        (left, right) =>
+          (left.priority ?? Number.MAX_SAFE_INTEGER) - (right.priority ?? Number.MAX_SAFE_INTEGER),
+      );
+    let style = base;
+    for (const rule of rules) {
+      if (!this.#conditionalRuleMatches(rule, cell)) continue;
+      const dxf = rule.dxfId === undefined ? undefined : this.#workbook?.dxfs?.[rule.dxfId];
+      if (dxf) {
+        style = this.#mergeStyles(style, {
+          font: dxf.font,
+          fill: dxf.fill,
+          border: dxf.border,
+          alignment: dxf.alignment,
+          numFmt: typeof dxf.numFmt === "string" ? dxf.numFmt : dxf.numFmt?.formatCode,
+        });
+      }
+      if (rule.stopIfTrue) break;
+    }
+    return style;
+  }
+
+  #conditionalRuleMatches(
+    rule: NonNullable<WorksheetOptions["conditionalFormats"]>[number]["rules"][number],
+    cell: CellOptions,
+  ): boolean {
+    const value = cell.value;
+    const numericValue = typeof value === "number" ? value : Number(value);
+    const formulaValue = (index: number): number | string | undefined => {
+      const formula = rule.formulas?.[index]?.trim().replace(/^=/, "");
+      if (!formula) return undefined;
+      const numeric = Number(formula);
+      return Number.isFinite(numeric) ? numeric : formula.replace(/^"|"$/g, "");
+    };
+    if (rule.type === "containsText") {
+      const text = this.#displayOf(cell).toLocaleLowerCase();
+      const expected = (rule.text ?? String(formulaValue(0) ?? "")).toLocaleLowerCase();
+      if (!expected) return false;
+      if (rule.operator === "notContains") return !text.includes(expected);
+      if (rule.operator === "beginsWith") return text.startsWith(expected);
+      if (rule.operator === "endsWith") return text.endsWith(expected);
+      return text.includes(expected);
+    }
+    if (rule.type !== "cellIs" || !Number.isFinite(numericValue)) return false;
+    const first = formulaValue(0);
+    const second = formulaValue(1);
+    if (typeof first !== "number") return false;
+    switch (rule.operator) {
+      case "lessThan":
+        return numericValue < first;
+      case "lessThanOrEqual":
+        return numericValue <= first;
+      case "equal":
+        return numericValue === first;
+      case "notEqual":
+        return numericValue !== first;
+      case "greaterThanOrEqual":
+        return numericValue >= first;
+      case "greaterThan":
+        return numericValue > first;
+      case "between":
+        return typeof second === "number" && numericValue >= first && numericValue <= second;
+      case "notBetween":
+        return typeof second === "number" && (numericValue < first || numericValue > second);
+      default:
+        return false;
+    }
   }
 
   #numberFormatOf(id: number | undefined): string | undefined {
