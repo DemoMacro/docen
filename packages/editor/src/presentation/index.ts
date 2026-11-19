@@ -4189,6 +4189,7 @@ class DocenPresentation extends AddinHost {
     const child = host?.children?.[sel?.child ?? -1];
     const nv = child ? nonVisualOf(child) : null;
     if (!host || !nv) return;
+    const beforeName = nv.name;
     const taken = new Set(
       (host.children ?? [])
         .map((c) => nonVisualOf(c)?.name?.trim())
@@ -4198,7 +4199,6 @@ class DocenPresentation extends AddinHost {
     if (!name) {
       let n = (sel?.child ?? 0) + 1;
       while (taken.has((name = `Shape ${n}`))) n++;
-      nv.name = name;
     }
     const before = host.animations;
     const entries = Array.isArray(before) ? before : [];
@@ -4216,13 +4216,22 @@ class DocenPresentation extends AddinHost {
     }
     if (after.length === 0) after = undefined;
     if (JSON.stringify(before) === JSON.stringify(after)) return;
-    const restore = (value: SlideAnimation[] | string | undefined): void => {
+    const restore = (
+      value: SlideAnimation[] | string | undefined,
+      objectName: string | undefined,
+    ): void => {
       if (value === undefined) delete host.animations;
       else host.animations = structuredClone(value);
+      if (objectName === undefined) delete nv.name;
+      else nv.name = objectName;
+      if (this.#rightPane === "animation") this.#renderAnimationPane();
     };
-    this.#pushEdit({ undo: () => restore(before), redo: () => restore(after) });
-    restore(after);
-    if (this.#rightPane === "animation") this.#renderAnimationPane();
+    const afterName = name;
+    restore(after, afterName);
+    this.#pushEdit({
+      undo: () => restore(before, beforeName),
+      redo: () => restore(after, afterName),
+    });
   }
 
   /** Animation Pane timing controls: PowerPoint's Start / Duration / Delay
@@ -4250,8 +4259,8 @@ class DocenPresentation extends AddinHost {
       entries[index] = structuredClone(next);
       this.#renderAnimationPane();
     };
-    this.#pushEdit({ undo: () => restore(before), redo: () => restore(after) });
     restore(after);
+    this.#pushEdit({ undo: () => restore(before), redo: () => restore(after) });
   }
 
   // ── Slide show ───────────────────────────────────────────────────────────
@@ -4760,8 +4769,8 @@ class DocenPresentation extends AddinHost {
       host.animations = structuredClone(value);
       this.#renderAnimationPane();
     };
-    this.#pushEdit({ undo: () => restore(before), redo: () => restore(after) });
     restore(after);
+    this.#pushEdit({ undo: () => restore(before), redo: () => restore(after) });
   }
 
   /** Remove one animation entry; a named target stays in the deck because
@@ -4778,8 +4787,8 @@ class DocenPresentation extends AddinHost {
       else host.animations = structuredClone(value);
       this.#renderAnimationPane();
     };
-    this.#pushEdit({ undo: () => restore(before), redo: () => restore(after) });
     restore(after);
+    this.#pushEdit({ undo: () => restore(before), redo: () => restore(after) });
   }
 
   readonly #onSelectListClick = (event: Event): void => {
