@@ -278,6 +278,9 @@ class DocenWorkbook extends FASTElement {
       ?.querySelector<HTMLInputElement>('[data-role="formula"]')
       ?.addEventListener("change", this.#onFormulaChange);
     this.shadowRoot
+      ?.querySelector<HTMLInputElement>('[data-role="formula"]')
+      ?.addEventListener("keydown", this.#onFormulaKeyDown);
+    this.shadowRoot
       ?.querySelector<HTMLElement>("docen-status-bar")
       ?.addEventListener("zoom:change", this.#onZoomChange);
     this.#render();
@@ -305,6 +308,9 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot
       ?.querySelector<HTMLInputElement>('[data-role="formula"]')
       ?.removeEventListener("change", this.#onFormulaChange);
+    this.shadowRoot
+      ?.querySelector<HTMLInputElement>('[data-role="formula"]')
+      ?.removeEventListener("keydown", this.#onFormulaKeyDown);
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-status-bar")
       ?.removeEventListener("zoom:change", this.#onZoomChange);
@@ -680,6 +686,21 @@ class DocenWorkbook extends FASTElement {
   #onFormulaChange = (event: Event): void => {
     const target = event.target;
     if (target instanceof HTMLInputElement) this.#writeCell(target.value);
+  };
+
+  #onFormulaKeyDown = (event: KeyboardEvent): void => {
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLInputElement)) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      this.#writeCell(target.value);
+      this.#moveSelection(1, 0);
+      this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      this.#updateFormulaBar();
+      this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
+    }
   };
 
   #onCanvasPointerDown = (event: PointerEvent): void => {

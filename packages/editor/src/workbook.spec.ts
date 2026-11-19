@@ -405,6 +405,46 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("commits a formula-bar edit with Enter", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "before" }] }] }],
+    });
+
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    formula!.value = "after";
+    formula!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      value: "after",
+    });
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "A2",
+    );
+    expect(editor.shadowRoot?.activeElement).toBe(
+      editor.shadowRoot?.querySelector('[data-role="canvas"]'),
+    );
+    editor.remove();
+  });
+
+  it("restores the selected cell in the formula bar with Escape", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "before" }] }] }],
+    });
+
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    formula!.value = "discarded";
+    formula!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+    expect(formula!.value).toBe("before");
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe("before");
+    editor.remove();
+  });
+
   it("returns an isolated content snapshot", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
