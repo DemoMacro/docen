@@ -78,34 +78,39 @@ export interface VmlTextBlock {
 export function vmlTextBlocks(value: unknown): VmlTextBlock[] {
   const content = textboxContentOf(value);
   if (!content) return [];
-  const paragraphs = [...content.matchAll(/<w:p\b[^>]*>([\s\S]*?)<\/w:p>/g)].map(
-    (match) => match[1] ?? "",
-  );
+  const paragraphs = [
+    ...content.matchAll(/<(?:[-\w.]+:)?p\b[^>]*>([\s\S]*?)<\/(?:[-\w.]+:)?p\s*>/g),
+  ].map((match) => match[1] ?? "");
   const sources = paragraphs.length > 0 ? paragraphs : [content];
   return sources.map((source) => ({ runs: vmlTextRuns(source) }));
 }
 
 function vmlTextRuns(xml: string): VmlTextRun[] {
-  const runXml = [...xml.matchAll(/<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g)].map((match) => match[1] ?? "");
+  const runXml = [...xml.matchAll(/<(?:[-\w.]+:)?r\b[^>]*>([\s\S]*?)<\/(?:[-\w.]+:)?r\s*>/g)].map(
+    (match) => match[1] ?? "",
+  );
   const sources = runXml.length > 0 ? runXml : [xml];
   return sources.flatMap((source) => {
     const text = [
-      ...source.matchAll(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>|<w:tab\b[^>]*\/>|<w:br\b[^>]*\/>/g),
+      ...source.matchAll(
+        /<(?:[-\w.]+:)?t\b[^>]*>([\s\S]*?)<\/(?:[-\w.]+:)?t\s*>|<(?:[-\w.]+:)?tab\b[^>]*\/>|<(?:[-\w.]+:)?br\b[^>]*\/>/g,
+      ),
     ]
       .map((match) =>
         match[1] !== undefined
           ? unescapeXml(match[1])
-          : match[0].startsWith("<w:tab")
+          : /<(?:[-\w.]+:)?tab\b/.test(match[0])
             ? "\t"
             : "\n",
       )
       .join("");
-    if (text === "" && !/<w:t\b/.test(source)) return [];
-    const properties = /<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/.exec(source)?.[1] ?? source;
-    const color = /<w:color\b[^>]*w:val="([^"]+)"/.exec(properties)?.[1];
-    const sizeValue = /<w:sz\b[^>]*w:val="([\d.]+)"/.exec(properties)?.[1];
-    const underline = /<w:u\b([^>]*)\/?\s*>/.exec(properties);
-    const underlineValue = underline?.[1]?.match(/w:val="([^"]+)"/)?.[1];
+    if (text === "" && !/<(?:[-\w.]+:)?t\b/.test(source)) return [];
+    const properties =
+      /<(?:[-\w.]+:)?rPr\b[^>]*>([\s\S]*?)<\/(?:[-\w.]+:)?rPr\s*>/.exec(source)?.[1] ?? source;
+    const color = /<(?:[-\w.]+:)?color\b[^>]*?(?:[-\w.]+:)?val="([^"]+)"/.exec(properties)?.[1];
+    const sizeValue = /<(?:[-\w.]+:)?sz\b[^>]*?(?:[-\w.]+:)?val="([\d.]+)"/.exec(properties)?.[1];
+    const underline = /<(?:[-\w.]+:)?u\b([^>]*)\/?\s*>/.exec(properties);
+    const underlineValue = underline?.[1]?.match(/(?:[-\w.]+:)?val="([^"]+)"/)?.[1];
     return [
       {
         text,
@@ -120,9 +125,9 @@ function vmlTextRuns(xml: string): VmlTextRun[] {
 }
 
 function xmlOnOff(xml: string, name: string): boolean {
-  const match = new RegExp(`<w:${name}\\b([^>]*)\\/?\\s*>`).exec(xml);
+  const match = new RegExp(`<(?:[-\\w.]+:)?${name}\\b([^>]*)\\/?\\s*>`).exec(xml);
   if (!match) return false;
-  const value = match[1]?.match(/w:val="([^"]+)"/)?.[1];
+  const value = match[1]?.match(/(?:[-\w.]+:)?val="([^"]+)"/)?.[1];
   return value !== "0" && value !== "false" && value !== "off";
 }
 

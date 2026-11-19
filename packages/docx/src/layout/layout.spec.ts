@@ -1201,6 +1201,79 @@ describe("projectDocument style cascade", () => {
     expect(paragraph.inline).toHaveLength(0);
   });
 
+  it("projects a VML rect textbox at its paragraph anchor", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      rect: {
+                        style: {
+                          position: "absolute",
+                          marginLeft: "12pt",
+                          marginTop: "6pt",
+                          width: "48pt",
+                          height: "24pt",
+                        },
+                        textbox: {
+                          txbxContent: "<w:p><w:r><w:t>rect textbox</w:t></w:r></w:p>",
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.inline).toHaveLength(0);
+    expect(paragraph.drawings?.[0]).toMatchObject({
+      members: [{ kind: "textBox", preset: "rect", blocks: [{}] }],
+    });
+  });
+
+  it("keeps explicitly non-absolute VML textbox text in flow", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      shape: {
+                        style: { position: "relative", width: "48pt", height: "24pt" },
+                        textbox: {
+                          txbxContent:
+                            "<x:p><x:r><x:rPr><x:b/></x:rPr><x:t>inline textbox</x:t></x:r></x:p>",
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.drawings ?? []).toHaveLength(0);
+    expect(paragraph.inline).toMatchObject([
+      { kind: "text", text: "inline textbox", style: { bold: true } },
+    ]);
+  });
+
   it("projects an OLE object's preview image", () => {
     const { blocks } = oneSection(
       doc([

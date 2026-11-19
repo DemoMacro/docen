@@ -1366,7 +1366,7 @@ function vmlTextParagraphs(value: unknown): LayoutParagraph[] {
 /** The VML shape behind a standalone text container, if one is present. */
 function vmlTextboxShape(value: unknown): Rec | undefined {
   if (!isRecord(value)) return undefined;
-  for (const candidate of [value.shape, value.roundrect, value.oval]) {
+  for (const candidate of [value.shape, value.rect, value.roundrect, value.oval]) {
     if (isRecord(candidate) && isRecord(candidate.textbox)) return candidate;
   }
   return undefined;
@@ -1384,6 +1384,8 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
   if (leaf == null) return undefined;
   const shape = vmlTextboxShape(leaf)!;
   const style = isRecord(shape.style) ? shape.style : {};
+  const position = str(style.position)?.toLowerCase();
+  if (position != null && position !== "absolute") return undefined;
   const width = cssLength(style.width);
   const height = cssLength(style.height);
   const textBlocks = vmlTextParagraphs(shape);

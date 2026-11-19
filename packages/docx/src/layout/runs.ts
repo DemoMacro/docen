@@ -28,7 +28,7 @@ import { projectMath } from "./math";
 import { metafileMembers, pictureSrc } from "./media";
 import { romanNumeral } from "./numbering";
 import { fontAttr, toFamily, runStyleOf } from "./styles";
-import { vmlHorizontalRule, vmlTexts } from "./vml";
+import { vmlHorizontalRule, vmlTextBlocks } from "./vml";
 
 /** Word display presets merged UNDER a container's runs (explicit run props
  *  win per field): tracked insertions underline and tracked deletions strike
@@ -551,13 +551,13 @@ export function projectRuns(
           });
         } else if (Array.isArray(child.pict.children)) {
           const vml = projectVmlInline(child.pict);
-          if (vml) out.push({ kind: "picture", ...vml });
+          if (vml) {
+            out.push({ kind: "picture", ...vml });
+          } else if (hasNonAbsoluteVmlText(child.pict)) {
+            out.push(...vmlTextInline(child.pict, textStyleOf(rPr)));
+          }
         } else {
-          const texts = vmlTexts(child.pict);
-          texts.forEach((text, index) => {
-            pushText(text, rPr);
-            if (index < texts.length - 1) out.push({ kind: "break" });
-          });
+          out.push(...vmlTextInline(child.pict, textStyleOf(rPr)));
         }
       }
       if (isRecord(child.object)) {
@@ -670,4 +670,36 @@ export function projectRuns(
   };
   pushRuns(runs, {});
   return out;
+}
+
+function hasNonAbsoluteVmlText(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (!Array.isArray(value.children)) return false;
+  return value.children.some((child) => {
+    if (!isRecord(child) || "group" in child) return false;
+    return Object.values(child).some((shape) => {
+      if (!isRecord(shape) || !isRecord(shape.textbox)) return false;
+      const style = isRecord(shape.style) ? shape.style : {};
+      const position = str(style.position)?.toLowerCase();
+      return position != null && position !== "absolute";
+    });
+  });
+}
+
+function vmlTextInline(value: unknown, baseStyle: LayoutTextStyle): LayoutInline[] {
+  return vmlTextBlocks(value).flatMap((block, index, blocks) => [
+    ...block.runs.map((run): LayoutInline => ({
+      kind: "text",
+      text: run.text,
+      style: {
+        ...baseStyle,
+        ...(run.sizePx == null ? {} : { sizePx: run.sizePx }),
+        ...(run.bold ? { bold: true } : {}),
+        ...(run.italic ? { italic: true } : {}),
+        ...(run.underline ? { underline: true } : {}),
+        ...(run.color ? { color: run.color } : {}),
+      },
+    })),
+    ...(index < blocks.length - 1 ? [{ kind: "break" as const }] : []),
+  ]);
 }

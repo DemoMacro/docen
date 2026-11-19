@@ -30,6 +30,8 @@ const SCRIPT_EXCEPTIONS: Record<string, Record<string, string>> = {
     R: "ℛ",
     e: "ℯ",
     g: "ℊ",
+    l: "ℓ",
+    o: "ℴ",
   },
   fraktur: { C: "ℭ", H: "ℌ", I: "ℑ", R: "ℜ", Z: "ℨ" },
   "double-struck": {
@@ -145,13 +147,14 @@ function visualStyleOf(value: RecordValue): MathVisualStyle {
 
 function textFlow(value: string, size: number, style: MathVisualStyle = {}): MathFlow {
   const fontSize = style.sizePx ?? size;
+  const text = scriptText(value, style.script);
   return {
-    width: Math.max(fontSize * 0.5, value.length * fontSize * 0.62),
+    width: Math.max(fontSize * 0.5, Array.from(text).length * fontSize * 0.62),
     height: fontSize * 1.25,
     parts: value
       ? [
           {
-            text: scriptText(value, style.script),
+            text,
             xPx: 0,
             yPx: 0,
             fontSizePx: fontSize,
@@ -424,6 +427,17 @@ function matrixFlow(value: RecordValue, size: number): MathFlow {
   const spacing =
     spacingValue != null ? Math.max(size * 0.12, spacingValue * size * 0.01) : size * 0.35;
   const columnOffsets: number[] = [];
+  const columnAlignments: Array<string | undefined> = [];
+  const columnRules = Array.isArray(properties.columns) ? properties.columns : [];
+  for (const rule of columnRules) {
+    if (!isRecord(rule)) continue;
+    const count = numberOf(rule.count) ?? 0;
+    for (let index = 0; index < count && columnAlignments.length < columnCount; index++) {
+      columnAlignments.push(
+        typeof rule.justification === "string" ? rule.justification : undefined,
+      );
+    }
+  }
   let x = 0;
   widths.forEach((width, index) => {
     columnOffsets.push(x);
@@ -433,14 +447,7 @@ function matrixFlow(value: RecordValue, size: number): MathFlow {
     const height = Math.max(size * 1.25, ...row.map((cell) => cell.height));
     const parts: LayoutMathPart[] = [];
     row.forEach((cell, column) => {
-      const columnRules = Array.isArray(properties.columns) ? properties.columns : [];
-      let ruleEnd = 0;
-      const justification = columnRules.find((entry) => {
-        if (!isRecord(entry)) return false;
-        ruleEnd += numberOf(entry.count) ?? 0;
-        return column < ruleEnd;
-      });
-      const align = isRecord(justification) ? justification.justification : undefined;
+      const align = columnAlignments[column];
       const offset =
         align === "right"
           ? widths[column]! - cell.width
