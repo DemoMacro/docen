@@ -76,7 +76,8 @@ function walkCorpusFiles(
   return out;
 }
 
-function isCheckoutReady(root: string, destination: string): boolean {
+function isCheckoutReady(root: string, destination: string, pinned: boolean): boolean {
+  if (!pinned) return fs.existsSync(path.join(root, destination, ".git"));
   try {
     execFileSync("git", ["rev-parse", "--verify", "--quiet", "HEAD"], {
       cwd: path.join(root, destination),
@@ -113,7 +114,9 @@ export function loadCorpusSources(root: string, options: CorpusSourceOptions = {
     );
   }
 
-  const available = sources.filter((source) => isCheckoutReady(root, source.destination));
+  const available = sources.filter((source) =>
+    isCheckoutReady(root, source.destination, source.commit !== undefined),
+  );
   if (available.length < sources.length) {
     const missing = sources
       .filter((source) => !available.includes(source))

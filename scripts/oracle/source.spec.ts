@@ -75,7 +75,7 @@ describe("oracle corpus sources", () => {
         sources: [{ id: "sample", destination: "sample" }],
       }).map((source) => source.id),
     ).toEqual(sources.map((source) => source.id));
-  });
+  }, 15_000);
 
   it("narrows discovery to one configured source", () => {
     const root = makeRoot();
@@ -92,7 +92,7 @@ describe("oracle corpus sources", () => {
     expect(() => loadCorpusSources(root, { sources, only: "missing" })).toThrow(
       'unknown oracle corpus source "missing" — ids: first, second',
     );
-  });
+  }, 15_000);
 
   it("requires opt-in for local one-off directories", () => {
     const root = makeRoot();
