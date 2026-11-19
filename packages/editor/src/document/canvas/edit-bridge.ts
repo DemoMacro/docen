@@ -278,6 +278,7 @@ export interface EditBridge {
   updateStoryMap(
     stack: readonly import("@docen/layout").LaidOutStackItem[] | null,
     band: { top: number; bottom: number; paintY: number },
+    anchorPage?: number,
   ): void;
   /** Whether a furniture story is active (its kind, else null). */
   storyKind(): StoryKind | null;
@@ -3038,9 +3039,10 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
       draw.place();
       placeCaret();
     },
-    updateStoryMap(stack, band): void {
+    updateStoryMap(stack, band, anchorPage): void {
       const s = story;
       if (!s) return;
+      if (anchorPage != null) s.anchorPage = anchorPage;
       const origin = main.pageOrigin?.(s.anchorPage);
       s.mapDoc = s.editor.state.doc;
       s.map = stack

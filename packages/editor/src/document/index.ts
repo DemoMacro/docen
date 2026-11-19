@@ -155,6 +155,11 @@ import {
   useCmUnits,
 } from "./ribbon";
 import { spellSuggestions } from "./spelling";
+import {
+  pageNumberStoryKind,
+  storyAnchorPageAfterLayout,
+  storyStatusLocation,
+} from "./story-state";
 
 /** Split buttons whose face carries no command of its own — the handler only
  *  exists for the drop-down variants' values (Word's menu buttons; a face
@@ -575,6 +580,8 @@ class DocenDocument extends AddinHost<Editor> {
    *  anchor page the story edits in place on. */
   #storyKind: StoryKind | null = null;
   #storyPage = -1;
+  /** Stable section identity for the active header/footer story. */
+  #storySection = -1;
   /** Word's Display for Review state (Review → Tracking): how tracked changes
    *  project onto the canvas, optionally scoped to one reviewer's revisions.
    *  Pure display state — the marks in the document are untouched. */
@@ -1604,6 +1611,7 @@ class DocenDocument extends AddinHost<Editor> {
         entered: (kind, slot, page) => {
           this.#storyKind = kind;
           this.#storyPage = page;
+          this.#storySection = this.#sectionOfPage[page] ?? 0;
           this.#stage?.setStoryEdit({
             kind,
             label: t(kind === "header" ? "story.header" : "story.footer", this),
@@ -2093,7 +2101,8 @@ class DocenDocument extends AddinHost<Editor> {
     // attrs by reference — patchSectionSlots copies along the walked path, so
     // the editor state never mutates without a transaction (no render, no
     // undo, no docen:change).
-    const sectionIndex = this.#sectionOfPage[this.#storyPage] ?? 0;
+    const previousSectionOfPage = this.#sectionOfPage;
+    const sectionIndex = this.#storySection >= 0 ? this.#storySection : 0;
     const patched = patchSectionSlots(raw, sectionIndex, key, slot, json);
     const doc = patched ?? {
       ...raw,
@@ -2108,6 +2117,12 @@ class DocenDocument extends AddinHost<Editor> {
     const run = this.#projectAndLayout(doc);
     this.#pages = run.pages;
     this.#sectionOfPage = run.sectionOfPage;
+    this.#storyPage = storyAnchorPageAfterLayout(
+      previousSectionOfPage,
+      run.sectionOfPage,
+      sectionIndex,
+      this.#storyPage,
+    );
     this.#flow = run.sections[0]?.flow;
     stage.sync(run.pages, run.sections, run.sectionOfPage, run.background);
     bridge.updatePages(run.pages, this.#pageOriginOf(run.sections, run.sectionOfPage));
@@ -2115,6 +2130,7 @@ class DocenDocument extends AddinHost<Editor> {
     bridge.updateStoryMap(
       band ? stage.furnitureStack(kind, this.#storyPage) : null,
       band ?? { top: 0, bottom: 0, paintY: 0 },
+      this.#storyPage,
     );
     if (bridge.storyKind() === kind) {
       this.#jsonDirty = true;
@@ -2175,7 +2191,8 @@ class DocenDocument extends AddinHost<Editor> {
       ...(attrs[key] as object | undefined),
       [slot]: json,
     });
-    const sectionIndex = this.#sectionOfPage[anchorPage] ?? 0;
+    const sectionIndex =
+      this.#storySection >= 0 ? this.#storySection : (this.#sectionOfPage[anchorPage] ?? 0);
     const target = this.#sectPrPosOfSection(sectionIndex);
     if (target < 0) {
       const attrs = bridge.editor.state.doc.attrs as Record<string, unknown>;
@@ -2197,6 +2214,7 @@ class DocenDocument extends AddinHost<Editor> {
     this.#storyKind = null;
     if (dirty) this.#persistStory(kind, slot, json, this.#storyPage);
     this.#storyPage = -1;
+    this.#storySection = -1;
     // Back to the body's issues (the persist above re-laid the doc first).
     this.#spelling.run();
   }
@@ -4096,10 +4114,22 @@ class DocenDocument extends AddinHost<Editor> {
     if (!root) return;
     const bar = root.querySelector<HTMLElement>("docen-status-bar");
     const editor = this.editor;
-    const page = editor ? (this.#bridge?.pageOf(editor.state.selection.from) ?? -1) + 1 : 0;
+    const storyActive = this.#storyKind != null && this.#storyPage >= 0;
+    const storyLocation = storyActive
+      ? storyStatusLocation(this.#storyPage, this.#storySection)
+      : null;
+    const page = storyLocation
+      ? storyLocation.page
+      : editor
+        ? (this.#bridge?.pageOf(editor.state.selection.from) ?? -1) + 1
+        : 0;
     const total = this.#pages.length;
     // The caret's section: the section its page belongs to (1-based).
-    const section = page > 0 ? (this.#sectionOfPage[page - 1] ?? 0) + 1 : 1;
+    const section = storyLocation
+      ? storyLocation.section
+      : page > 0
+        ? (this.#sectionOfPage[page - 1] ?? 0) + 1
+        : 1;
     // Word count is cached by doc nodeSize so caret moves skip re-walking the
     // full document (CharacterCount.words() regexes all text).
     const docSize = editor?.state.doc.nodeSize ?? 0;
@@ -5469,15 +5499,15 @@ class DocenDocument extends AddinHost<Editor> {
         );
         return;
       }
-      const page = this.#bridge?.pageOf(editor.state.selection.from);
-      if (
-        page != null &&
-        this.#bridge?.enterStory(placement.startsWith("page-top") ? "header" : "footer", page)
-      ) {
-        (this.#bridge.activeEditor() ?? editor).commands.setContent(
-          pageNumberStoryPreset(placement),
-        );
+      const storyTarget = pageNumberStoryKind(this.#storyKind, placement);
+      if (storyTarget.active) {
+        this.#bridge?.activeEditor().commands.setContent(pageNumberStoryPreset(placement));
+        return;
       }
+      const page = this.#bridge?.pageOf(editor.state.selection.from);
+      if (page == null) return;
+      if (this.#bridge?.enterStory(storyTarget.kind, page))
+        this.#bridge.activeEditor().commands.setContent(pageNumberStoryPreset(placement));
       return;
     }
     // Symbol — open the character grid dialog; the insertion arrives via the
