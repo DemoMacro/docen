@@ -1,0 +1,91 @@
+import { measureEmu } from "@docen/core/geometry";
+import { emuToPx } from "@docen/layout";
+import type { PictureOptions } from "@office-open/xlsx";
+
+export interface WorksheetDrawingMetrics {
+  originX?: number;
+  originY?: number;
+  columnX: (column: number) => number;
+  columnWidth: (column: number) => number;
+  rowY: (row: number) => number;
+  rowHeight: (row: number) => number;
+}
+
+export interface WorksheetDrawingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function offsetOf(value: number | string | undefined): number {
+  return emuToPx(measureEmu(value) ?? 0);
+}
+
+function base64Of(bytes: Uint8Array): string {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  return btoa(binary);
+}
+
+export function worksheetDrawingBoxOf(
+  picture: PictureOptions,
+  metrics: WorksheetDrawingMetrics,
+): WorksheetDrawingBox {
+  const column = Math.max(1, picture.col + 1);
+  const row = Math.max(1, picture.row + 1);
+  const x =
+    picture.anchorType === "absolute" && picture.absoluteX !== undefined
+      ? (metrics.originX ?? 0) + offsetOf(picture.absoluteX)
+      : metrics.columnX(column) + offsetOf(picture.colOffset);
+  const y =
+    picture.anchorType === "absolute" && picture.absoluteY !== undefined
+      ? (metrics.originY ?? 0) + offsetOf(picture.absoluteY)
+      : metrics.rowY(row) + offsetOf(picture.rowOffset);
+  const right =
+    picture.toCol === undefined
+      ? undefined
+      : metrics.columnX(Math.max(1, picture.toCol + 1)) + offsetOf(picture.toColOffset);
+  const bottom =
+    picture.toRow === undefined
+      ? undefined
+      : metrics.rowY(Math.max(1, picture.toRow + 1)) + offsetOf(picture.toRowOffset);
+  const width =
+    right === undefined
+      ? offsetOf(picture.extentCx) || metrics.columnWidth(column)
+      : Math.max(0, right - x);
+  const height =
+    bottom === undefined
+      ? offsetOf(picture.extentCy) || metrics.rowHeight(row)
+      : Math.max(0, bottom - y);
+  return { x, y, width, height };
+}
+
+export function worksheetPictureSourceOf(picture: PictureOptions): string | undefined {
+  if (picture.sourceUrl) return picture.sourceUrl;
+  const data = picture.data;
+  const type = picture.type.toLowerCase();
+  const mime =
+    type === "jpg"
+      ? "image/jpeg"
+      : type === "png"
+        ? "image/png"
+        : type === "gif"
+          ? "image/gif"
+          : type === "webp"
+            ? "image/webp"
+            : undefined;
+  if (!mime) return undefined;
+  if (typeof data === "string")
+    return data.startsWith("data:") ? data : `data:${mime};base64,${data}`;
+  if (data instanceof Uint8Array) return `data:${mime};base64,${base64Of(data)}`;
+  if (data instanceof ArrayBuffer) return `data:${mime};base64,${base64Of(new Uint8Array(data))}`;
+  if (ArrayBuffer.isView(data))
+    return `data:${mime};base64,${base64Of(
+      new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+    )}`;
+  if (Array.isArray(data) && data.every((value) => typeof value === "number"))
+    return `data:${mime};base64,${base64Of(new Uint8Array(data))}`;
+  return undefined;
+}

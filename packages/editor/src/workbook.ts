@@ -24,6 +24,11 @@ import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
 import { renderRibbonFromSchema } from "./document/ribbon";
 import { registerComponents } from "./ui/registry";
+import {
+  worksheetDrawingBoxOf,
+  worksheetPictureSourceOf,
+  type WorksheetDrawingMetrics,
+} from "./workbook/drawings";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
@@ -1308,7 +1313,7 @@ class DocenWorkbook extends FASTElement {
     canvas.style.zoom = String(this.#zoom / 100);
     canvas.style.width = `${metrics.width}px`;
     canvas.style.height = `${metrics.height}px`;
-    const { App, Line, Rect, Text } = this.#leafer;
+    const { App, Image, Line, Rect, Text } = this.#leafer;
     this.#app ??= new App({
       view: canvas,
       fill: "#ffffff",
@@ -1573,6 +1578,37 @@ class DocenWorkbook extends FASTElement {
               hittable: false,
             }),
           );
+      }
+    }
+    const drawingMetrics: WorksheetDrawingMetrics = {
+      originX: metrics.rowHeaderWidth,
+      originY: metrics.headerHeight,
+      columnX: metrics.columnX,
+      columnWidth: metrics.columnWidth,
+      rowY: metrics.rowY,
+      rowHeight: metrics.rowHeight,
+    };
+    for (const picture of sheet.images ?? []) {
+      const box = worksheetDrawingBoxOf(picture, drawingMetrics);
+      const src = worksheetPictureSourceOf(picture);
+      if (src) {
+        tree.add(
+          new Image({
+            ...box,
+            url: src,
+            hittable: false,
+          }),
+        );
+      } else {
+        tree.add(
+          new Rect({
+            ...box,
+            fill: "#f2f2f2",
+            stroke: "#808080",
+            strokeWidth: 1,
+            hittable: false,
+          }),
+        );
       }
     }
     this.#app.forceRender();
