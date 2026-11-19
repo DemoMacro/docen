@@ -10,3 +10,4 @@ export {
   type ProjectedSlideMember,
 } from "./presentation";
 export { textBlocks, type TextFieldContext } from "./text";
+export { smartArtMember, type SmartArtProjectionOptions } from "./smartart";

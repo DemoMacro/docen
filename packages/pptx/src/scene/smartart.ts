@@ -3,19 +3,40 @@
 // a later batch; the painter consumes this normalized fallback payload.
 
 import type { LayoutDrawingMember, LayoutSmartArtNode } from "@docen/layout";
+import type { UniversalMeasure } from "@office-open/core";
 import type { SolidFillOptions } from "@office-open/core/drawing";
 import type {
+  ColorDefinitionOptions,
   DataModelConnectionOptions,
+  DataModelOptions,
   DataModelPointMemberOptions,
   DataModelPointOptions,
+  LayoutDefinitionOptions,
+  SmartArtRawParts,
+  StyleDefinitionOptions,
   TreeNode,
 } from "@office-open/core/smartart";
-import type { SmartArtOptions } from "@office-open/pptx";
 import { parse as parseXml } from "@office-open/xml";
 import type { Element } from "@office-open/xml";
 
 import { emuOf, type Xform } from "./geometry";
 import type { ThemeColors } from "./table-style";
+
+/** The format-neutral SmartArt fields needed by the renderer. Spreadsheet
+ * drawing frames use cell anchors instead of an OOXML transform, but their
+ * canonical payload has the same data model and definition parts. */
+export interface SmartArtProjectionOptions {
+  x?: number | UniversalMeasure;
+  y?: number | UniversalMeasure;
+  width?: number | UniversalMeasure;
+  height?: number | UniversalMeasure;
+  nodes: readonly TreeNode[];
+  dataModel?: DataModelOptions;
+  layout?: string | LayoutDefinitionOptions;
+  style?: string | StyleDefinitionOptions;
+  color?: string | ColorDefinitionOptions;
+  raw?: SmartArtRawParts;
+}
 
 function isDataModelPoint(value: DataModelPointMemberOptions): value is DataModelPointOptions {
   return !("choices" in value);
@@ -72,7 +93,7 @@ function colorValueOf(
 
 function fillColorOf(
   point: DataModelPointOptions,
-  smartArt: SmartArtOptions,
+  smartArt: SmartArtProjectionOptions,
   themeColors?: ThemeColors,
 ): string | undefined {
   const shapeFill = point.shapeProperties?.fill;
@@ -113,7 +134,7 @@ function dataModelPointsOf(
 function dataModelNodesOf(
   points: readonly DataModelPointOptions[],
   connections: readonly DataModelConnectionOptions[],
-  smartArt: SmartArtOptions,
+  smartArt: SmartArtProjectionOptions,
   themeColors?: ThemeColors,
 ): LayoutSmartArtNode[] {
   const nodes = new Map<string, { text: string; children: LayoutSmartArtNode[]; fill?: string }>(
@@ -213,7 +234,7 @@ function drawingFillOf(
 /** PowerPoint's dsp:drawing cache is the authoritative rendered SmartArt when
  *  the source package carries it; ignore its empty shell. */
 function drawingShapesOf(
-  raw: SmartArtOptions["raw"],
+  raw: SmartArtProjectionOptions["raw"],
   themeColors?: ThemeColors,
 ): SmartArtDrawingShape[] {
   const bytes = raw?.drawing;
@@ -269,11 +290,11 @@ function drawingShapesOf(
 }
 
 export function smartArtMember(
-  smartArt: SmartArtOptions,
+  smartArt: SmartArtProjectionOptions,
   t: Xform,
   childPath: readonly number[] | undefined,
   themeColors?: ThemeColors,
-): LayoutDrawingMember {
+): Extract<LayoutDrawingMember, { kind: "smartArt" }> {
   const layout =
     typeof smartArt.layout === "string"
       ? smartArt.layout

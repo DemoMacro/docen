@@ -1,6 +1,22 @@
 import { measureEmu } from "@docen/core/geometry";
-import { emuToPx } from "@docen/layout";
-import type { DrawingAnchorOptions, PictureOptions } from "@office-open/xlsx";
+import { emuToPx, EMU_PER_PX } from "@docen/layout";
+import type { SmartArtProjectionOptions } from "@docen/pptx";
+import type { DataType } from "@office-open/core";
+import type {
+  DrawingAnchorOptions,
+  PictureOptions,
+  SheetBackgroundImageOptions,
+  WorksheetOptions,
+} from "@office-open/xlsx";
+
+interface SmartArtTransform {
+  sx: number;
+  sy: number;
+  dx: number;
+  dy: number;
+}
+
+type WorksheetSmartArtOptions = NonNullable<WorksheetOptions["smartArts"]>[number];
 
 export interface WorksheetDrawingMetrics {
   originX?: number;
@@ -27,6 +43,29 @@ function base64Of(bytes: Uint8Array): string {
   for (let index = 0; index < bytes.length; index += 0x8000)
     binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
   return btoa(binary);
+}
+
+function mediaSourceOf(data: DataType, type: string): string | undefined {
+  const mime =
+    type.toLowerCase() === "jpg"
+      ? "image/jpeg"
+      : type.toLowerCase() === "png"
+        ? "image/png"
+        : type.toLowerCase() === "gif"
+          ? "image/gif"
+          : type.toLowerCase() === "webp"
+            ? "image/webp"
+            : undefined;
+  if (!mime) return undefined;
+  if (typeof data === "string")
+    return data.startsWith("data:") ? data : `data:${mime};base64,${data}`;
+  if (data instanceof Uint8Array) return `data:${mime};base64,${base64Of(data)}`;
+  if (data instanceof ArrayBuffer) return `data:${mime};base64,${base64Of(new Uint8Array(data))}`;
+  if (ArrayBuffer.isView(data))
+    return `data:${mime};base64,${base64Of(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))}`;
+  if (Array.isArray(data) && data.every((value) => typeof value === "number"))
+    return `data:${mime};base64,${base64Of(new Uint8Array(data))}`;
+  return undefined;
 }
 
 export function worksheetDrawingBoxOf(
@@ -64,28 +103,36 @@ export function worksheetDrawingBoxOf(
 
 export function worksheetPictureSourceOf(picture: PictureOptions): string | undefined {
   if (picture.sourceUrl) return picture.sourceUrl;
-  const data = picture.data;
-  const type = picture.type.toLowerCase();
-  const mime =
-    type === "jpg"
-      ? "image/jpeg"
-      : type === "png"
-        ? "image/png"
-        : type === "gif"
-          ? "image/gif"
-          : type === "webp"
-            ? "image/webp"
-            : undefined;
-  if (!mime) return undefined;
-  if (typeof data === "string")
-    return data.startsWith("data:") ? data : `data:${mime};base64,${data}`;
-  if (data instanceof Uint8Array) return `data:${mime};base64,${base64Of(data)}`;
-  if (data instanceof ArrayBuffer) return `data:${mime};base64,${base64Of(new Uint8Array(data))}`;
-  if (ArrayBuffer.isView(data))
-    return `data:${mime};base64,${base64Of(
-      new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-    )}`;
-  if (Array.isArray(data) && data.every((value) => typeof value === "number"))
-    return `data:${mime};base64,${base64Of(new Uint8Array(data))}`;
-  return undefined;
+  return picture.data === undefined ? undefined : mediaSourceOf(picture.data, picture.type);
+}
+
+export function worksheetBackgroundSourceOf(
+  background: SheetBackgroundImageOptions,
+): string | undefined {
+  return mediaSourceOf(background.data, background.type);
+}
+
+export function worksheetSmartArtMemberOf<T>(
+  smartArt: WorksheetSmartArtOptions,
+  metrics: WorksheetDrawingMetrics,
+  project: (
+    smartArt: SmartArtProjectionOptions,
+    transform: SmartArtTransform,
+    childPath: undefined,
+  ) => T,
+): T {
+  const box = worksheetDrawingBoxOf(smartArt, metrics);
+  const projection: SmartArtProjectionOptions = {
+    x: box.x * EMU_PER_PX,
+    y: box.y * EMU_PER_PX,
+    width: box.width * EMU_PER_PX,
+    height: box.height * EMU_PER_PX,
+    nodes: smartArt.nodes,
+    ...(smartArt.dataModel ? { dataModel: smartArt.dataModel } : {}),
+    ...(smartArt.layout ? { layout: smartArt.layout } : {}),
+    ...(smartArt.style ? { style: smartArt.style } : {}),
+    ...(smartArt.color ? { color: smartArt.color } : {}),
+    ...(smartArt.raw ? { raw: smartArt.raw } : {}),
+  };
+  return project(projection, { sx: 1, sy: 1, dx: 0, dy: 0 }, undefined);
 }

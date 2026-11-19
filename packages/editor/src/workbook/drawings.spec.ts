@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { worksheetDrawingBoxOf, worksheetPictureSourceOf } from "./drawings";
+import {
+  worksheetBackgroundSourceOf,
+  worksheetDrawingBoxOf,
+  worksheetPictureSourceOf,
+  worksheetSmartArtMemberOf,
+} from "./drawings";
 
 const metrics = {
   columnX: (column: number) => 42 + (column - 1) * 64,
@@ -85,5 +90,38 @@ describe("worksheet drawings", () => {
     expect(
       worksheetPictureSourceOf({ col: 0, row: 0, type: "emf", data: new Uint8Array([0]) }),
     ).toBeUndefined();
+  });
+
+  it("creates a browser source for a worksheet background image", () => {
+    expect(worksheetBackgroundSourceOf({ type: "png", data: new Uint8Array([0, 1, 2]) })).toBe(
+      "data:image/png;base64,AAEC",
+    );
+  });
+
+  it("projects worksheet SmartArt through the presentation projection", () => {
+    const member = worksheetSmartArtMemberOf(
+      {
+        col: 1,
+        row: 2,
+        toCol: 3,
+        toRow: 5,
+        nodes: [{ text: "Quarterly", children: [] }],
+        layout: "urn:microsoft.com/office/officeart/2005/8/layout/hProcess",
+      },
+      metrics,
+      (projection, transform) => ({ projection, transform }),
+    );
+
+    expect(member).toMatchObject({
+      projection: {
+        x: 42 * 9525,
+        y: 40 * 9525,
+        width: 128 * 9525,
+        height: 60 * 9525,
+        nodes: [{ text: "Quarterly", children: [] }],
+        layout: "urn:microsoft.com/office/officeart/2005/8/layout/hProcess",
+      },
+      transform: { sx: 1, sy: 1, dx: 0, dy: 0 },
+    });
   });
 });

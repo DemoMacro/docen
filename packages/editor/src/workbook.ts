@@ -26,8 +26,10 @@ import "./ui/components/ribbon/ribbon-panel";
 import { renderRibbonFromSchema } from "./document/ribbon";
 import { registerComponents } from "./ui/registry";
 import {
+  worksheetBackgroundSourceOf,
   worksheetDrawingBoxOf,
   worksheetPictureSourceOf,
+  worksheetSmartArtMemberOf,
   type WorksheetDrawingMetrics,
 } from "./workbook/drawings";
 import { workbookRibbonTabs } from "./workbook/ribbon";
@@ -78,10 +80,13 @@ type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
 type CellColor = NonNullable<NonNullable<CellStyle["font"]>["color"]>;
 type ThemeColorScheme = NonNullable<NonNullable<WorkbookOptions["theme"]>["colorScheme"]>;
 type BorderSide = "top" | "bottom" | "left" | "right";
+
+type WorksheetSmartArtOptions = NonNullable<WorksheetOptions["smartArts"]>[number];
 type WorksheetDrawing =
   | { kind: "picture"; options: PictureOptions }
   | { kind: "chart"; options: NonNullable<WorksheetOptions["charts"]>[number] }
-  | { kind: "chartEx"; options: NonNullable<WorksheetOptions["chartExs"]>[number] };
+  | { kind: "chartEx"; options: NonNullable<WorksheetOptions["chartExs"]>[number] }
+  | { kind: "smartArt"; options: WorksheetSmartArtOptions };
 
 const EXCEL_THEME_SLOTS: readonly (keyof ThemeColorScheme)[] = [
   "light1",
@@ -452,6 +457,8 @@ class DocenWorkbook extends FASTElement {
   #leafer: typeof import("leafer-ui") | null = null;
   #paintChartMember: typeof import("@docen/core/paint").paintChartMember | null = null;
   #paintChartExMember: typeof import("@docen/core/paint").paintChartExMember | null = null;
+  #paintSmartArt: typeof import("@docen/core/paint").paintSmartArt | null = null;
+  #smartArtMember: typeof import("@docen/pptx").smartArtMember | null = null;
   #leaferLoading: Promise<void> | null = null;
   #canvasUnavailable = false;
   #activeEditor: HTMLInputElement | null = null;
@@ -1333,6 +1340,18 @@ class DocenWorkbook extends FASTElement {
     const width = metrics.width;
     const height = metrics.height;
     tree.add(new Rect({ width, height, fill: "#ffffff" }));
+    const backgroundSource = sheet.backgroundImage
+      ? worksheetBackgroundSourceOf(sheet.backgroundImage)
+      : undefined;
+    if (backgroundSource)
+      tree.add(
+        new Rect({
+          width,
+          height,
+          fill: { type: "image", url: backgroundSource, mode: "repeat", repeat: true },
+          hittable: false,
+        }),
+      );
     const scale = this.#zoom / 100;
     const viewportWidth = (grid.clientWidth > 0 ? grid.clientWidth : 800) / scale;
     const viewportHeight = (grid.clientHeight > 0 ? grid.clientHeight : 600) / scale;
@@ -1478,7 +1497,7 @@ class DocenWorkbook extends FASTElement {
             y,
             width: cellWidth,
             height: cellHeight,
-            fill: selected ? "#eef6ff" : this.#fillOf(style),
+            fill: selected ? "#eef6ff" : this.#fillOf(style, backgroundSource !== undefined),
             stroke: selected ? "#0f6cbd" : this.#gridlines ? this.#borderColorOf(style) : "#ffffff",
             strokeWidth: selected ? 2 : this.#gridlines ? 1 : 0,
           }),
@@ -1599,6 +1618,7 @@ class DocenWorkbook extends FASTElement {
     for (const options of sheet.images ?? []) drawings.push({ kind: "picture", options });
     for (const options of sheet.charts ?? []) drawings.push({ kind: "chart", options });
     for (const options of sheet.chartExs ?? []) drawings.push({ kind: "chartEx", options });
+    for (const options of sheet.smartArts ?? []) drawings.push({ kind: "smartArt", options });
     drawings.sort(
       (left, right) => (left.options.zOrder ?? Infinity) - (right.options.zOrder ?? Infinity),
     );
@@ -1628,6 +1648,11 @@ class DocenWorkbook extends FASTElement {
         this.#paintChartMember(tree, { kind: "chart", ...box, chart: drawing.options });
       } else if (drawing.kind === "chartEx" && this.#paintChartExMember) {
         this.#paintChartExMember(tree, { kind: "chartEx", ...box, chartEx: drawing.options });
+      } else if (drawing.kind === "smartArt" && this.#paintSmartArt && this.#smartArtMember) {
+        this.#paintSmartArt(
+          tree,
+          worksheetSmartArtMemberOf(drawing.options, drawingMetrics, this.#smartArtMember),
+        );
       }
     }
     this.#app.forceRender();
@@ -1639,12 +1664,18 @@ class DocenWorkbook extends FASTElement {
       this.#canvasUnavailable = true;
       return;
     }
-    this.#leaferLoading = Promise.all([import("leafer-ui"), import("@docen/core/paint")])
-      .then(([runtime, painter]) => {
+    this.#leaferLoading = Promise.all([
+      import("leafer-ui"),
+      import("@docen/core/paint"),
+      import("@docen/pptx"),
+    ])
+      .then(([runtime, painter, pptx]) => {
         if (!this.isConnected) return;
         this.#leafer = runtime;
         this.#paintChartMember = painter.paintChartMember;
         this.#paintChartExMember = painter.paintChartExMember;
+        this.#paintSmartArt = painter.paintSmartArt;
+        this.#smartArtMember = pptx.smartArtMember;
         this.#render();
       })
       .finally(() => {
@@ -2064,11 +2095,11 @@ class DocenWorkbook extends FASTElement {
       .toUpperCase();
   }
 
-  #fillOf(style: CellStyle | undefined): string {
+  #fillOf(style: CellStyle | undefined, hasBackgroundImage = false): string {
     const fill = style?.fill;
-    return fill?.type === "solid" || fill?.patternType === "solid"
-      ? this.#colorOf(fill.foregroundColor, "#ffffff")
-      : "#ffffff";
+    if (fill?.type === "solid" || fill?.patternType === "solid")
+      return this.#colorOf(fill.foregroundColor, "#ffffff");
+    return hasBackgroundImage ? "transparent" : "#ffffff";
   }
 
   #borderColorOf(style: CellStyle | undefined): string {

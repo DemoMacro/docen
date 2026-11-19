@@ -49,6 +49,7 @@ export {
   type ProjectedSlideMember,
 } from "./scene";
 export { textBlocks, type TextFieldContext } from "./scene";
+export { smartArtMember, type SmartArtProjectionOptions } from "./scene";
 export { resizeTableGrid, tableGridOf, type CellOrigin } from "./scene/tables";
 export {
   memberAt,
