@@ -586,6 +586,8 @@ class DocenWorkbook extends FASTElement {
   #onKeyDown = (event: Event): void => {
     if (!(event instanceof KeyboardEvent)) return;
     const target = event.target;
+    const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    if (!canvas || !(target instanceof Node) || !canvas.contains(target)) return;
     if (target instanceof HTMLInputElement && target.classList.contains("editor")) {
       if (event.key === "Enter") {
         event.preventDefault();

@@ -407,6 +407,20 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("does not treat ribbon controls as cell editing targets", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+
+    const open = editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="open"]');
+    open?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    open?.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+
+    expect(editor.shadowRoot?.querySelector(".editor")).toBeNull();
+    expect(editor.getContent()?.worksheets?.[0]?.rows).toBeUndefined();
+    editor.remove();
+  });
+
   it("removes a newly created cell and row when the edit is undone", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
