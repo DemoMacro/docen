@@ -346,6 +346,67 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("starts editing with typed text and moves down on Enter", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }));
+    const input = editor.shadowRoot?.querySelector<HTMLInputElement>(".editor");
+    expect(input?.value).toBe("4");
+    input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      value: 4,
+    });
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "A2",
+    );
+    expect(editor.shadowRoot?.querySelector(".editor")).toBeNull();
+    editor.remove();
+  });
+
+  it("commits with Tab and moves across columns", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const input = editor.shadowRoot?.querySelector<HTMLInputElement>(".editor");
+    input!.value = "value";
+    input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      value: "value",
+    });
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "B1",
+    );
+    editor.remove();
+  });
+
+  it("clears the selected cell with Delete and restores it with undo", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "value" }] }] }],
+    });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual([{ reference: "A1" }]);
+
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual([
+      { reference: "A1", value: "value" },
+    ]);
+    editor.remove();
+  });
+
   it("removes a newly created cell and row when the edit is undone", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

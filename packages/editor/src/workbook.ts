@@ -590,9 +590,17 @@ class DocenWorkbook extends FASTElement {
       if (event.key === "Enter") {
         event.preventDefault();
         this.#commitCellEdit(target);
+        this.#moveSelection(1, 0);
+        this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        this.#commitCellEdit(target);
+        this.#moveSelection(0, event.shiftKey ? -1 : 1);
+        this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       } else if (event.key === "Escape") {
         event.preventDefault();
         this.#discardCellEdit();
+        this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       }
       return;
     }
@@ -611,6 +619,23 @@ class DocenWorkbook extends FASTElement {
     if (event.key === "F2" || event.key === "Enter") {
       event.preventDefault();
       this.#startCellEdit();
+    } else if (
+      (event.key === "Delete" || event.key === "Backspace") &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      this.#writeCell("");
+    } else if (
+      event.key.length === 1 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.isComposing
+    ) {
+      event.preventDefault();
+      this.#startCellEdit(event.key);
     } else if (event.key === "ArrowDown") this.#moveSelection(1, 0);
     else if (event.key === "ArrowUp") this.#moveSelection(-1, 0);
     else if (event.key === "ArrowLeft") this.#moveSelection(0, -1);
@@ -679,12 +704,12 @@ class DocenWorkbook extends FASTElement {
     this.#dispatch("docen:change");
   }
 
-  #startCellEdit(): void {
+  #startCellEdit(initialValue?: string): void {
     if (this.#activeEditor) return;
     const cell = this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column);
     const input = document.createElement("input");
     input.className = "editor";
-    input.value = this.#entryOf(cell);
+    input.value = initialValue ?? this.#entryOf(cell);
     input.dataset.reference = this.#selectedReference();
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     if (!canvas) return;
@@ -697,7 +722,8 @@ class DocenWorkbook extends FASTElement {
     canvas.append(input);
     this.#activeEditor = input;
     input.focus();
-    input.select();
+    if (initialValue === undefined) input.select();
+    else input.setSelectionRange(input.value.length, input.value.length);
   }
 
   #commitCellEdit(input: HTMLInputElement): void {
