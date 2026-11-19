@@ -762,6 +762,53 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("skips hidden rows and columns during keyboard navigation", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          columns: [{ min: 2, max: 2, hidden: true }],
+          rows: [
+            { rowNumber: 2, hidden: true },
+            { rowNumber: 3, cells: [{ reference: "C3", value: "visible" }] },
+          ],
+        },
+      ],
+    });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "A3",
+    );
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "C3",
+    );
+    editor.remove();
+  });
+
+  it("renders sparse cells at the worksheet limit without walking the full grid", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sparse",
+          rows: [{ rowNumber: 1_048_576, cells: [{ reference: "XFD1048576", value: 1 }] }],
+        },
+      ],
+    });
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "XFD1048576",
+      value: 1,
+    });
+    editor.remove();
+  });
+
   it("edits merged cells through their top-left cell and moves past the merged range", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

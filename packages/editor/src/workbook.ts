@@ -281,6 +281,9 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.addEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.addEventListener("change", this.#onChange);
     this.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="grid"]')
+      ?.addEventListener("scroll", this.#onGridScroll);
+    this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.addEventListener("pointerdown", this.#onCanvasPointerDown);
     this.shadowRoot
@@ -311,6 +314,9 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.removeEventListener("command", this.#onCommand);
     this.shadowRoot?.removeEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.removeEventListener("change", this.#onChange);
+    this.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="grid"]')
+      ?.removeEventListener("scroll", this.#onGridScroll);
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.removeEventListener("pointerdown", this.#onCanvasPointerDown);
@@ -614,6 +620,10 @@ class DocenWorkbook extends FASTElement {
     if (!(event instanceof CustomEvent)) return;
     const zoom = event.detail as { zoom?: unknown } | null;
     if (typeof zoom?.zoom === "number") this.#setZoom(zoom.zoom);
+  };
+
+  #onGridScroll = (): void => {
+    if (this.activeSheet) this.#renderGrid(this.activeSheet);
   };
 
   #onKeyDown = (event: Event): void => {
@@ -973,21 +983,48 @@ class DocenWorkbook extends FASTElement {
   }
 
   #moveSelection(rowDelta: number, columnDelta: number): void {
-    const range = this.activeSheet
-      ? this.#mergeContaining(this.activeSheet, this.#selected.row, this.#selected.column)
+    const sheet = this.activeSheet;
+    const range = sheet
+      ? this.#mergeContaining(sheet, this.#selected.row, this.#selected.column)
       : undefined;
+    const bounds = sheet ? this.#boundsOf(sheet) : { rows: 1, columns: 1 };
+    const metrics = sheet ? this.#metricsOf(sheet) : null;
+    const nextVisible = (
+      current: number,
+      delta: number,
+      max: number,
+      size: (index: number) => number,
+      start: number,
+    ): number => {
+      if (delta === 0) return current;
+      let next = start + Math.sign(delta);
+      while (next >= 1 && next <= max && size(next) === 0) next += Math.sign(delta);
+      return next >= 1 && next <= max ? next : current;
+    };
     const row =
-      rowDelta > 0
-        ? (range?.endRow ?? this.#selected.row) + 1
-        : rowDelta < 0
-          ? (range?.startRow ?? this.#selected.row) - 1
-          : this.#selected.row;
+      rowDelta === 0
+        ? this.#selected.row
+        : nextVisible(
+            this.#selected.row,
+            rowDelta,
+            bounds.rows,
+            metrics?.rowHeight ?? (() => ROW_HEIGHT),
+            rowDelta > 0
+              ? (range?.endRow ?? this.#selected.row)
+              : (range?.startRow ?? this.#selected.row),
+          );
     const column =
-      columnDelta > 0
-        ? (range?.endColumn ?? this.#selected.column) + 1
-        : columnDelta < 0
-          ? (range?.startColumn ?? this.#selected.column) - 1
-          : this.#selected.column;
+      columnDelta === 0
+        ? this.#selected.column
+        : nextVisible(
+            this.#selected.column,
+            columnDelta,
+            bounds.columns,
+            metrics?.columnWidth ?? (() => COLUMN_WIDTH),
+            columnDelta > 0
+              ? (range?.endColumn ?? this.#selected.column)
+              : (range?.startColumn ?? this.#selected.column),
+          );
     this.#selected = {
       row: Math.max(1, row),
       column: Math.max(1, column),
@@ -1069,7 +1106,8 @@ class DocenWorkbook extends FASTElement {
 
   #renderGrid(sheet: WorksheetOptions | null): void {
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
-    if (!canvas) return;
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    if (!canvas || !grid) return;
     if (!sheet) {
       this.#app?.destroy();
       this.#app = null;
@@ -1101,7 +1139,72 @@ class DocenWorkbook extends FASTElement {
     const width = metrics.width;
     const height = metrics.height;
     tree.add(new Rect({ width, height, fill: "#ffffff" }));
-    for (let column = 0; column <= bounds.columns; column++) {
+    const scale = this.#zoom / 100;
+    const viewportWidth = (grid.clientWidth > 0 ? grid.clientWidth : 800) / scale;
+    const viewportHeight = (grid.clientHeight > 0 ? grid.clientHeight : 600) / scale;
+    const firstColumn = Math.max(
+      1,
+      (this.#indexAtOffset(
+        Math.max(metrics.rowHeaderWidth, grid.scrollLeft / scale),
+        metrics.columnX,
+        metrics.columnWidth,
+        bounds.columns,
+      ) ?? 1) - 2,
+    );
+    const lastColumn = Math.min(
+      bounds.columns,
+      (this.#indexAtOffset(
+        grid.scrollLeft / scale + viewportWidth,
+        metrics.columnX,
+        metrics.columnWidth,
+        bounds.columns,
+      ) ?? bounds.columns) + 2,
+    );
+    const firstRow = Math.max(
+      1,
+      (this.#indexAtOffset(
+        Math.max(metrics.headerHeight, grid.scrollTop / scale),
+        metrics.rowY,
+        metrics.rowHeight,
+        bounds.rows,
+      ) ?? 1) - 2,
+    );
+    const lastRow = Math.min(
+      bounds.rows,
+      (this.#indexAtOffset(
+        grid.scrollTop / scale + viewportHeight,
+        metrics.rowY,
+        metrics.rowHeight,
+        bounds.rows,
+      ) ?? bounds.rows) + 2,
+    );
+    const visibleMerges = (sheet.mergeCells ?? [])
+      .map((merge) => this.#parseRange(merge.ref))
+      .filter(
+        (range): range is CellRange =>
+          range !== undefined &&
+          range.endRow >= firstRow &&
+          range.startRow <= lastRow &&
+          range.endColumn >= firstColumn &&
+          range.startColumn <= lastColumn,
+      );
+    const renderFirstColumn = Math.min(
+      firstColumn,
+      ...visibleMerges.map((range) => range.startColumn),
+    );
+    const renderLastColumn = Math.min(
+      bounds.columns,
+      ...visibleMerges.map((range) => range.endColumn),
+      lastColumn,
+    );
+    const renderFirstRow = Math.min(firstRow, ...visibleMerges.map((range) => range.startRow));
+    const renderLastRow = Math.min(
+      bounds.rows,
+      ...visibleMerges.map((range) => range.endRow),
+      lastRow,
+    );
+    for (let column = 0; column <= lastColumn; column++) {
+      if (column > 0 && column < firstColumn) continue;
       const x = column === 0 ? 0 : metrics.columnX(column);
       const columnWidth = column === 0 ? metrics.rowHeaderWidth : metrics.columnWidth(column);
       if (column > 0 && columnWidth === 0) continue;
@@ -1131,7 +1234,7 @@ class DocenWorkbook extends FASTElement {
         );
       }
     }
-    for (let row = 1; row <= bounds.rows; row++) {
+    for (let row = renderFirstRow; row <= renderLastRow; row++) {
       const y = metrics.rowY(row);
       const rowHeight = metrics.rowHeight(row);
       if (rowHeight === 0) continue;
@@ -1159,7 +1262,7 @@ class DocenWorkbook extends FASTElement {
             hittable: false,
           }),
         );
-      for (let column = 1; column <= bounds.columns; column++) {
+      for (let column = renderFirstColumn; column <= renderLastColumn; column++) {
         const x = metrics.columnX(column);
         const columnWidth = metrics.columnWidth(column);
         if (columnWidth === 0) continue;
