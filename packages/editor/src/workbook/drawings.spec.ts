@@ -298,4 +298,41 @@ describe("worksheet drawings", () => {
     expect(visuals[1]?.width).toBeCloseTo(51.2);
     expect(visuals[1]?.height).toBeCloseTo(16);
   });
+
+  it("keeps grouped pictures visible when their package media is unavailable", () => {
+    const visuals = worksheetGroupVisualsOf(
+      {
+        col: 1,
+        row: 1,
+        toCol: 3,
+        toRow: 3,
+        properties: { childExtentWidth: 952500, childExtentHeight: 952500 },
+        images: [
+          {
+            rId: "rId1",
+            shapeId: 7,
+            extentCx: 476250,
+            extentCy: 476250,
+            properties: {
+              x: 238125,
+              y: 238125,
+              width: 476250,
+              height: 476250,
+            },
+          },
+        ],
+      },
+      metrics,
+    );
+
+    expect(visuals).toEqual([
+      {
+        kind: "picture",
+        x: 74,
+        y: 30,
+        width: 64,
+        height: 20,
+      },
+    ]);
+  });
 });

@@ -35,6 +35,7 @@ import {
   worksheetGroupVisualsOf,
   worksheetSmartArtMemberOf,
   type WorksheetDrawingMetrics,
+  type WorksheetDrawingVisual,
   type WorksheetShapeVisual,
 } from "./workbook/drawings";
 import { workbookRibbonTabs } from "./workbook/ribbon";
@@ -1675,8 +1676,10 @@ class DocenWorkbook extends FASTElement {
           worksheetConnectorVisualOf(drawing.options, drawingMetrics),
         );
       } else if (drawing.kind === "group") {
-        for (const visual of worksheetGroupVisualsOf(drawing.options, drawingMetrics))
-          this.#paintWorksheetVisual(tree, visual);
+        for (const visual of worksheetGroupVisualsOf(drawing.options, drawingMetrics)) {
+          if (visual.kind === "picture") this.#paintWorksheetPicture(tree, visual);
+          else this.#paintWorksheetVisual(tree, visual);
+        }
       }
     }
     this.#app.forceRender();
@@ -1831,6 +1834,52 @@ class DocenWorkbook extends FASTElement {
           overflow: "ellipsis",
           hittable: false,
           ...transform,
+        }),
+      );
+  }
+
+  #paintWorksheetPicture(
+    tree: import("leafer-ui").IGroup,
+    visual: Extract<WorksheetDrawingVisual, { kind: "picture" }>,
+  ): void {
+    if (!this.#leafer) return;
+    const { Group, Image, Rect } = this.#leafer;
+    const mirrored = visual.flipHorizontal === true || visual.flipVertical === true;
+    const target = mirrored
+      ? new Group({
+          x: visual.flipHorizontal ? visual.x + visual.width : visual.x,
+          y: visual.flipVertical ? visual.y + visual.height : visual.y,
+          ...(visual.flipHorizontal ? { scaleX: -1 } : {}),
+          ...(visual.flipVertical ? { scaleY: -1 } : {}),
+        })
+      : tree;
+    if (mirrored) tree.add(target);
+    const x = mirrored ? 0 : visual.x;
+    const y = mirrored ? 0 : visual.y;
+    const transform = visual.rotation ? { rotation: visual.rotation } : {};
+    if (visual.source)
+      target.add(
+        new Image({
+          x,
+          y,
+          width: visual.width,
+          height: visual.height,
+          url: visual.source,
+          ...transform,
+        }),
+      );
+    else
+      target.add(
+        new Rect({
+          x,
+          y,
+          width: visual.width,
+          height: visual.height,
+          fill: "#f2f2f2",
+          stroke: "#808080",
+          strokeWidth: 1,
+          ...transform,
+          hittable: false,
         }),
       );
   }

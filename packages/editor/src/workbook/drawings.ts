@@ -79,6 +79,20 @@ export interface WorksheetShapeVisual {
   flipVertical?: boolean;
 }
 
+export interface WorksheetPictureVisual {
+  kind: "picture";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  source?: string;
+  rotation?: number;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+}
+
+export type WorksheetDrawingVisual = WorksheetShapeVisual | WorksheetPictureVisual;
+
 function offsetOf(value: number | string | undefined): number {
   return emuToPx(measureEmu(value) ?? 0);
 }
@@ -351,7 +365,7 @@ function orderedGroupChildren(group: WorksheetGroup): WorksheetGroupChild[] {
 function groupVisualsOf(
   group: WorksheetGroupOptions,
   metrics: WorksheetDrawingMetrics,
-): WorksheetShapeVisual[] {
+): WorksheetDrawingVisual[] {
   const anchor = worksheetDrawingBoxOf(group, metrics);
   return groupVisualsInSpace(group, anchor, identityMatrix());
 }
@@ -360,19 +374,34 @@ function groupVisualsInSpace(
   group: WorksheetGroup,
   anchor: WorksheetDrawingBox,
   parent: DrawingMatrix,
-): WorksheetShapeVisual[] {
+): WorksheetDrawingVisual[] {
   const anchored = "col" in group;
   const frame = anchored ? anchor : groupFrameOf(group, anchor);
   const matrix = groupMatrixOf(group, frame, parent);
-  const visuals: WorksheetShapeVisual[] = [];
+  const visuals: WorksheetDrawingVisual[] = [];
   for (const child of orderedGroupChildren(group as WorksheetGroupOptions)) {
     if (child.kind === "group") {
       const childFrame = groupFrameOf(child.options, childBoxOf(child.options, group));
       visuals.push(...groupVisualsInSpace(child.options, childFrame, matrix));
       continue;
     }
-    if (child.kind === "image") continue;
     const box = childBoxOf(child.options, group);
+    if (child.kind === "image") {
+      const transformed = transformedBox(matrix, box, child.options.properties);
+      const source = worksheetPictureSourceOf(child.options);
+      visuals.push({
+        kind: "picture",
+        x: transformed.x,
+        y: transformed.y,
+        width: transformed.width,
+        height: transformed.height,
+        ...(source ? { source } : {}),
+        ...(transformed.rotation ? { rotation: transformed.rotation } : {}),
+        ...(child.options.properties?.flipHorizontal ? { flipHorizontal: true } : {}),
+        ...(child.options.properties?.flipVertical ? { flipVertical: true } : {}),
+      });
+      continue;
+    }
     const visual = transformedBox(matrix, box, child.options.properties);
     const source = shapeVisualOf(child.options, box);
     visuals.push({
@@ -419,19 +448,19 @@ export function worksheetConnectorVisualOf(
 export function worksheetGroupVisualsOf(
   group: WorksheetGroupOptions,
   metrics: WorksheetDrawingMetrics,
-): WorksheetShapeVisual[] {
+): WorksheetDrawingVisual[] {
   return groupVisualsOf(group, metrics);
 }
 
-function mediaSourceOf(data: DataType, type: string): string | undefined {
+function mediaSourceOf(data: DataType | undefined, type: string | undefined): string | undefined {
   const mime =
-    type.toLowerCase() === "jpg"
+    type?.toLowerCase() === "jpg"
       ? "image/jpeg"
-      : type.toLowerCase() === "png"
+      : type?.toLowerCase() === "png"
         ? "image/png"
-        : type.toLowerCase() === "gif"
+        : type?.toLowerCase() === "gif"
           ? "image/gif"
-          : type.toLowerCase() === "webp"
+          : type?.toLowerCase() === "webp"
             ? "image/webp"
             : undefined;
   if (!mime) return undefined;
@@ -479,9 +508,13 @@ export function worksheetDrawingBoxOf(
   return { x, y, width, height };
 }
 
-export function worksheetPictureSourceOf(picture: PictureOptions): string | undefined {
-  if (picture.sourceUrl) return picture.sourceUrl;
-  return picture.data === undefined ? undefined : mediaSourceOf(picture.data, picture.type);
+export function worksheetPictureSourceOf(
+  picture: PictureOptions | WorksheetGroupImageOptions,
+): string | undefined {
+  if ("sourceUrl" in picture && picture.sourceUrl) return picture.sourceUrl;
+  const data = "data" in picture ? picture.data : undefined;
+  const type = "type" in picture ? picture.type : undefined;
+  return data === undefined ? undefined : mediaSourceOf(data, type);
 }
 
 export function worksheetBackgroundSourceOf(
