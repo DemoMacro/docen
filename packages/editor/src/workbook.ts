@@ -32,6 +32,8 @@ const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
 const MIN_ROWS = 20;
 const MIN_COLUMNS = 12;
+const MAX_ROWS = 1_048_576;
+const MAX_COLUMNS = 16_384;
 
 interface CellEdit {
   kind: "cell";
@@ -1343,13 +1345,13 @@ class DocenWorkbook extends FASTElement {
     let rows = Math.max(MIN_ROWS, sheet.rows?.length ?? 0);
     let columns = MIN_COLUMNS;
     for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
-      rows = Math.max(rows, row.rowNumber ?? rowIndex + 1);
+      rows = Math.max(rows, Math.min(MAX_ROWS, row.rowNumber ?? rowIndex + 1));
       for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
         const position = cell.reference ? parseA1Cell(cell.reference) : undefined;
-        columns = Math.max(columns, position?.col ?? cellIndex + 1);
+        columns = Math.max(columns, Math.min(MAX_COLUMNS, position?.col ?? cellIndex + 1));
       }
     }
-    return { rows, columns };
+    return { rows: Math.min(MAX_ROWS, rows), columns: Math.min(MAX_COLUMNS, columns) };
   }
 
   #firstVisibleSheetIndex(workbook: WorkbookOptions): number | undefined {
