@@ -299,6 +299,64 @@ describe("shape projection", () => {
 
     expect(member).toMatchObject({ flipH: true, flipV: true, fill: "4472C4" });
   });
+
+  it("applies layout theme and color mapping overrides before slide overrides", () => {
+    const { slides } = project({
+      masters: [
+        {
+          name: "master",
+          theme: {
+            colorScheme: { accent1: "4472C4", accent2: "70AD47" },
+            formatScheme: {
+              backgroundFillStyles: [{ type: "solid", color: { value: "accent1" } }],
+              fillStyles: [],
+              lineStyles: [],
+              effectStyles: [],
+            },
+          },
+          layouts: [
+            {
+              type: "title",
+              themeOverride: {
+                colorScheme: { accent1: "FF0000" },
+                formatScheme: {
+                  backgroundFillStyles: [{ type: "solid", color: { value: "accent2" } }],
+                  fillStyles: [],
+                  lineStyles: [],
+                  effectStyles: [],
+                },
+              },
+              colorMappingOverride: {
+                kind: "override",
+                colorMapping: { background1: "accent1" },
+              },
+            },
+          ],
+        },
+      ],
+      slides: [
+        {
+          master: "master",
+          layout: "title",
+          background: { reference: { index: 1001, color: { value: "bg1" } } },
+          children: [
+            {
+              shape: {
+                x: 0,
+                y: 0,
+                width: 914400,
+                height: 914400,
+                properties: { fill: { type: "solid", color: { value: "bg1" } } },
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(slides[0]!.members[0]).toMatchObject({ fill: "FF0000" });
+    expect(slides[0]!.background).toEqual({ kind: "solid", color: "70AD47" });
+  });
 });
 
 describe("shapes", () => {

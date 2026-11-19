@@ -18,7 +18,12 @@ import type {
   TextStylesOptions,
 } from "@office-open/core/drawing";
 import type { StyleMatrixReferenceOptions } from "@office-open/core/drawing";
-import type { ColorMappingOptions, ThemeOptions } from "@office-open/core/theme";
+import type {
+  ColorMappingOptions,
+  FontSchemeOptions,
+  FormatSchemeOptions,
+  ThemeOptions,
+} from "@office-open/core/theme";
 import { DEFAULT_COLOR_MAPPING } from "@office-open/core/theme";
 import {
   DEFAULT_TEXT_STYLES,
@@ -132,6 +137,7 @@ interface ThemeContext {
   backgroundFillStyles: FillOptions[];
   lineStyles?: NonNullable<ThemeOptions["formatScheme"]>["lineStyles"];
   colorMapping: ColorMappingOptions;
+  masterColorMapping: ColorMappingOptions;
   textStyles?: TextStylesOptions;
 }
 
@@ -141,9 +147,14 @@ function tableContextOf(
   pres: PresentationOptions,
   masterName: SlideOptions["master"],
   masters: PresentationOptions["masters"],
+  slide: SlideOptions,
 ): ThemeContext {
   const master = masters?.find((candidate) => candidate.name === masterName) ?? masters?.[0];
-  const scheme = master?.theme?.colorScheme;
+  const layout = preferredLayoutOf(slide, master);
+  const themeOverride = layout?.themeOverride;
+  const scheme = { ...master?.theme?.colorScheme, ...themeOverride?.colorScheme };
+  const fontScheme = mergeFontSchemes(master?.theme?.fontScheme, themeOverride?.fontScheme);
+  const formatScheme = mergeFormatSchemes(master?.theme?.formatScheme, themeOverride?.formatScheme);
   const themeColors: ThemeColors | undefined = scheme
     ? Object.fromEntries(
         SCHEME_SLOTS.map((key) => [key, themeColorOf(scheme[key])] as const).filter(
@@ -151,7 +162,7 @@ function tableContextOf(
         ),
       )
     : undefined;
-  const themeFonts = themeFontsOf(master?.theme?.fontScheme);
+  const themeFonts = themeFontsOf(fontScheme);
   const tableStyles = pres.tableStyles?.styles?.length
     ? Object.fromEntries(
         pres.tableStyles.styles.map((style) => [
@@ -160,15 +171,55 @@ function tableContextOf(
         ]),
       )
     : undefined;
+  const masterColorMapping = { ...DEFAULT_COLOR_MAPPING, ...master?.colorMapping };
+  const colorMapping = applyColorMappingOverride(masterColorMapping, layout?.colorMappingOverride);
   return {
     themeColors,
     themeFonts,
     tableStyles,
-    backgroundFillStyles: master?.theme?.formatScheme?.backgroundFillStyles ?? [],
-    lineStyles: master?.theme?.formatScheme?.lineStyles,
-    colorMapping: { ...DEFAULT_COLOR_MAPPING, ...master?.colorMapping },
+    backgroundFillStyles: formatScheme?.backgroundFillStyles ?? [],
+    lineStyles: formatScheme?.lineStyles,
+    colorMapping,
+    masterColorMapping,
     textStyles: master?.textStyles ?? DEFAULT_TEXT_STYLES,
   };
+}
+
+function mergeFontSchemes(
+  base: FontSchemeOptions | undefined,
+  override: FontSchemeOptions | undefined,
+): FontSchemeOptions | undefined {
+  if (!base) return override;
+  if (!override) return base;
+  return {
+    ...base,
+    ...override,
+    majorFont: { ...base.majorFont, ...override.majorFont },
+    minorFont: { ...base.minorFont, ...override.minorFont },
+  };
+}
+
+function mergeFormatSchemes(
+  base: FormatSchemeOptions | undefined,
+  override: FormatSchemeOptions | undefined,
+): FormatSchemeOptions | undefined {
+  if (!base) return override;
+  if (!override) return base;
+  return {
+    ...base,
+    ...override,
+    fillStyles: override.fillStyles ?? base.fillStyles,
+    lineStyles: override.lineStyles ?? base.lineStyles,
+    effectStyles: override.effectStyles ?? base.effectStyles,
+    backgroundFillStyles: override.backgroundFillStyles ?? base.backgroundFillStyles,
+  };
+}
+
+function applyColorMappingOverride(
+  base: ColorMappingOptions,
+  override: LayoutDefinition["colorMappingOverride"],
+): ColorMappingOptions {
+  return override?.kind === "override" ? { ...base, ...override.colorMapping } : base;
 }
 
 /** A font scheme's non-empty faces; the Office defaults leave ea/cs empty,
@@ -224,10 +275,12 @@ function projectSlide(
   masters: PresentationOptions["masters"],
   size: { widthPx: number; heightPx: number },
 ): ProjectedSlide {
-  const context = tableContextOf(pres, slide.master, masters);
+  const context = tableContextOf(pres, slide.master, masters, slide);
   const override = slide.colorMappingOverride;
   if (override?.kind === "override") {
     context.colorMapping = { ...context.colorMapping, ...override.colorMapping };
+  } else if (override?.kind === "master") {
+    context.colorMapping = context.masterColorMapping;
   }
   const background = slideBackgroundOf(slide, masters, context, size);
   const inheritedChildren = inheritedSlideChildrenOf(slide, masters);
