@@ -178,24 +178,36 @@ export function childMembers(
     } else if ("ole" in child) {
       const o = child.ole;
       const icon = o.iconImage;
-      if (!icon) return;
-      const member = pictureMember(
-        {
-          x: o.x,
-          y: o.y,
-          width: o.width,
-          height: o.height,
-          data: icon.data,
-          type: icon.type as PictureOptions["type"],
-          ...(icon.fill ? { fill: icon.fill } : {}),
-          ...(icon.outline ? { outline: icon.outline } : {}),
-          ...(icon.geometry !== undefined ? { geometry: icon.geometry } : {}),
-        },
-        t,
-        cp,
-        context,
-      );
-      if (member?.kind === "picture" && (member.src || member.line)) out.push(member);
+      if (!icon) {
+        out.push({
+          kind: "shape",
+          x: t.sx * emuOf(o.x) + t.dx,
+          y: t.sy * emuOf(o.y) + t.dy,
+          width: t.sx * emuOf(o.width),
+          height: t.sy * emuOf(o.height),
+          fill: "F2F2F2",
+          line: { px: 1, color: "808080" },
+          ...(cp ? { childPath: cp } : {}),
+        });
+      } else {
+        const member = pictureMember(
+          {
+            x: o.x,
+            y: o.y,
+            width: o.width,
+            height: o.height,
+            data: icon.data,
+            type: icon.type as PictureOptions["type"],
+            ...(icon.fill ? { fill: icon.fill } : {}),
+            ...(icon.outline ? { outline: icon.outline } : {}),
+            ...(icon.geometry !== undefined ? { geometry: icon.geometry } : {}),
+          },
+          t,
+          cp,
+          context,
+        );
+        if (member?.kind === "picture" && (member.src || member.line)) out.push(member);
+      }
     }
     for (let index = start; index < out.length; index++) {
       out[index]!.sourceChildIndex = i;

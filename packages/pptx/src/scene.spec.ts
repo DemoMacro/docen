@@ -2688,6 +2688,40 @@ describe("table style projection", () => {
     ]);
   });
 
+  it("keeps an OLE frame visible when it has no icon image", () => {
+    const { slides } = project({
+      slides: [
+        {
+          children: [
+            {
+              ole: {
+                x: 914400,
+                y: 457200,
+                width: 1828800,
+                height: 914400,
+                name: "Report.xlsx",
+                embed: { data: png },
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(slides[0]!.members).toEqual([
+      {
+        kind: "shape",
+        x: 96,
+        y: 48,
+        width: 192,
+        height: 96,
+        fill: "F2F2F2",
+        line: { px: 1, color: "808080" },
+        sourceChildIndex: 0,
+      },
+    ]);
+  });
+
   it("projects an OLE icon's outline", () => {
     const { slides } = project({
       slides: [
