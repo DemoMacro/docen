@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   worksheetBackgroundSourceOf,
+  worksheetConnectorVisualOf,
   worksheetDrawingBoxOf,
   worksheetPictureSourceOf,
+  worksheetShapeVisualOf,
   worksheetSmartArtMemberOf,
 } from "./drawings";
 
@@ -96,6 +98,58 @@ describe("worksheet drawings", () => {
     expect(worksheetBackgroundSourceOf({ type: "png", data: new Uint8Array([0, 1, 2]) })).toBe(
       "data:image/png;base64,AAEC",
     );
+  });
+
+  it("projects a worksheet shape from its DrawingML properties", () => {
+    expect(
+      worksheetShapeVisualOf(
+        {
+          col: 1,
+          row: 1,
+          toCol: 3,
+          toRow: 4,
+          properties: {
+            geometry: "roundRect",
+            fill: { type: "solid", color: { value: "FF0000" } },
+            outline: { width: "1pt", color: "000000" },
+          },
+          textBody: { text: "Quarterly" },
+        },
+        metrics,
+      ),
+    ).toMatchObject({
+      kind: "shape",
+      x: 42,
+      y: 20,
+      width: 128,
+      height: 60,
+      preset: "roundRect",
+      fill: "FF0000",
+      line: { width: 1.3333333333333333, color: "000000" },
+      text: "Quarterly",
+    });
+  });
+
+  it("projects a worksheet connector across its anchor box", () => {
+    expect(
+      worksheetConnectorVisualOf(
+        {
+          col: 1,
+          row: 1,
+          toCol: 3,
+          toRow: 4,
+          properties: { outline: { width: 9144, color: "336699" } },
+        },
+        metrics,
+      ),
+    ).toMatchObject({
+      kind: "connector",
+      x: 42,
+      y: 20,
+      width: 128,
+      height: 60,
+      line: { width: 0.96, color: "336699" },
+    });
   });
 
   it("projects worksheet SmartArt through the presentation projection", () => {

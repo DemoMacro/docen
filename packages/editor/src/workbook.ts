@@ -28,9 +28,12 @@ import { registerComponents } from "./ui/registry";
 import {
   worksheetBackgroundSourceOf,
   worksheetDrawingBoxOf,
+  worksheetConnectorVisualOf,
   worksheetPictureSourceOf,
+  worksheetShapeVisualOf,
   worksheetSmartArtMemberOf,
   type WorksheetDrawingMetrics,
+  type WorksheetShapeVisual,
 } from "./workbook/drawings";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 
@@ -82,11 +85,15 @@ type ThemeColorScheme = NonNullable<NonNullable<WorkbookOptions["theme"]>["color
 type BorderSide = "top" | "bottom" | "left" | "right";
 
 type WorksheetSmartArtOptions = NonNullable<WorksheetOptions["smartArts"]>[number];
+type WorksheetShapeOptions = NonNullable<WorksheetOptions["shapes"]>[number];
+type WorksheetConnectorOptions = NonNullable<WorksheetOptions["connectors"]>[number];
 type WorksheetDrawing =
   | { kind: "picture"; options: PictureOptions }
   | { kind: "chart"; options: NonNullable<WorksheetOptions["charts"]>[number] }
   | { kind: "chartEx"; options: NonNullable<WorksheetOptions["chartExs"]>[number] }
-  | { kind: "smartArt"; options: WorksheetSmartArtOptions };
+  | { kind: "smartArt"; options: WorksheetSmartArtOptions }
+  | { kind: "shape"; options: WorksheetShapeOptions }
+  | { kind: "connector"; options: WorksheetConnectorOptions };
 
 const EXCEL_THEME_SLOTS: readonly (keyof ThemeColorScheme)[] = [
   "light1",
@@ -1619,6 +1626,8 @@ class DocenWorkbook extends FASTElement {
     for (const options of sheet.charts ?? []) drawings.push({ kind: "chart", options });
     for (const options of sheet.chartExs ?? []) drawings.push({ kind: "chartEx", options });
     for (const options of sheet.smartArts ?? []) drawings.push({ kind: "smartArt", options });
+    for (const options of sheet.shapes ?? []) drawings.push({ kind: "shape", options });
+    for (const options of sheet.connectors ?? []) drawings.push({ kind: "connector", options });
     drawings.sort(
       (left, right) => (left.options.zOrder ?? Infinity) - (right.options.zOrder ?? Infinity),
     );
@@ -1653,6 +1662,13 @@ class DocenWorkbook extends FASTElement {
           tree,
           worksheetSmartArtMemberOf(drawing.options, drawingMetrics, this.#smartArtMember),
         );
+      } else if (drawing.kind === "shape") {
+        this.#paintWorksheetVisual(tree, worksheetShapeVisualOf(drawing.options, drawingMetrics));
+      } else if (drawing.kind === "connector") {
+        this.#paintWorksheetVisual(
+          tree,
+          worksheetConnectorVisualOf(drawing.options, drawingMetrics),
+        );
       }
     }
     this.#app.forceRender();
@@ -1682,6 +1698,96 @@ class DocenWorkbook extends FASTElement {
         this.#leaferLoading = null;
       });
     await this.#leaferLoading;
+  }
+
+  #paintWorksheetVisual(tree: import("leafer-ui").IGroup, visual: WorksheetShapeVisual): void {
+    if (!this.#leafer) return;
+    const { Ellipse, Group, Line, Path, Rect, Text } = this.#leafer;
+    const mirrored = visual.flipHorizontal === true || visual.flipVertical === true;
+    const target = mirrored
+      ? new Group({
+          x: visual.flipHorizontal ? visual.x + visual.width : visual.x,
+          y: visual.flipVertical ? visual.y + visual.height : visual.y,
+          ...(visual.flipHorizontal ? { scaleX: -1 } : {}),
+          ...(visual.flipVertical ? { scaleY: -1 } : {}),
+        })
+      : tree;
+    if (mirrored) tree.add(target);
+    const x = mirrored ? 0 : visual.x;
+    const y = mirrored ? 0 : visual.y;
+    const stroke = visual.line
+      ? {
+          stroke: visual.line.color ? `#${visual.line.color}` : "#000000",
+          strokeWidth: Math.max(1, visual.line.width),
+        }
+      : {};
+    const fill = visual.fill ? `#${visual.fill}` : "transparent";
+    const transform = visual.rotation ? { rotation: visual.rotation } : {};
+    if (visual.kind === "connector") {
+      target.add(
+        new Line({
+          points: [x, y, x + visual.width, y + visual.height],
+          ...stroke,
+          ...transform,
+        }),
+      );
+      return;
+    }
+    if (visual.path) {
+      target.add(
+        new Path({
+          x,
+          y,
+          width: visual.width,
+          height: visual.height,
+          path: visual.path,
+          fill,
+          ...stroke,
+          ...transform,
+        }),
+      );
+    } else if (visual.preset === "ellipse") {
+      target.add(
+        new Ellipse({
+          x,
+          y,
+          width: visual.width,
+          height: visual.height,
+          fill,
+          ...stroke,
+          ...transform,
+        }),
+      );
+    } else {
+      target.add(
+        new Rect({
+          x,
+          y,
+          width: visual.width,
+          height: visual.height,
+          fill,
+          cornerRadius: visual.preset === "roundRect" ? 6 : 0,
+          ...stroke,
+          ...transform,
+        }),
+      );
+    }
+    if (visual.text)
+      target.add(
+        new Text({
+          x: x + 6,
+          y: y + 4,
+          width: Math.max(12, visual.width - 12),
+          height: Math.max(14, visual.height - 8),
+          text: visual.text,
+          fill: "#000000",
+          textAlign: "center",
+          verticalAlign: "middle",
+          overflow: "ellipsis",
+          hittable: false,
+          ...transform,
+        }),
+      );
   }
 
   #boundsOf(sheet: WorksheetOptions): { rows: number; columns: number } {

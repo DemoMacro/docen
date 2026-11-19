@@ -1,10 +1,14 @@
-import { measureEmu } from "@docen/core/geometry";
+import { colorOf, measureEmu, presetShapePaths, solidFillOf } from "@docen/core/geometry";
 import { emuToPx, EMU_PER_PX } from "@docen/layout";
 import type { SmartArtProjectionOptions } from "@docen/pptx";
 import type { DataType } from "@office-open/core";
+import type { GeometryGuide } from "@office-open/core";
+import type { ShapePropertiesOptions, TextBodyOptions } from "@office-open/core/drawing";
 import type {
+  ConnectorOptions,
   DrawingAnchorOptions,
   PictureOptions,
+  ShapeOptions,
   SheetBackgroundImageOptions,
   WorksheetOptions,
 } from "@office-open/xlsx";
@@ -34,6 +38,22 @@ export interface WorksheetDrawingBox {
   height: number;
 }
 
+export interface WorksheetShapeVisual {
+  kind: "shape" | "connector";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  preset?: string;
+  path?: string;
+  fill?: string;
+  line?: { color?: string; width: number; dash?: string };
+  text?: string;
+  rotation?: number;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+}
+
 function offsetOf(value: number | string | undefined): number {
   return emuToPx(measureEmu(value) ?? 0);
 }
@@ -43,6 +63,98 @@ function base64Of(bytes: Uint8Array): string {
   for (let index = 0; index < bytes.length; index += 0x8000)
     binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
   return btoa(binary);
+}
+
+function textOf(body: TextBodyOptions | undefined): string | undefined {
+  if (!body) return undefined;
+  if (body.text !== undefined) return body.text;
+  const text = (body.paragraphs ?? [])
+    .map((paragraph) => {
+      if (typeof paragraph === "string") return paragraph;
+      if (paragraph.text !== undefined) return paragraph.text;
+      return (paragraph.children ?? [])
+        .map((child) =>
+          typeof child === "string"
+            ? child
+            : "text" in child && typeof child.text === "string"
+              ? child.text
+              : "",
+        )
+        .join("");
+    })
+    .join("\n");
+  return text || undefined;
+}
+
+function presetOf(properties: ShapePropertiesOptions | undefined): string | undefined {
+  const geometry = properties?.geometry;
+  return typeof geometry === "string" ? geometry : geometry?.preset;
+}
+
+function lineOf(
+  properties: ShapePropertiesOptions | undefined,
+): { color?: string; width: number; dash?: string } | undefined {
+  const outline = properties?.outline;
+  if (!outline || outline.type === "noFill" || outline.width === undefined) return undefined;
+  const width = offsetOf(outline.width);
+  if (width <= 0) return undefined;
+  const color = colorOf(outline.color);
+  return {
+    width,
+    ...(color ? { color: color.replace(/^#/, "") } : {}),
+    ...(outline.dash ? { dash: outline.dash } : {}),
+  };
+}
+
+function shapeVisualOf(shape: ShapeOptions, box: WorksheetDrawingBox): WorksheetShapeVisual {
+  const properties = shape.properties;
+  const preset = presetOf(properties);
+  const color = solidFillOf(properties?.fill);
+  const line = lineOf(properties);
+  const text = textOf(shape.textBody);
+  const geometry = properties?.geometry;
+  const adjustmentValues: readonly GeometryGuide[] | undefined =
+    geometry && typeof geometry === "object" ? geometry.adjustmentValues : undefined;
+  const path =
+    preset && preset !== "rect" && preset !== "roundRect" && preset !== "ellipse"
+      ? presetShapePaths(preset, box.width, box.height, adjustmentValues)
+          ?.map((part) => part.d)
+          .join(" ")
+      : undefined;
+  return {
+    kind: "shape",
+    ...box,
+    ...(preset ? { preset } : {}),
+    ...(path ? { path } : {}),
+    ...(color ? { fill: color.replace(/^#/, "") } : {}),
+    ...(line ? { line } : {}),
+    ...(text ? { text } : {}),
+    ...(properties?.rotation ? { rotation: properties.rotation } : {}),
+    ...(properties?.flipHorizontal ? { flipHorizontal: true } : {}),
+    ...(properties?.flipVertical ? { flipVertical: true } : {}),
+  };
+}
+
+export function worksheetShapeVisualOf(
+  shape: ShapeOptions,
+  metrics: WorksheetDrawingMetrics,
+): WorksheetShapeVisual {
+  return shapeVisualOf(shape, worksheetDrawingBoxOf(shape, metrics));
+}
+
+export function worksheetConnectorVisualOf(
+  connector: ConnectorOptions,
+  metrics: WorksheetDrawingMetrics,
+): WorksheetShapeVisual {
+  const box = worksheetDrawingBoxOf(connector, metrics);
+  const properties = connector.properties;
+  const outline = lineOf(properties);
+  return {
+    kind: "connector",
+    ...box,
+    ...(outline ? { line: outline } : {}),
+    ...(properties.rotation ? { rotation: properties.rotation } : {}),
+  };
 }
 
 function mediaSourceOf(data: DataType, type: string): string | undefined {
