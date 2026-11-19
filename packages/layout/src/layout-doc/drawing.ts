@@ -42,6 +42,8 @@ export type LayoutDrawingFill =
 export interface LayoutSmartArtNode {
   text?: string;
   children?: readonly LayoutSmartArtNode[];
+  /** Resolved node fill from the data model or color definition. */
+  fill?: string;
 }
 
 /** One member's outline stroke (a:ln): width px + hex color plus the line-
@@ -235,6 +237,12 @@ export type LayoutDrawingMember =
         width: number;
         height: number;
         text: string;
+        fill?: string;
+        textColor?: string;
+        lineColor?: string;
+        lineWidth?: number;
+        preset?: string;
+        fontSize?: number;
       }[];
     }
   | {

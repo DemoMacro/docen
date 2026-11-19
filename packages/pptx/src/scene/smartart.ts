@@ -2,7 +2,8 @@
 // plus the parsed node tree and layout family. The full DGM layout engine is
 // a later batch; the painter consumes this normalized fallback payload.
 
-import type { LayoutDrawingMember } from "@docen/layout";
+import type { LayoutDrawingMember, LayoutSmartArtNode } from "@docen/layout";
+import type { SolidFillOptions } from "@office-open/core/drawing";
 import type {
   DataModelConnectionOptions,
   DataModelPointMemberOptions,
@@ -14,6 +15,7 @@ import { parse as parseXml } from "@office-open/xml";
 import type { Element } from "@office-open/xml";
 
 import { emuOf, type Xform } from "./geometry";
+import type { ThemeColors } from "./table-style";
 
 function isDataModelPoint(value: DataModelPointMemberOptions): value is DataModelPointOptions {
   return !("choices" in value);
@@ -34,6 +36,66 @@ function dataModelTextOf(point: DataModelPointOptions): string {
     .join("");
 }
 
+const DEFAULT_THEME_COLORS: Record<string, string> = {
+  dk1: "000000",
+  lt1: "FFFFFF",
+  dk2: "1F1F1F",
+  lt2: "E7E6E6",
+  tx1: "000000",
+  bg1: "FFFFFF",
+  tx2: "44546A",
+  bg2: "E7E6E6",
+  accent1: "4472C4",
+  accent2: "ED7D31",
+  accent3: "A5A5A5",
+  accent4: "FFC000",
+  accent5: "5B9BD5",
+  accent6: "70AD47",
+};
+
+function colorValueOf(
+  value: string | SolidFillOptions | undefined,
+  themeColors?: ThemeColors,
+): string | undefined {
+  if (value === undefined) return undefined;
+  const token =
+    typeof value === "string"
+      ? value.replace(/^#/, "").toUpperCase()
+      : "value" in value
+        ? String(value.value).replace(/^#/, "").toUpperCase()
+        : "";
+  if (!token) return undefined;
+  return /^[0-9A-F]{6}$/.test(token)
+    ? token
+    : (themeColors?.[token as keyof ThemeColors] ?? DEFAULT_THEME_COLORS[token]);
+}
+
+function fillColorOf(
+  point: DataModelPointOptions,
+  smartArt: SmartArtOptions,
+  themeColors?: ThemeColors,
+): string | undefined {
+  const shapeFill = point.shapeProperties?.fill;
+  if (shapeFill && typeof shapeFill === "object" && shapeFill.type === "solid") {
+    const color = colorValueOf(shapeFill.color, themeColors);
+    if (color) return color;
+  }
+  const label = point.propertySet?.presentationStyleLabel ?? "node0";
+  const colorDefinition =
+    typeof smartArt.color === "object"
+      ? (smartArt.color.styleLabels?.find((item) => item.name === label) ??
+        smartArt.color.styleLabels?.[0])
+      : undefined;
+  const color = colorValueOf(colorDefinition?.fillColorList?.colors?.[0], themeColors);
+  if (color) return color;
+  const styleDefinition =
+    typeof smartArt.style === "object"
+      ? (smartArt.style.styleLabels?.find((item) => item.name === label) ??
+        smartArt.style.styleLabels?.[0])
+      : undefined;
+  return colorValueOf(styleDefinition?.style?.fillReference?.color, themeColors);
+}
+
 function dataModelPointsOf(
   members: readonly DataModelPointMemberOptions[],
 ): DataModelPointOptions[] {
@@ -51,11 +113,19 @@ function dataModelPointsOf(
 function dataModelNodesOf(
   points: readonly DataModelPointOptions[],
   connections: readonly DataModelConnectionOptions[],
-): TreeNode[] {
-  const nodes = new Map<string, { text: string; children: TreeNode[] }>(
+  smartArt: SmartArtOptions,
+  themeColors?: ThemeColors,
+): LayoutSmartArtNode[] {
+  const nodes = new Map<string, { text: string; children: LayoutSmartArtNode[]; fill?: string }>(
     points
       .filter((point) => point.type === "node" || point.type === undefined)
-      .map((point) => [point.modelId, { text: dataModelTextOf(point), children: [] }]),
+      .map((point) => {
+        const fill = fillColorOf(point, smartArt, themeColors);
+        return [
+          point.modelId,
+          { text: dataModelTextOf(point), children: [], ...(fill ? { fill } : {}) },
+        ];
+      }),
   );
   const parents = new Map<string, string>();
   for (const connection of connections) {
@@ -72,6 +142,13 @@ function dataModelNodesOf(
       return !parent || !nodes.has(parent);
     })
     .map(([, node]) => node);
+}
+
+function layoutNodesOf(nodes: readonly TreeNode[]): LayoutSmartArtNode[] {
+  return nodes.map((node) => ({
+    text: node.text,
+    children: layoutNodesOf(node.children ?? []),
+  }));
 }
 
 /** Text of every a:t below an element, in document order. */
@@ -92,6 +169,11 @@ interface SmartArtDrawingShape {
   width: number;
   height: number;
   text: string;
+  fill?: string;
+  textColor?: string;
+  lineColor?: string;
+  lineWidth?: number;
+  preset?: string;
   fontSize?: number;
 }
 
@@ -109,9 +191,31 @@ function childOf(element: Element | undefined, name: string): Element | undefine
   return element?.elements?.find((child) => child.name === name);
 }
 
+function drawingColorOf(
+  element: Element | undefined,
+  themeColors?: ThemeColors,
+): string | undefined {
+  const color = element?.elements?.find(
+    (child) => child.name === "a:srgbClr" || child.name === "a:schemeClr",
+  );
+  if (!color) return undefined;
+  const value = color.attributes?.val;
+  return typeof value === "string" ? colorValueOf(value, themeColors) : undefined;
+}
+
+function drawingFillOf(
+  element: Element | undefined,
+  themeColors?: ThemeColors,
+): string | undefined {
+  return drawingColorOf(childOf(element, "a:solidFill"), themeColors);
+}
+
 /** PowerPoint's dsp:drawing cache is the authoritative rendered SmartArt when
  *  the source package carries it; ignore its empty shell. */
-function drawingShapesOf(raw: SmartArtOptions["raw"]): SmartArtDrawingShape[] {
+function drawingShapesOf(
+  raw: SmartArtOptions["raw"],
+  themeColors?: ThemeColors,
+): SmartArtDrawingShape[] {
   const bytes = raw?.drawing;
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) return [];
   const root = parseXml(new TextDecoder().decode(bytes));
@@ -126,14 +230,34 @@ function drawingShapesOf(raw: SmartArtOptions["raw"]): SmartArtDrawingShape[] {
       const y = Number(off?.attributes?.y);
       const width = Number(ext?.attributes?.cx);
       const height = Number(ext?.attributes?.cy);
-      if (text && [x, y, width, height].every(Number.isFinite)) {
+      if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) {
         const fontSize = drawingFontSizeOf(childOf(element, "dsp:txBody"));
+        const shapeProperties = childOf(element, "dsp:spPr");
+        const line = childOf(shapeProperties, "a:ln");
+        const runProperties = childOf(childOf(element, "dsp:txBody"), "a:p")
+          ?.elements?.flatMap((paragraph) => paragraph.elements ?? [])
+          .find((child) => child.name === "a:rPr");
         shapes.push({
           x: x / EMU_PER_PX,
           y: y / EMU_PER_PX,
           width: width / EMU_PER_PX,
           height: height / EMU_PER_PX,
           text,
+          ...(drawingFillOf(shapeProperties, themeColors)
+            ? { fill: drawingFillOf(shapeProperties, themeColors) }
+            : {}),
+          ...(drawingColorOf(childOf(runProperties, "a:solidFill"), themeColors)
+            ? { textColor: drawingColorOf(childOf(runProperties, "a:solidFill"), themeColors) }
+            : {}),
+          ...(drawingColorOf(childOf(line, "a:solidFill"), themeColors)
+            ? {
+                lineColor: drawingColorOf(childOf(line, "a:solidFill"), themeColors),
+                lineWidth: Number(line?.attributes?.w ?? EMU_PER_PX) / EMU_PER_PX,
+              }
+            : {}),
+          ...(childOf(shapeProperties, "a:prstGeom")?.attributes?.prst
+            ? { preset: String(childOf(shapeProperties, "a:prstGeom")?.attributes?.prst) }
+            : {}),
           ...(fontSize == null ? {} : { fontSize }),
         });
       }
@@ -148,6 +272,7 @@ export function smartArtMember(
   smartArt: SmartArtOptions,
   t: Xform,
   childPath: readonly number[] | undefined,
+  themeColors?: ThemeColors,
 ): LayoutDrawingMember {
   const layout =
     typeof smartArt.layout === "string"
@@ -155,6 +280,7 @@ export function smartArtMember(
       : typeof smartArt.layout?.uniqueId === "string"
         ? (smartArt.layout.uniqueId.split("/").pop() ?? undefined)
         : undefined;
+  const drawingShapes = drawingShapesOf(smartArt.raw, themeColors);
   return {
     kind: "smartArt",
     x: t.sx * emuOf(smartArt.x) + t.dx,
@@ -171,10 +297,10 @@ export function smartArtMember(
       ? dataModelNodesOf(
           dataModelPointsOf(smartArt.dataModel.points),
           smartArt.dataModel.connections ?? [],
+          smartArt,
+          themeColors,
         )
-      : smartArt.nodes,
-    ...(drawingShapesOf(smartArt.raw).length > 0
-      ? { drawingShapes: drawingShapesOf(smartArt.raw) }
-      : {}),
+      : layoutNodesOf(smartArt.nodes),
+    ...(drawingShapes.length > 0 ? { drawingShapes } : {}),
   };
 }

@@ -7,6 +7,39 @@ type SmartArtMember = Extract<LayoutDrawingMember, { kind: "smartArt" }>;
 const LINK = "#8496B0";
 
 export function paintSmartArt(tree: IGroup, member: SmartArtMember): void {
+  if (member.drawingShapes && member.drawingShapes.length > 0) {
+    for (const shape of member.drawingShapes) {
+      const fill = shape.fill ? `#${shape.fill}` : "#F3F4F6";
+      const stroke = shape.lineColor ? `#${shape.lineColor}` : "#8496B0";
+      const common = {
+        x: member.x + shape.x,
+        y: member.y + shape.y,
+        width: shape.width,
+        height: shape.height,
+        fill,
+        stroke,
+        strokeWidth: shape.lineWidth ?? 1,
+      };
+      if (shape.preset === "ellipse") tree.add(new Ellipse(common));
+      else tree.add(new Rect({ ...common, cornerRadius: shape.preset === "roundRect" ? 6 : 0 }));
+      if (shape.text)
+        tree.add(
+          new Text({
+            x: member.x + shape.x + 6,
+            y: member.y + shape.y + 4,
+            width: Math.max(12, shape.width - 12),
+            height: Math.max(14, shape.height - 8),
+            text: shape.text,
+            fontSize: shape.fontSize ?? 12,
+            fill: shape.textColor ? `#${shape.textColor}` : "#FFFFFF",
+            textAlign: "center",
+            verticalAlign: "middle",
+            overflow: "ellipsis",
+          }),
+        );
+    }
+    return;
+  }
   const nodes = nodesOf(member.nodes);
   const family = familyOf(member.layout);
   const { boxes, links } = smartArtBoxes(member);

@@ -150,7 +150,7 @@ export function childMembers(
         );
       }
     } else if ("smartart" in child) {
-      out.push(smartArtMember(child.smartart, t, cp));
+      out.push(smartArtMember(child.smartart, t, cp, context.themeColors));
     } else if ("video" in child) {
       out.push(mediaMember("video", child.video, t, cp));
     } else if ("audio" in child) {
