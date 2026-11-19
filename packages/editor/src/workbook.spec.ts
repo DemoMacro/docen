@@ -15,12 +15,32 @@ describe("DocenWorkbook", () => {
     expect(editor.shadowRoot?.querySelector("docen-workspace docen-title-bar")).toBeTruthy();
     expect(editor.shadowRoot?.querySelector("docen-workspace docen-ribbon")).toBeTruthy();
     expect(editor.shadowRoot?.querySelector("docen-workspace docen-document-area")).toBeTruthy();
+    expect(
+      editor.shadowRoot?.querySelector("docen-document-area [data-role='formula-panel']"),
+    ).toBeTruthy();
+    expect(editor.shadowRoot?.querySelector("docen-status-bar")).toBeTruthy();
     expect(editor.shadowRoot?.querySelector('[data-role="canvas"]')).toBeTruthy();
     expect(editor.shadowRoot?.querySelector("table")).toBeNull();
 
     expect(editor.getContent()).toEqual({
       worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "value" }] }] }],
     });
+    editor.remove();
+  });
+
+  it("routes shared ribbon commands to workbook actions", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+
+    editor.shadowRoot?.querySelector("docen-ribbon")?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "add-sheet" },
+      }),
+    );
+
+    expect(editor.getContent()?.worksheets?.map((sheet) => sheet.name)).toEqual(["Sheet1"]);
     editor.remove();
   });
 

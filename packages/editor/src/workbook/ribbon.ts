@@ -1,55 +1,50 @@
-interface WorkbookRibbonButton {
-  event?: string;
-  icon: string;
-  label: string;
-  disabled?: boolean;
-}
+import type { RibbonTab } from "../ui";
 
-interface WorkbookRibbonGroup {
-  label: string;
-  buttons: readonly WorkbookRibbonButton[];
-}
-
-interface WorkbookRibbonTab {
-  id: string;
-  label: string;
-  groups: readonly WorkbookRibbonGroup[];
-}
-
-const workbookRibbonTabs: readonly WorkbookRibbonTab[] = [
+const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
   {
     id: "home",
     label: "Home",
     groups: [
       {
+        id: "clipboard",
         label: "Clipboard",
-        buttons: [
-          { event: "paste", icon: "paste", label: "Paste", disabled: true },
-          { event: "cut", icon: "cut", label: "Cut", disabled: true },
-          { event: "copy", icon: "copy", label: "Copy", disabled: true },
+        controls: [
+          { type: "button", event: "paste", icon: "paste", label: "Paste", disabled: true },
+          { type: "button", event: "cut", icon: "cut", label: "Cut", disabled: true },
+          { type: "button", event: "copy", icon: "copy", label: "Copy", disabled: true },
         ],
       },
       {
+        id: "font",
         label: "Font",
-        buttons: [
-          { icon: "bold", label: "Bold", disabled: true },
-          { icon: "italic", label: "Italic", disabled: true },
-          { icon: "underline", label: "Underline", disabled: true },
+        controls: [
+          { type: "button", icon: "bold", label: "Bold", disabled: true },
+          { type: "button", icon: "italic", label: "Italic", disabled: true },
+          { type: "button", icon: "underline", label: "Underline", disabled: true },
         ],
       },
       {
+        id: "alignment",
         label: "Alignment",
-        buttons: [
-          { icon: "align-left", label: "Align left", disabled: true },
-          { icon: "align-center", label: "Center", disabled: true },
-          { icon: "align-right", label: "Align right", disabled: true },
+        controls: [
+          { type: "button", icon: "align-left", label: "Align left", disabled: true },
+          { type: "button", icon: "align-center", label: "Center", disabled: true },
+          { type: "button", icon: "align-right", label: "Align right", disabled: true },
         ],
       },
       {
+        id: "number",
         label: "Number",
-        buttons: [
-          { event: "format-number", icon: "number-symbol", label: "Number format", disabled: true },
+        controls: [
           {
+            type: "button",
+            event: "format-number",
+            icon: "number-symbol",
+            label: "Number format",
+            disabled: true,
+          },
+          {
+            type: "button",
             event: "format-percent",
             icon: "number-symbol",
             label: "Percent style",
@@ -58,10 +53,11 @@ const workbookRibbonTabs: readonly WorkbookRibbonTab[] = [
         ],
       },
       {
+        id: "editing",
         label: "Editing",
-        buttons: [
-          { event: "clear-cell", icon: "eraser", label: "Clear" },
-          { event: "filter", icon: "search", label: "Filter", disabled: true },
+        controls: [
+          { type: "button", event: "clear-cell", icon: "eraser", label: "Clear" },
+          { type: "button", event: "filter", icon: "search", label: "Filter", disabled: true },
         ],
       },
     ],
@@ -71,20 +67,23 @@ const workbookRibbonTabs: readonly WorkbookRibbonTab[] = [
     label: "Insert",
     groups: [
       {
+        id: "tables",
         label: "Tables",
-        buttons: [{ event: "add-sheet", icon: "table-add", label: "New sheet" }],
+        controls: [{ type: "button", event: "add-sheet", icon: "table-add", label: "New sheet" }],
       },
       {
+        id: "illustrations",
         label: "Illustrations",
-        buttons: [
-          { icon: "insert-picture", label: "Picture", disabled: true },
-          { icon: "shapes", label: "Shapes", disabled: true },
-          { icon: "chart", label: "Chart", disabled: true },
+        controls: [
+          { type: "button", icon: "insert-picture", label: "Picture", disabled: true },
+          { type: "button", icon: "shapes", label: "Shapes", disabled: true },
+          { type: "button", icon: "chart", label: "Chart", disabled: true },
         ],
       },
       {
+        id: "links",
         label: "Links",
-        buttons: [{ icon: "link", label: "Link", disabled: true }],
+        controls: [{ type: "button", icon: "link", label: "Link", disabled: true }],
       },
     ],
   },
@@ -93,18 +92,20 @@ const workbookRibbonTabs: readonly WorkbookRibbonTab[] = [
     label: "Page Layout",
     groups: [
       {
+        id: "sheet-options",
         label: "Sheet options",
-        buttons: [
-          { icon: "grid", label: "Gridlines", disabled: true },
-          { icon: "numbering", label: "Headings", disabled: true },
+        controls: [
+          { type: "button", icon: "grid", label: "Gridlines", disabled: true },
+          { type: "button", icon: "numbering", label: "Headings", disabled: true },
         ],
       },
       {
+        id: "page-setup",
         label: "Page setup",
-        buttons: [
-          { icon: "margins", label: "Margins", disabled: true },
-          { icon: "orientation", label: "Orientation", disabled: true },
-          { icon: "page-size", label: "Size", disabled: true },
+        controls: [
+          { type: "button", icon: "margins", label: "Margins", disabled: true },
+          { type: "button", icon: "orientation", label: "Orientation", disabled: true },
+          { type: "button", icon: "page-size", label: "Size", disabled: true },
         ],
       },
     ],
@@ -114,15 +115,17 @@ const workbookRibbonTabs: readonly WorkbookRibbonTab[] = [
     label: "Formulas",
     groups: [
       {
+        id: "function-library",
         label: "Function library",
-        buttons: [
-          { icon: "equation", label: "Insert function", disabled: true },
-          { icon: "equation", label: "AutoSum", disabled: true },
+        controls: [
+          { type: "button", icon: "equation", label: "Insert function", disabled: true },
+          { type: "button", icon: "equation", label: "AutoSum", disabled: true },
         ],
       },
       {
+        id: "calculation",
         label: "Calculation",
-        buttons: [{ icon: "repeat", label: "Recalculate", disabled: true }],
+        controls: [{ type: "button", icon: "repeat", label: "Recalculate", disabled: true }],
       },
     ],
   },
@@ -131,17 +134,19 @@ const workbookRibbonTabs: readonly WorkbookRibbonTab[] = [
     label: "Data",
     groups: [
       {
+        id: "sort-filter",
         label: "Sort & Filter",
-        buttons: [
-          { event: "filter", icon: "search", label: "Filter", disabled: true },
-          { icon: "sort", label: "Sort", disabled: true },
+        controls: [
+          { type: "button", event: "filter", icon: "search", label: "Filter", disabled: true },
+          { type: "button", icon: "sort", label: "Sort", disabled: true },
         ],
       },
       {
+        id: "data-tools",
         label: "Data tools",
-        buttons: [
-          { icon: "columns", label: "Text to columns", disabled: true },
-          { icon: "table-delete", label: "Remove duplicates", disabled: true },
+        controls: [
+          { type: "button", icon: "columns", label: "Text to columns", disabled: true },
+          { type: "button", icon: "table-delete", label: "Remove duplicates", disabled: true },
         ],
       },
     ],
@@ -151,12 +156,14 @@ const workbookRibbonTabs: readonly WorkbookRibbonTab[] = [
     label: "Review",
     groups: [
       {
+        id: "proofing",
         label: "Proofing",
-        buttons: [{ icon: "spell-check", label: "Spelling", disabled: true }],
+        controls: [{ type: "button", icon: "spell-check", label: "Spelling", disabled: true }],
       },
       {
+        id: "comments",
         label: "Comments",
-        buttons: [{ icon: "comment-add", label: "New comment", disabled: true }],
+        controls: [{ type: "button", icon: "comment-add", label: "New comment", disabled: true }],
       },
     ],
   },
@@ -165,60 +172,22 @@ const workbookRibbonTabs: readonly WorkbookRibbonTab[] = [
     label: "View",
     groups: [
       {
+        id: "show",
         label: "Show",
-        buttons: [
-          { icon: "grid", label: "Gridlines", disabled: true },
-          { icon: "numbering", label: "Headings", disabled: true },
+        controls: [
+          { type: "button", icon: "grid", label: "Gridlines", disabled: true },
+          { type: "button", icon: "numbering", label: "Headings", disabled: true },
         ],
       },
       {
+        id: "zoom",
         label: "Zoom",
-        buttons: [{ icon: "zoom-in", label: "Zoom", disabled: true }],
+        controls: [{ type: "button", icon: "zoom-in", label: "Zoom", disabled: true }],
       },
     ],
   },
 ];
 
-function createButton(button: WorkbookRibbonButton): HTMLElement {
-  const element = document.createElement("docen-ribbon-button");
-  element.setAttribute("icon", button.icon);
-  element.setAttribute("label", button.label);
-  if (button.event) {
-    element.setAttribute("event", button.event);
-    element.dataset.action = button.event;
-  }
-  if (button.disabled) element.setAttribute("disabled", "");
-  return element;
-}
-
-function createRibbon(): DocumentFragment {
-  const fragment = document.createDocumentFragment();
-  const tablist = document.createElement("fluent-tablist");
-  tablist.setAttribute("slot", "tabs");
-  tablist.setAttribute("appearance", "transparent");
-  tablist.setAttribute("activeid", workbookRibbonTabs[0]!.id);
-  fragment.append(tablist);
-
-  for (const tab of workbookRibbonTabs) {
-    const tabElement = document.createElement("docen-ribbon-tab");
-    tabElement.id = tab.id;
-    tabElement.setAttribute("slot", "tab");
-    tabElement.textContent = tab.label;
-    tablist.append(tabElement);
-
-    const panel = document.createElement("docen-ribbon-panel");
-    panel.setAttribute("value", tab.id);
-    for (const group of tab.groups) {
-      const groupElement = document.createElement("docen-ribbon-group");
-      groupElement.setAttribute("label", group.label);
-      for (const button of group.buttons) groupElement.append(createButton(button));
-      panel.append(groupElement);
-    }
-    fragment.append(panel);
-  }
-  return fragment;
-}
-
-export function renderWorkbookRibbon(): DocumentFragment {
-  return createRibbon();
+export function workbookRibbonTabs(): readonly RibbonTab[] {
+  return WORKBOOK_RIBBON_TABS;
 }

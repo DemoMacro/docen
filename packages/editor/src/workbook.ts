@@ -19,8 +19,9 @@ import "./ui/components/workspace/command-search";
 import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
+import { renderRibbonFromSchema } from "./document/ribbon";
 import { registerComponents } from "./ui/registry";
-import { renderWorkbookRibbon } from "./workbook/ribbon";
+import { workbookRibbonTabs } from "./workbook/ribbon";
 
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
 const ROW_HEIGHT = 20;
@@ -249,6 +250,7 @@ class DocenWorkbook extends FASTElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.shadowRoot?.addEventListener("click", this.#onClick);
+    this.shadowRoot?.addEventListener("command", this.#onCommand);
     this.shadowRoot?.addEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.addEventListener("change", this.#onChange);
     this.shadowRoot
@@ -271,6 +273,7 @@ class DocenWorkbook extends FASTElement {
 
   disconnectedCallback(): void {
     this.shadowRoot?.removeEventListener("click", this.#onClick);
+    this.shadowRoot?.removeEventListener("command", this.#onCommand);
     this.shadowRoot?.removeEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.removeEventListener("change", this.#onChange);
     this.shadowRoot
@@ -306,7 +309,13 @@ class DocenWorkbook extends FASTElement {
       </div>
       <docen-command-search slot="search"></docen-command-search>
     `;
-    ribbon.replaceChildren(renderWorkbookRibbon());
+    const tabs = workbookRibbonTabs();
+    const workspace = root.querySelector("docen-workspace") ?? document.documentElement;
+    ribbon.replaceChildren(renderRibbonFromSchema(tabs, [], workspace));
+    const search = root.querySelector("docen-command-search") as
+      | (HTMLElement & { setTabs(tabs: readonly unknown[], scope: Element | null): void })
+      | null;
+    search?.setTabs(tabs, workspace);
     this.#updateHistoryButtons();
   }
 
@@ -398,6 +407,13 @@ class DocenWorkbook extends FASTElement {
     else if (action === "redo") this.#redoEdit();
     else if (action === "add-sheet") this.#addSheet();
     else if (target.dataset.sheet) this.#selectSheet(Number(target.dataset.sheet));
+  };
+
+  #onCommand = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const detail = event.detail as { event?: string } | null;
+    if (detail?.event === "add-sheet") this.#addSheet();
+    if (detail?.event === "clear-cell") this.#writeCell("");
   };
 
   #onKeyDown = (event: Event): void => {
