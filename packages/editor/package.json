@@ -83,6 +83,7 @@
     "@tiptap/pm": "3.31.3",
     "image-meta": "0.2.2",
     "leafer-ui": "2.3.2",
+    "office-open": "0.15.3",
     "prosemirror-search": "1.1.1"
   },
   "devDependencies": {

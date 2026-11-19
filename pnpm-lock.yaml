@@ -166,6 +166,9 @@ importers:
       leafer-ui:
         specifier: 2.3.2
         version: 2.3.2
+      office-open:
+        specifier: 0.15.3
+        version: 0.15.3
       prosemirror-search:
         specifier: 1.1.1
         version: 1.1.1
@@ -748,11 +751,38 @@ packages:
   '@office-open/core@0.15.3':
     resolution: {integrity: sha512-umh/E+mxDzlCq5wetB6lTsyS8SHndttfe1u3DPs7S1c7iIte7FTRc+kqHYQBoWyXEICshkoEjZ6KIPIeIOxX3Q==}
 
+  '@office-open/doc@0.15.3':
+    resolution: {integrity: sha512-+tQntbx1APudeiZqsOsyCWbYjGGhwDJJ0nYpmUBSdje3sFzW6i3zV8OQSO5644sF06gx61iwURm0COCqeSxkXA==}
+
   '@office-open/docx@0.15.3':
     resolution: {integrity: sha512-ynbLYL7zNhns4THP9FxtjE+o2OopAXNzbg8+IuA+OrfjQXsz2j4/J5+MzTs/1nZpv37pzsRM38LRpQFxVI0V0g==}
 
+  '@office-open/formula@0.15.3':
+    resolution: {integrity: sha512-G7TJwR0JXOPjovQJPYb7QrEd4ZYzxPQVh4Knx86CpLhID9e0YbwTdQZ+gPyD8Koa7Isl89u7sx0MXoz7KCkXjQ==}
+
+  '@office-open/odf@0.15.3':
+    resolution: {integrity: sha512-MoB98W6nSve7qgXKZXDIZEGCpRNd897m06rI3Sj8IXNoV2Jgm6OV2jkAbqc1k8NMvxdHTD/+vuH0+BEABeh8Ow==}
+
+  '@office-open/odp@0.15.3':
+    resolution: {integrity: sha512-x5WvhNuw+JgnQXY7HI9Em0xVCh8H8ivyK0T6pSaSMXAoUHb2TlFaCThXp8a53tR6VYJ5O+5/A1iDQ8oHoWq1oQ==}
+
+  '@office-open/ods@0.15.3':
+    resolution: {integrity: sha512-/I/6D7ZCWOljNyQNk1gL2OsNSTAlSumsJ5qOwrhSkfuAjauLQXVC61XEaXRdGsruxxsECgQAqv2r6Va1V3O0LA==}
+
+  '@office-open/odt@0.15.3':
+    resolution: {integrity: sha512-MuVlzZn8M0okwhTgffWu6gZHv/1zMj3Jrct6u5Snhy74OnIyD9pXDnRWZHeH6pLyMmRr+9SaD7muJtmJPx8jUQ==}
+
+  '@office-open/ppt@0.15.3':
+    resolution: {integrity: sha512-TXZQr0iUs9ugodpoItDWlOd6tGstixaWfdp0fk8BEnEtU0PdGmz+Jm9hHBIYdrjPF0rFLegvHOUacO5nPT9ooQ==}
+
   '@office-open/pptx@0.15.3':
     resolution: {integrity: sha512-8RQuJ1wTy8xiXLs3G2OVvOldm+FNlIPV3YaenQIRJgJo+XaW6ZVnCI/Y/HUGDVFq3oAKXsWl/t0AlWmdfYJnNg==}
+
+  '@office-open/rtf@0.15.3':
+    resolution: {integrity: sha512-FqPy+eATYbd0WIZw8Jc/jJyg8l91GoCFmjbRBwTUG/aq2/d+kVIRqOvyo8prvuywSFWql2DxW9hboO5O78iROA==}
+
+  '@office-open/xls@0.15.3':
+    resolution: {integrity: sha512-MyUmGGlfj2mtih0VxRBhpXFFfFIDamyYHdDrDbA3W09vhzHvwokhmF6cpxlV7Cmqdc707ba7Zfhp3eVBqUeImQ==}
 
   '@office-open/xlsx@0.15.3':
     resolution: {integrity: sha512-c4Mv6j/3Qm3Yi74R+pm/bhDbAb+Co/P+yOvETvjdpq6Ln5KgUuBiWEe6bY8G5mIKa/7/kMg0bm8oRTxd+g8X9Q==}
@@ -1572,6 +1602,17 @@ packages:
     resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
     engines: {node: '>= 14'}
 
+  ajv-formats@3.0.1:
+    resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
+    peerDependencies:
+      ajv: ^8.0.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
+
+  ajv@8.20.0:
+    resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
+
   ansi-regex@5.0.1:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
     engines: {node: '>=8'}
@@ -1896,8 +1937,14 @@ packages:
     engines: {node: '>= 10.17.0'}
     hasBin: true
 
+  fast-deep-equal@3.1.3:
+    resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
+
   fast-fifo@1.3.2:
     resolution: {integrity: sha512-/d9sfos4yxzpwkDkuN7k2SqFKtYNmCTzgfEpz82x34IM9/zc8KGxQoXg1liNC/izpRM/MBdt44Nmx41ZWqk+FQ==}
+
+  fast-uri@3.1.9:
+    resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
 
   fastest-levenshtein@1.0.16:
     resolution: {integrity: sha512-eRnCtTTtGZFpQCwhJiUOuxPQWRXVKYDn0b2PeHfXL6/Zi53SLAzAHfVhVWK2AryC/WH05kGfxhFIPvTF0SXQzg==}
@@ -2013,6 +2060,9 @@ packages:
     resolution: {integrity: sha512-/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA==}
     engines: {node: '>=6'}
     hasBin: true
+
+  json-schema-traverse@1.0.0:
+    resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
 
   knitwork@1.3.0:
     resolution: {integrity: sha512-4LqMNoONzR43B1W0ek0fhXMsDNW/zxa1NdFAVMY+k28pgZLovR4G3PB5MrpTxCy1QaZCqNoiaKPr5w5qZHfSNw==}
@@ -2160,6 +2210,15 @@ packages:
   obug@2.2.1:
     resolution: {integrity: sha512-XrsrhT5sybtKI6wakr2SPOlGZWWYbUXZ7a0jT8/QOeAPau+1X/bSegNe5YR75oJmEZQbKningirmGOEJCIk61Q==}
     engines: {node: '>=12.20.0'}
+
+  office-open@0.15.3:
+    resolution: {integrity: sha512-O12c73srNHHU27lqdHoBEJqQhgDTNCmunI7obSMU3b5CUi60aMB2GXO0U4gU6+1MQgNMz6DTsgVd/eBU4v0vkg==}
+    hasBin: true
+    peerDependencies:
+      ai: ^6.0.0 || ^7.0.0
+    peerDependenciesMeta:
+      ai:
+        optional: true
 
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
@@ -2331,6 +2390,10 @@ packages:
 
   require-directory@2.1.1:
     resolution: {integrity: sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q==}
+    engines: {node: '>=0.10.0'}
+
+  require-from-string@2.0.2:
+    resolution: {integrity: sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==}
     engines: {node: '>=0.10.0'}
 
   resolve-pkg-maps@1.0.0:
@@ -3319,15 +3382,53 @@ snapshots:
       '@office-open/xml': 0.15.3
       fflate: 0.8.3
 
+  '@office-open/doc@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
+
   '@office-open/docx@0.15.3':
     dependencies:
       '@office-open/core': 0.15.3
       '@office-open/xml': 0.15.3
 
+  '@office-open/formula@0.15.3': {}
+
+  '@office-open/odf@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
+      '@office-open/xml': 0.15.3
+
+  '@office-open/odp@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
+      '@office-open/odf': 0.15.3
+
+  '@office-open/ods@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
+      '@office-open/odf': 0.15.3
+
+  '@office-open/odt@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
+      '@office-open/odf': 0.15.3
+
+  '@office-open/ppt@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
+
   '@office-open/pptx@0.15.3':
     dependencies:
       '@office-open/core': 0.15.3
       '@office-open/xml': 0.15.3
+
+  '@office-open/rtf@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
+
+  '@office-open/xls@0.15.3':
+    dependencies:
+      '@office-open/core': 0.15.3
 
   '@office-open/xlsx@0.15.3':
     dependencies:
@@ -3901,6 +4002,17 @@ snapshots:
 
   agent-base@7.1.4: {}
 
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
+      ajv: 8.20.0
+
+  ajv@8.20.0:
+    dependencies:
+      fast-deep-equal: 3.1.3
+      fast-uri: 3.1.9
+      json-schema-traverse: 1.0.0
+      require-from-string: 2.0.2
+
   ansi-regex@5.0.1: {}
 
   ansi-styles@4.3.0:
@@ -4197,7 +4309,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  fast-deep-equal@3.1.3: {}
+
   fast-fifo@1.3.2: {}
+
+  fast-uri@3.1.9: {}
 
   fastest-levenshtein@1.0.16: {}
 
@@ -4302,6 +4418,8 @@ snapshots:
   js-tokens@4.0.0: {}
 
   jsesc@3.1.0: {}
+
+  json-schema-traverse@1.0.0: {}
 
   knitwork@1.3.0: {}
 
@@ -4420,6 +4538,26 @@ snapshots:
       tinyexec: 1.3.1
 
   obug@2.2.1: {}
+
+  office-open@0.15.3:
+    dependencies:
+      '@office-open/core': 0.15.3
+      '@office-open/doc': 0.15.3
+      '@office-open/docx': 0.15.3
+      '@office-open/formula': 0.15.3
+      '@office-open/odp': 0.15.3
+      '@office-open/ods': 0.15.3
+      '@office-open/odt': 0.15.3
+      '@office-open/ppt': 0.15.3
+      '@office-open/pptx': 0.15.3
+      '@office-open/rtf': 0.15.3
+      '@office-open/xls': 0.15.3
+      '@office-open/xlsx': 0.15.3
+      '@office-open/xml': 0.15.3
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      citty: 0.2.2
+      fflate: 0.8.3
 
   once@1.4.0:
     dependencies:
@@ -4682,6 +4820,8 @@ snapshots:
   react-is@17.0.2: {}
 
   require-directory@2.1.1: {}
+
+  require-from-string@2.0.2: {}
 
   resolve-pkg-maps@1.0.0: {}
 

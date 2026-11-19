@@ -148,6 +148,83 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("recalculates formula caches through office-open", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: 2 },
+                { reference: "B1", value: 3 },
+              ],
+            },
+            { cells: [{ reference: "A2", formula: "SUM(A1:B1)", value: 0 }] },
+          ],
+        },
+      ],
+    });
+
+    editor.shadowRoot?.dispatchEvent(
+      new CustomEvent("command", { detail: { event: "recalculate" } }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]).toMatchObject({
+      formula: "SUM(A1:B1)",
+      value: 5,
+    });
+    editor.remove();
+  });
+
+  it("recalculates dependent cells after editing and undoing a precedent", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            { cells: [{ reference: "A1", value: 2 }] },
+            { cells: [{ reference: "A2", formula: "A1*2", value: 4 }] },
+          ],
+        },
+      ],
+    });
+
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    formula!.value = "3";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]?.value).toBe(6);
+
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]?.value).toBe(4);
+    editor.remove();
+  });
+
+  it("shows formula errors returned by recalculation", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        { name: "Data", rows: [{ cells: [{ reference: "A1", formula: "1/0", value: 9 }] }] },
+      ],
+    });
+
+    editor.shadowRoot?.dispatchEvent(
+      new CustomEvent("command", { detail: { event: "recalculate" } }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      formula: "1/0",
+      error: "#DIV/0!",
+    });
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).not.toHaveProperty("value");
+    editor.remove();
+  });
+
   it("preserves formula metadata and a cached date when editing a formula", () => {
     const editor = new DocenWorkbook();
     const cachedDate = new Date("2026-01-02T00:00:00.000Z");

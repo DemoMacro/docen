@@ -12,6 +12,7 @@ import {
   type WorksheetOptions,
 } from "@office-open/xlsx";
 import type { App as LeaferApp } from "leafer-ui";
+import { calculateWorkbookFormulas } from "office-open/formula";
 
 import "./ui/components/workspace/workspace";
 import "./ui/components/workspace/title-bar";
@@ -41,6 +42,16 @@ interface CellEdit {
   cellCreated: boolean;
   rowsPresent: boolean;
   cellsPresent: boolean;
+}
+
+interface FormulaCacheState {
+  value: CellOptions["value"];
+  error?: string;
+}
+
+interface FormulaCacheSnapshot extends FormulaCacheState {
+  cell: CellOptions;
+  key: string;
 }
 
 type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
@@ -560,7 +571,11 @@ class DocenWorkbook extends FASTElement {
         this.#setZoom(this.#zoom - 10);
         break;
       case "recalculate":
-        this.#render();
+        if (this.#workbook) {
+          this.#recalculate();
+          this.#render();
+          this.#dispatch("docen:change");
+        }
         break;
       case "open":
         this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="file"]')?.click();
@@ -763,7 +778,16 @@ class DocenWorkbook extends FASTElement {
       (item, index) => (item.rowNumber ?? index + 1) === this.#selected.row,
     )!;
     const before = existing ? structuredClone(cell) : null;
+    const formulaBefore: FormulaCacheState | undefined =
+      existing?.formula === undefined
+        ? undefined
+        : {
+            value: structuredClone(existing.value),
+            ...(existing.error === undefined ? {} : { error: existing.error }),
+          };
     this.#applyEntry(cell, entry);
+    this.#recalculate(true);
+    if (formulaBefore && cell.formula) this.#restoreFormulaCache(cell, formulaBefore);
     const after = structuredClone(cell);
     if (before && JSON.stringify(before) === JSON.stringify(after)) {
       this.#discardCellEdit();
@@ -838,6 +862,7 @@ class DocenWorkbook extends FASTElement {
     } else if (edit.before) {
       this.#restoreCell(edit.cell, edit.before);
     }
+    this.#recalculate(true);
     this.#redo.push(edit);
     this.#render();
     this.#dispatch("docen:change");
@@ -853,6 +878,7 @@ class DocenWorkbook extends FASTElement {
       (edit.row.cells ??= []).push(edit.cell);
     }
     this.#restoreCell(edit.cell, edit.after);
+    this.#recalculate(true);
     this.#history.push(edit);
     this.#render();
     this.#dispatch("docen:change");
@@ -1435,6 +1461,55 @@ class DocenWorkbook extends FASTElement {
     this.#dispatch("docen:change");
   }
 
+  #recalculate(preserveUnavailable = false): void {
+    if (!this.#workbook) return;
+    const snapshots = preserveUnavailable ? this.#formulaCacheSnapshots() : [];
+    const calculation = calculateWorkbookFormulas(this.#workbook);
+    if (!preserveUnavailable) return;
+    const results = new Map(
+      calculation.results.map((result) => [`${result.sheet}!${result.reference}`, result.value]),
+    );
+    const failures = new Set(
+      calculation.failures.map((failure) => `${failure.sheet}!${failure.reference}`),
+    );
+    for (const snapshot of snapshots) {
+      const result = results.get(snapshot.key);
+      if (result !== undefined && result !== null && !failures.has(snapshot.key)) continue;
+      if (snapshot.value === undefined) delete snapshot.cell.value;
+      else snapshot.cell.value = structuredClone(snapshot.value);
+      if (snapshot.error === undefined) delete snapshot.cell.error;
+      else snapshot.cell.error = snapshot.error;
+    }
+  }
+
+  #formulaCacheSnapshots(): FormulaCacheSnapshot[] {
+    return (this.#workbook?.worksheets ?? []).flatMap((sheet, sheetIndex) => {
+      const sheetName = sheet.name ?? `Sheet${sheetIndex + 1}`;
+      return (sheet.rows ?? []).flatMap((row, rowIndex) => {
+        const rowNumber = row.rowNumber ?? rowIndex + 1;
+        return (row.cells ?? []).flatMap((cell, cellIndex) => {
+          if (!cell.formula) return [];
+          const reference = cell.reference ?? `${columnToLetter(cellIndex + 1)}${rowNumber}`;
+          return [
+            {
+              cell,
+              key: `${sheetName}!${reference}`,
+              value: structuredClone(cell.value),
+              ...(cell.error === undefined ? {} : { error: cell.error }),
+            },
+          ];
+        });
+      });
+    });
+  }
+
+  #restoreFormulaCache(cell: CellOptions, snapshot: FormulaCacheState): void {
+    if (snapshot.value === undefined) delete cell.value;
+    else cell.value = structuredClone(snapshot.value);
+    if (snapshot.error === undefined) delete cell.error;
+    else cell.error = snapshot.error;
+  }
+
   #entryOf(cell: CellOptions): string {
     if (typeof cell.formula === "string") return `=${cell.formula}`;
     if (cell.formula && typeof cell.formula === "object") return `=${cell.formula.formula}`;
@@ -1442,6 +1517,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #displayOf(cell: CellOptions, style?: CellStyle): string {
+    if (cell.error !== undefined) return cell.error;
     const value = cell.value;
     if (value === null || value === undefined) return "";
     if (value instanceof Date) return this.#formatDate(value, style?.numFmt);
