@@ -75,7 +75,7 @@ export class ReferencesCommands {
    *  list clears the attr (null) so no empty part is emitted. */
   readonly onSourcesOk = (event: Event): void => {
     const { sources } = (event as CustomEvent<{ sources?: BibliographySource[] }>).detail ?? {};
-    const target = this.#target();
+    const target = this.host.editor();
     if (!target || !sources) return;
     target.commands.command(({ tr }) => {
       tr.step(new DocAttrStep("bibliography", sources.length > 0 ? { sources } : null));

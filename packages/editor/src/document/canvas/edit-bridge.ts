@@ -135,6 +135,9 @@ export interface EditBridgeStory {
   /** A story transaction landed — re-project the furniture from this JSON
    *  (the body flow must not re-lay) and call back updateStoryMap. */
   onDoc: (kind: StoryKind, slot: StorySlot, json: JSONContent[]) => void;
+  /** A story selection or transaction changed — refresh selection-sensitive
+   *  host chrome without waiting for the next layout frame. */
+  onActivity?: () => void;
   /** The story exited (a body click / Esc) — persist `json` when `dirty`,
    *  drop the stage chrome. */
   exit: (story: { kind: StoryKind; slot: StorySlot; json: JSONContent[]; dirty: boolean }) => void;
@@ -355,6 +358,8 @@ export interface EditBridge {
   /** Move keyboard focus to the bridge's input surface (the editing focus —
    *  there is no DOM editor to focus). */
   focus(): void;
+  /** Apply the host's editability policy to the main and active story editors. */
+  setEditable(editable: boolean): void;
   /** Re-place the caret/selection/search overlays against the current
    *  geometry — needed when the zoom rescales the frames without a
    *  selection transaction. */
@@ -474,6 +479,7 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
       }
       if (transaction.docChanged) s.schedule();
       else if (active() === s) placeCaret();
+      if (active() === s) opts.story?.onActivity?.();
     });
   };
   attachTransactions(main);
@@ -3050,6 +3056,10 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
     },
     activeEditor(): Editor {
       return active().editor;
+    },
+    setEditable(editable: boolean): void {
+      main.editor.setEditable(editable);
+      story?.editor.setEditable(editable);
     },
     copiedSlice(): { payload: string; text: string } | null {
       return lastCopied;

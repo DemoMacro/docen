@@ -614,6 +614,10 @@ class DocenDocument extends AddinHost<Editor> {
     return this.#bridge?.editor;
   }
 
+  #activeEditor(): Editor | undefined {
+    return this.#bridge?.activeEditor() ?? this.editor;
+  }
+
   /** DocenHost surface — bridge the editor-agnostic `unknown` content contract
    *  to the typed {@link getJSON} / {@link setJSON} API. Addins (and any
    *  DocenHost consumer) read/write content through here without knowing the
@@ -633,7 +637,7 @@ class DocenDocument extends AddinHost<Editor> {
   // ── @attr change callbacks — every handler is guarded (bridge/shadowRoot
   //  check) so an early fire during FAST's attribute hydration is a no-op.
   editableChanged(): void {
-    this.#bridge?.editor.setEditable(this.editable !== "false");
+    this.#syncEditable();
     this.#syncEditModeMenu();
   }
 
@@ -810,7 +814,10 @@ class DocenDocument extends AddinHost<Editor> {
       return;
     // Ctrl+K opens the Link dialog (Word) — after the input gate, so a
     // combobox keystroke is never hijacked.
-    if (event.key === "k" || event.key === "K") {
+    if (
+      (event.key === "k" || event.key === "K") &&
+      !(target instanceof HTMLElement && target.closest("[data-docen-bridge-input]"))
+    ) {
       event.preventDefault();
       this.#insertLink();
       return;
@@ -1062,23 +1069,7 @@ class DocenDocument extends AddinHost<Editor> {
   #setupFontSync(): void {
     const editor = this.editor;
     if (!editor) return;
-    const sync = (): void => {
-      this.#syncFontControls();
-      this.#syncStyleControl();
-      this.#syncStoryMenus();
-      this.#syncContextTabs();
-      // After #syncContextTabs: the first transaction that enters a table is
-      // also the one that appends the Table Layout panel — the combos only
-      // exist from that pass on. The drawing Size combos ride the same pass.
-      this.#syncCellSize();
-      this.#syncDrawingSize();
-      // Selection-sensitive greying: the arrange group's liveness depends on
-      // what the selection points at, which no static pass sees.
-      this.#syncArrangeGreying();
-      this.#syncFormatButtons();
-      this.#syncDrawingMenus();
-      this.#updateStatus();
-    };
+    const sync = (): void => this.#syncEditorChrome();
     editor.on("transaction", sync);
     sync();
     this.#fontSyncCleanup = (): void => {
@@ -1086,13 +1077,32 @@ class DocenDocument extends AddinHost<Editor> {
     };
   }
 
+  #syncEditorChrome(): void {
+    this.#syncFontControls();
+    this.#syncStyleControl();
+    this.#syncStoryMenus();
+    this.#syncContextTabs();
+    // After #syncContextTabs: the first transaction that enters a table is
+    // also the one that appends the Table Layout panel — the combos only
+    // exist from that pass on. The drawing Size combos ride the same pass.
+    this.#syncCellSize();
+    this.#syncDrawingSize();
+    // Selection-sensitive greying: the arrange group's liveness depends on
+    // what the selection points at, which no static pass sees.
+    this.#syncArrangeGreying();
+    this.#syncFormatButtons();
+    this.#syncDrawingMenus();
+    this.#updateStatus();
+  }
+
   #syncFontControls(): void {
-    const editor = this.editor;
+    const editor = this.#activeEditor();
     if (!editor) return;
+    const stylesEditor = this.editor;
     // Resolve font + size in one pass through the style inheritance chain
     // (direct run props → paragraph style → basedOn → document defaults).
     const { font, size } = effectiveRunProps(
-      this.#docStyles(editor),
+      stylesEditor ? this.#docStyles(stylesEditor) : null,
       this.#currentStyleId(editor),
       editor.getAttributes("textStyle"),
     );
@@ -1155,8 +1165,9 @@ class DocenDocument extends AddinHost<Editor> {
    *  otherwise, or "Normal" when the paragraph carries none). The gallery
    *  outlines the entry matching the value (Word's applied-style card). */
   #syncStyleControl(): void {
-    const editor = this.editor;
+    const editor = this.#activeEditor();
     if (!editor) return;
+    const stylesEditor = this.editor;
     const value = this.#currentStyleId(editor) || "Normal";
     const cb = this.shadowRoot?.querySelector<HTMLElement>('docen-ribbon-gallery[event="style"]');
     if (cb && cb.getAttribute("value") !== value) cb.setAttribute("value", value);
@@ -1166,7 +1177,7 @@ class DocenDocument extends AddinHost<Editor> {
     // when the model object is replaced (load / style-set switch / modify
     // style): the identity guard keeps caret-only transactions from
     // recomputing the basedOn merges.
-    const styles = this.#docStyles(editor);
+    const styles = stylesEditor ? this.#docStyles(stylesEditor) : null;
     if (cb && styles && styles !== this.#galleryStyles) {
       this.#galleryStyles = styles;
       const items = styleGalleryItems(styles).map((item) => {
@@ -1606,6 +1617,7 @@ class DocenDocument extends AddinHost<Editor> {
           queueMicrotask(() => this.#spelling.run());
         },
         onDoc: (kind, slot, json) => this.#renderStoryFurniture(kind, slot, json),
+        onActivity: () => this.#syncEditorChrome(),
         exit: ({ kind, slot, json, dirty }) => this.#exitStory(kind, slot, json, dirty),
       },
       // Drawing selection — the stage's painted-box hit table resolves the
@@ -2166,14 +2178,8 @@ class DocenDocument extends AddinHost<Editor> {
     const sectionIndex = this.#sectionOfPage[anchorPage] ?? 0;
     const target = this.#sectPrPosOfSection(sectionIndex);
     if (target < 0) {
-      const raw = bridge.editor.getJSON();
-      this.#loadDoc({
-        ...raw,
-        attrs: {
-          ...(raw.attrs as Record<string, unknown>),
-          [key]: slots(raw.attrs as Record<string, unknown>),
-        },
-      } as JSONContent);
+      const attrs = bridge.editor.state.doc.attrs as Record<string, unknown>;
+      bridge.editor.view.dispatch(bridge.editor.state.tr.setDocAttribute(key, slots(attrs)));
       return;
     }
     bridge.editor.commands.command(({ state: s, dispatch }) => {
@@ -2213,11 +2219,7 @@ class DocenDocument extends AddinHost<Editor> {
         return;
       }
     }
-    const raw = bridge.editor.getJSON();
-    this.#loadDoc({
-      ...raw,
-      attrs: { ...(raw.attrs as Record<string, unknown>), [key]: group },
-    } as JSONContent);
+    editor.view.dispatch(editor.state.tr.setDocAttribute(key, group));
   }
 
   /** Remove Header / Remove Footer — drop the story's whole slots group from
@@ -2454,8 +2456,11 @@ class DocenDocument extends AddinHost<Editor> {
     if (!this.editor) return;
     const editable =
       this.editable !== "false" && this.#viewMode() !== "read" && !this.#docProtected;
-    if (this.editor.isEditable !== editable) {
-      this.editor.setEditable(editable);
+    if (
+      this.editor.isEditable !== editable ||
+      this.#bridge?.activeEditor().isEditable !== editable
+    ) {
+      this.#bridge?.setEditable(editable);
       this.#syncEditModeMenu();
     }
   }
@@ -3452,8 +3457,9 @@ class DocenDocument extends AddinHost<Editor> {
    *  re-stamp). */
   #syncArrangeGreying(): void {
     const ribbon = this.shadowRoot?.querySelector("docen-ribbon");
-    if (!ribbon || !this.editor) return;
-    const state = this.editor.state;
+    const editor = this.#activeEditor();
+    if (!ribbon || !editor) return;
+    const state = editor.state;
     const floating = floatingDrawingAt(state) != null;
     const inlineImage = !floating && inlineImageAt(state) != null;
     const inlineDrawing = !floating && !inlineImage && inlineDrawingAt(state) != null;
@@ -3483,7 +3489,7 @@ class DocenDocument extends AddinHost<Editor> {
    *  an unchanged state doesn't re-fire the component. `show-marks` is a
    *  chrome flag, not an editor state — the host attribute is its truth. */
   #syncFormatButtons(): void {
-    const state = this.editor?.state;
+    const state = this.#activeEditor()?.state;
     if (!state) return;
     const rows: [string, boolean][] = [
       ...formatToggleStatesOf(state),
@@ -3536,7 +3542,7 @@ class DocenDocument extends AddinHost<Editor> {
    *  setAttribute fires no attr-changed callback, so an unchanged state
    *  doesn't re-render the menu. */
   #syncDrawingMenus(): void {
-    const state = this.editor?.state;
+    const state = this.#activeEditor()?.state;
     if (!state) return;
     const chart = chartMenuValueOf(state);
     const rows: [event: string, value: string | null][] = [
@@ -3756,7 +3762,7 @@ class DocenDocument extends AddinHost<Editor> {
     const root = this.shadowRoot;
     const widthEl = root?.querySelector('docen-ribbon-combobox[event="cell-width"]');
     const heightEl = root?.querySelector('docen-ribbon-combobox[event="cell-height"]');
-    const editor = this.editor;
+    const editor = this.#activeEditor();
     if ((!widthEl && !heightEl) || !editor) return;
     const anchor = tableAncestry(editor.state);
     if (!anchor) return;
@@ -3786,7 +3792,7 @@ class DocenDocument extends AddinHost<Editor> {
     const root = this.shadowRoot;
     const widthEl = root?.querySelector('docen-ribbon-input[event="drawing-width"]');
     const heightEl = root?.querySelector('docen-ribbon-input[event="drawing-height"]');
-    const editor = this.editor;
+    const editor = this.#activeEditor();
     if ((!widthEl && !heightEl) || !editor) return;
     const sel = editor.state.selection;
     if (!(sel instanceof NodeSelection)) return;
@@ -3834,8 +3840,9 @@ class DocenDocument extends AddinHost<Editor> {
     // math selection never coexist; a picture inside a table keeps both —
     // Word's Table Tools stay up with Picture Tools).
     const want = new Map<string, RibbonTab>();
-    if (this.editor) {
-      const state = this.editor.state;
+    const editor = this.#activeEditor();
+    if (editor) {
+      const state = editor.state;
       const drawing = drawingSelectionKind(state);
       if (drawing === "picture") want.set("picture-format", pictureFormatTab());
       else if (drawing === "chart") want.set("chart-design", chartDesignTab());
@@ -5048,7 +5055,8 @@ class DocenDocument extends AddinHost<Editor> {
     // the viewless editor has no DOM surface to refuse them, so the gate
     // lives here (Word's read-only ribbon). Chrome actions and clipboard
     // reads stay live.
-    if (this.editor && !this.editor.isEditable && !READONLY_LIVE.has(name)) {
+    const activeEditor = this.#activeEditor();
+    if (activeEditor && !activeEditor.isEditable && !READONLY_LIVE.has(name)) {
       return;
     }
     // UI chrome actions are handled locally and need no Tiptap editor.
@@ -5227,7 +5235,7 @@ class DocenDocument extends AddinHost<Editor> {
     // the layout's 96 dpi).
     if (name === "autofit-window") {
       const flow = this.#flow;
-      const ed = this.editor;
+      const ed = this.#activeEditor();
       if (ed && flow && flow.contentWidthPx > 0) {
         (ed.commands as unknown as Record<string, (v?: string) => unknown>)["autofit-window"](
           String(Math.round(flow.contentWidthPx * 15)),
@@ -6535,10 +6543,11 @@ class DocenDocument extends AddinHost<Editor> {
    *  non-print view re-projects into print shape for the snapshot, then falls
    *  back. The export never renames the document. */
   async #saveAsPdf(): Promise<void> {
+    const json = this.getJSON();
     const mode = this.#viewMode();
     if (mode !== "print") {
       this.#stage?.setViewMode("print");
-      this.#renderDoc(this.getJSON());
+      this.#renderDoc(json);
     }
     const shots = (await this.#stage?.printSnapshots()) ?? [];
     if (mode !== "print") {
@@ -6637,13 +6646,14 @@ class DocenDocument extends AddinHost<Editor> {
    *  dialog receives exactly the paginated document, like Word's print
    *  output. */
   async #print(): Promise<void> {
+    const json = this.getJSON();
     // Printing always outputs the paginated Print Layout pages (Word prints
     // the paper document whatever the view) — a continuous view re-projects
     // into print shape for the snapshot, then falls back.
     const mode = this.#viewMode();
     if (mode !== "print") {
       this.#stage?.setViewMode("print");
-      this.#renderDoc(this.getJSON());
+      this.#renderDoc(json);
     }
     const shots = (await this.#stage?.printSnapshots()) ?? [];
     if (mode !== "print") {
@@ -6832,6 +6842,7 @@ class DocenDocument extends AddinHost<Editor> {
    *  block's attrs, a no-op visually) to trigger them: Outline re-reports the
    *  anchor list, and the bridge's raf-merged onDoc re-renders the canvas. */
   #loadDoc(doc: JSONContent): void {
+    if (this.#bridge?.storyKind() != null) this.#bridge.exitStory();
     const editor = this.editor;
     if (!editor) return;
     // New document — invalidate the JSON cache.
