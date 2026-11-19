@@ -45,6 +45,24 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("adds a worksheet without reusing an existing default name", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1" }, { name: "Sheet3" }, { name: "Custom" }],
+    });
+
+    editor.shadowRoot?.querySelector<HTMLElement>('[data-action="add-sheet"]')?.click();
+
+    expect(editor.getContent()?.worksheets?.map((sheet) => sheet.name)).toEqual([
+      "Sheet1",
+      "Sheet3",
+      "Custom",
+      "Sheet2",
+    ]);
+    editor.remove();
+  });
+
   it("uses workbook-specific ribbon control types", () => {
     const controls = JSON.stringify(workbookRibbonTabs());
     expect(controls).toContain('"type":"split"');
@@ -123,6 +141,55 @@ describe("DocenWorkbook", () => {
     expect(editor.getContent()?.worksheets?.[1]?.sheetView).toMatchObject({
       showGridLines: true,
       showRowColHeaders: true,
+    });
+    editor.remove();
+  });
+
+  it("resolves row and column styles when a cell has no direct style", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      fonts: [{ bold: true }],
+      fills: [{ type: "solid", foregroundColor: { rgb: "FFFFFF00" } }],
+      cellXfs: [
+        { fontId: 0, fillId: 0, borderId: 0, numFmtId: 0 },
+        { fontId: 0, fillId: 0, borderId: 0, numFmtId: 0 },
+      ],
+      worksheets: [
+        {
+          name: "Sheet1",
+          columns: [{ min: 2, max: 2, style: 1 }],
+          rows: [{ rowNumber: 1, style: { alignment: { horizontal: "center" } } }],
+        },
+      ],
+    });
+
+    const ribbon = editor.shadowRoot?.querySelector("docen-ribbon");
+    ribbon?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "bold", pressed: true },
+      }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.style).toMatchObject({
+      font: { bold: true },
+      alignment: { horizontal: "center" },
+    });
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "B1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    ribbon?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "font-size", value: "14" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[1]?.style).toMatchObject({
+      font: { bold: true, size: 14 },
     });
     editor.remove();
   });
@@ -233,7 +300,7 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
-  it("preserves formula metadata and a cached date when editing a formula", () => {
+  it("preserves formula metadata and recalculates the result when editing a formula", () => {
     const editor = new DocenWorkbook();
     const cachedDate = new Date("2026-01-02T00:00:00.000Z");
     document.body.append(editor);
@@ -277,13 +344,13 @@ describe("DocenWorkbook", () => {
     });
 
     const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
-    formula!.value = "=SUM(C1:C2)";
+    formula!.value = "=1+1";
     formula!.dispatchEvent(new Event("change", { bubbles: true }));
 
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
       reference: "A1",
       formula: {
-        formula: "SUM(C1:C2)",
+        formula: "1+1",
         type: "array",
         reference: "A1:A2",
         sharedIndex: 7,
@@ -297,18 +364,21 @@ describe("DocenWorkbook", () => {
         calculateCell: true,
         arrayContext: true,
       },
-      value: cachedDate,
-      valueRaw: "46024",
-      cachedValueTypeRaw: "n",
-      typeRaw: "n",
+      value: 2,
       cellMetadataId: 3,
       valueMetadataId: 4,
       phonetic: true,
     });
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).not.toHaveProperty(
+      "valueRaw",
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).not.toHaveProperty(
+      "cachedValueTypeRaw",
+    );
     editor.remove();
   });
 
-  it("preserves a rich-text cached value when editing a formula", () => {
+  it("clears the previous rich-text cache when editing a formula", () => {
     const editor = new DocenWorkbook();
     const cachedValue = {
       text: "cached result",
@@ -337,8 +407,8 @@ describe("DocenWorkbook", () => {
 
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
       formula: { formula: "B2", type: "shared" },
-      value: cachedValue,
     });
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).not.toHaveProperty("value");
     editor.remove();
   });
 

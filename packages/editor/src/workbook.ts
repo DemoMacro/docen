@@ -6,6 +6,7 @@ import {
   parseA1Cell,
   parseWorkbook,
   type CellOptions,
+  type ColumnOptions,
   type RowOptions,
   type SheetViewOptions,
   type WorkbookOptions,
@@ -44,14 +45,11 @@ interface CellEdit {
   cellsPresent: boolean;
 }
 
-interface FormulaCacheState {
-  value: CellOptions["value"];
-  error?: string;
-}
-
-interface FormulaCacheSnapshot extends FormulaCacheState {
+interface FormulaCacheSnapshot {
   cell: CellOptions;
   key: string;
+  value: CellOptions["value"];
+  error?: string;
 }
 
 type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
@@ -733,7 +731,12 @@ class DocenWorkbook extends FASTElement {
   #addSheet(): void {
     if (!this.#workbook) this.#workbook = { worksheets: [] };
     const worksheets = (this.#workbook.worksheets ??= []);
-    const name = `Sheet${worksheets.length + 1}`;
+    const names = new Set(
+      worksheets.map((sheet, index) => (sheet.name ?? `Sheet${index + 1}`).toLowerCase()),
+    );
+    let index = 1;
+    while (names.has(`sheet${index}`)) index += 1;
+    const name = `Sheet${index}`;
     worksheets.push({ name, rows: [{ cells: [] }] });
     this.#sheetIndex = worksheets.length - 1;
     this.#selected = { row: 1, column: 1 };
@@ -799,16 +802,8 @@ class DocenWorkbook extends FASTElement {
       (item, index) => (item.rowNumber ?? index + 1) === this.#selected.row,
     )!;
     const before = existing ? structuredClone(cell) : null;
-    const formulaBefore: FormulaCacheState | undefined =
-      existing?.formula === undefined
-        ? undefined
-        : {
-            value: structuredClone(existing.value),
-            ...(existing.error === undefined ? {} : { error: existing.error }),
-          };
     this.#applyEntry(cell, entry);
     this.#recalculate(true);
-    if (formulaBefore && cell.formula) this.#restoreFormulaCache(cell, formulaBefore);
     const after = structuredClone(cell);
     if (before && JSON.stringify(before) === JSON.stringify(after)) {
       this.#discardCellEdit();
@@ -983,7 +978,12 @@ class DocenWorkbook extends FASTElement {
     const root = this.shadowRoot;
     if (!root) return;
     const style = this.activeSheet
-      ? this.#styleOf(this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column))
+      ? this.#styleOf(
+          this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column),
+          this.activeSheet,
+          this.#selected.row,
+          this.#selected.column,
+        )
       : undefined;
     const setPressed = (event: string, pressed: boolean): void => {
       for (const control of root.querySelectorAll<HTMLElement>(
@@ -1111,7 +1111,7 @@ class DocenWorkbook extends FASTElement {
         const selected =
           this.#mergeContains(range, this.#selected.row, this.#selected.column) ||
           (this.#selected.row === row && this.#selected.column === column);
-        const style = this.#styleOf(cell);
+        const style = this.#styleOf(cell, sheet, row, column);
         tree.add(
           new Rect({
             x,
@@ -1123,7 +1123,11 @@ class DocenWorkbook extends FASTElement {
             strokeWidth: selected ? 2 : this.#gridlines ? 1 : 0,
           }),
         );
-        const text = this.#displayOf(cell, style);
+        const text = sheet.sheetView?.showFormulas
+          ? this.#entryOf(cell)
+          : sheet.sheetView?.showZeros === false && cell.value === 0
+            ? ""
+            : this.#displayOf(cell, style);
         if (text)
           tree.add(
             new Text({
@@ -1292,10 +1296,9 @@ class DocenWorkbook extends FASTElement {
     };
   }
 
-  #styleOf(cell: CellOptions): CellStyle | undefined {
-    if (cell.style && typeof cell.style === "object") return cell.style;
-    if (typeof cell.style !== "number") return undefined;
-    const xf = this.#workbook?.cellXfs?.[cell.style];
+  #styleFromIndex(index: number | undefined): CellStyle | undefined {
+    if (index === undefined) return undefined;
+    const xf = this.#workbook?.cellXfs?.[index];
     if (!xf) return undefined;
     return {
       font: xf.fontId === undefined ? undefined : this.#workbook?.fonts?.[xf.fontId],
@@ -1308,6 +1311,52 @@ class DocenWorkbook extends FASTElement {
       applyProtection: xf.applyProtection,
       protection: xf.protection,
     };
+  }
+
+  #styleValue(value: CellOptions["style"] | ColumnOptions["style"]): CellStyle | undefined {
+    return typeof value === "number" ? this.#styleFromIndex(value) : value;
+  }
+
+  #mergeStyles(...styles: (CellStyle | undefined)[]): CellStyle | undefined {
+    let merged: CellStyle | undefined;
+    for (const style of styles) {
+      if (!style) continue;
+      if (!merged) {
+        merged = { ...style };
+        continue;
+      }
+      merged = {
+        ...merged,
+        ...style,
+        ...(merged.font || style.font ? { font: { ...merged.font, ...style.font } } : {}),
+        ...(merged.fill || style.fill ? { fill: { ...merged.fill, ...style.fill } } : {}),
+        ...(merged.alignment || style.alignment
+          ? { alignment: { ...merged.alignment, ...style.alignment } }
+          : {}),
+        ...(merged.border || style.border ? { border: { ...merged.border, ...style.border } } : {}),
+        ...(merged.protection || style.protection
+          ? { protection: { ...merged.protection, ...style.protection } }
+          : {}),
+      };
+    }
+    return merged;
+  }
+
+  #styleOf(
+    cell: CellOptions,
+    sheet: WorksheetOptions | null = this.activeSheet,
+    rowNumber = this.#selected.row,
+    column = this.#selected.column,
+  ): CellStyle | undefined {
+    const row = sheet?.rows?.find((item, index) => (item.rowNumber ?? index + 1) === rowNumber);
+    const columnStyle = sheet?.columns?.find(
+      (item) => column >= item.min && column <= item.max,
+    )?.style;
+    return this.#mergeStyles(
+      this.#styleValue(columnStyle),
+      this.#styleValue(row?.style),
+      this.#styleValue(cell.style),
+    );
   }
 
   #numberFormatOf(id: number | undefined): string | undefined {
@@ -1524,13 +1573,6 @@ class DocenWorkbook extends FASTElement {
     });
   }
 
-  #restoreFormulaCache(cell: CellOptions, snapshot: FormulaCacheState): void {
-    if (snapshot.value === undefined) delete cell.value;
-    else cell.value = structuredClone(snapshot.value);
-    if (snapshot.error === undefined) delete cell.error;
-    else cell.error = snapshot.error;
-  }
-
   #entryOf(cell: CellOptions): string {
     if (typeof cell.formula === "string") return `=${cell.formula}`;
     if (cell.formula && typeof cell.formula === "object") return `=${cell.formula.formula}`;
@@ -1626,6 +1668,13 @@ class DocenWorkbook extends FASTElement {
         typeof cell.formula === "object"
           ? { ...cell.formula, formula: value.slice(1) }
           : value.slice(1);
+      delete cell.value;
+      delete cell.error;
+      delete cell.valueRaw;
+      delete cell.inlineValueRaw;
+      delete cell.cachedValueTypeRaw;
+      delete cell.typeRaw;
+      delete cell.inline;
       return;
     }
     delete cell.formula;
