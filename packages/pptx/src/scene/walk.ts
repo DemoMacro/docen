@@ -18,6 +18,8 @@ import { SCHEME_SLOTS, type ThemeColors } from "./table-style";
 import { resizeTableGrid, tableMember } from "./tables";
 import type { TextFieldContext } from "./text";
 
+type OleOptions = Extract<SlideChild, { ole: unknown }>["ole"];
+
 /** A color-scheme slot's hex (a string value or a sysClr's lastClr). */
 function schemeColorOf(value: string | { lastClr?: string } | undefined): string | undefined {
   if (value === undefined) return undefined;
@@ -36,6 +38,23 @@ function chartThemeColorsOf(
     return color ? [[key, color] as const] : [];
   });
   return overrides.length > 0 ? { ...base, ...Object.fromEntries(overrides) } : base;
+}
+
+function olePlaceholderMember(
+  ole: OleOptions,
+  t: Xform,
+  childPath: readonly number[] | undefined,
+): LayoutDrawingMember {
+  return {
+    kind: "shape",
+    x: t.sx * emuOf(ole.x) + t.dx,
+    y: t.sy * emuOf(ole.y) + t.dy,
+    width: t.sx * emuOf(ole.width),
+    height: t.sy * emuOf(ole.height),
+    fill: "F2F2F2",
+    line: { px: 1, color: "808080" },
+    ...(childPath ? { childPath } : {}),
+  };
 }
 
 /** The child's cNvPr `@hidden`, including graphic-frame chart/table surfaces.
@@ -179,16 +198,7 @@ export function childMembers(
       const o = child.ole;
       const icon = o.iconImage;
       if (!icon) {
-        out.push({
-          kind: "shape",
-          x: t.sx * emuOf(o.x) + t.dx,
-          y: t.sy * emuOf(o.y) + t.dy,
-          width: t.sx * emuOf(o.width),
-          height: t.sy * emuOf(o.height),
-          fill: "F2F2F2",
-          line: { px: 1, color: "808080" },
-          ...(cp ? { childPath: cp } : {}),
-        });
+        out.push(olePlaceholderMember(o, t, cp));
       } else {
         const member = pictureMember(
           {
@@ -207,6 +217,7 @@ export function childMembers(
           context,
         );
         if (member?.kind === "picture" && (member.src || member.line)) out.push(member);
+        else out.push(olePlaceholderMember(o, t, cp));
       }
     }
     for (let index = start; index < out.length; index++) {
