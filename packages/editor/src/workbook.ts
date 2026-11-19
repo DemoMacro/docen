@@ -15,8 +15,12 @@ import type { App as LeaferApp } from "leafer-ui";
 import "./ui/components/workspace/workspace";
 import "./ui/components/workspace/title-bar";
 import "./ui/components/workspace/document-area";
+import "./ui/components/workspace/command-search";
+import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
+import { registerComponents } from "./ui/registry";
+import { renderWorkbookRibbon } from "./workbook/ribbon";
 
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
 const ROW_HEIGHT = 20;
@@ -73,23 +77,19 @@ const styles = css`
     white-space: nowrap;
     color: var(--docen-color-text-muted, #6b6b6b);
   }
-  docen-ribbon-panel {
+  .formula-bar {
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
-    min-height: 36px;
+    gap: 8px;
+    min-height: 38px;
     padding: 4px 8px;
-    gap: 6px;
     box-sizing: border-box;
+    border-bottom: 1px solid #d9dce1;
     background: var(--docen-color-bg, #fff);
   }
   docen-document-area {
     --docen-page-gap: 0px;
-  }
-  .status {
-    flex: 0 0 auto;
-    padding-inline: 12px;
-    color: var(--docen-color-text-muted, #6b6b6b);
-    font-size: 12px;
   }
   .surface {
     display: flex;
@@ -198,23 +198,24 @@ const template = html<DocenWorkbook>`
         <button type="button" data-action="save">Save</button>
         <button type="button" data-action="undo" disabled>Undo</button>
         <button type="button" data-action="redo" disabled>Redo</button>
-        <span class="filename" data-role="filename">Workbook</span>
+        <span class="filename">Workbook</span>
       </div>
     </docen-title-bar>
     <docen-ribbon slot="ribbon">
-      <docen-ribbon-panel value="workbook" data-active>
-        <input class="name-box" data-role="name" aria-label="Cell reference" value="A1" />
-        <span>fx</span>
-        <input
-          class="formula"
-          data-role="formula"
-          aria-label="Formula bar"
-          placeholder="Enter value or formula"
-        />
-      </docen-ribbon-panel>
+      <docen-ribbon-panel value="home" data-active></docen-ribbon-panel>
     </docen-ribbon>
     <docen-document-area>
       <div class="surface">
+        <div class="formula-bar" data-role="formula-panel">
+          <input class="name-box" data-role="name" aria-label="Cell reference" value="A1" />
+          <span aria-hidden="true">fx</span>
+          <input
+            class="formula"
+            data-role="formula"
+            aria-label="Formula bar"
+            placeholder="Enter value or formula"
+          />
+        </div>
         <div class="grid-wrap" data-role="grid">
           <div class="canvas-surface" data-role="canvas" tabindex="0" aria-label="Worksheet"></div>
         </div>
@@ -223,7 +224,7 @@ const template = html<DocenWorkbook>`
         </div>
       </div>
     </docen-document-area>
-    <span slot="status" class="status" data-role="status">Open an XLSX workbook</span>
+    <docen-status-bar slot="status" message="Open an XLSX workbook" zoom="100"></docen-status-bar>
   </docen-workspace>
   <input data-role="file" type="file" accept=".xlsx" hidden />
 `;
@@ -260,6 +261,12 @@ class DocenWorkbook extends FASTElement {
       ?.querySelector<HTMLInputElement>('[data-role="formula"]')
       ?.addEventListener("change", this.#onFormulaChange);
     this.#render();
+    if (typeof HTMLElement.prototype.attachInternals === "function")
+      void registerComponents().then(() => this.#renderChrome());
+  }
+
+  filenameChanged(): void {
+    this.#renderChrome();
   }
 
   disconnectedCallback(): void {
@@ -281,6 +288,38 @@ class DocenWorkbook extends FASTElement {
     super.disconnectedCallback();
   }
 
+  #renderChrome(): void {
+    if (typeof HTMLElement.prototype.attachInternals !== "function") return;
+    const root = this.shadowRoot;
+    const titleBar = root?.querySelector("docen-title-bar");
+    const ribbon = root?.querySelector("docen-ribbon");
+    if (!root || !titleBar || !ribbon) return;
+    const filename = this.filename || "Workbook";
+    titleBar.innerHTML = `
+      <div slot="start" class="header-controls">
+        <strong>Excel</strong>
+        <button type="button" data-action="open">Open</button>
+        <button type="button" data-action="save"${this.#workbook ? "" : " disabled"}>Save</button>
+        <button type="button" data-action="undo"${this.#history.length > 0 ? "" : " disabled"}>Undo</button>
+        <button type="button" data-action="redo"${this.#redo.length > 0 ? "" : " disabled"}>Redo</button>
+        <span class="filename">${this.#escapeHtml(filename)}</span>
+      </div>
+      <docen-command-search slot="search"></docen-command-search>
+    `;
+    ribbon.replaceChildren(renderWorkbookRibbon());
+    this.#updateHistoryButtons();
+  }
+
+  #escapeHtml(value: string): string {
+    return value.replace(/[&<>"']/g, (character) => {
+      if (character === "&") return "&amp;";
+      if (character === "<") return "&lt;";
+      if (character === ">") return "&gt;";
+      if (character === '"') return "&quot;";
+      return "&#39;";
+    });
+  }
+
   get workbook(): WorkbookOptions | null {
     return this.#workbook;
   }
@@ -300,8 +339,6 @@ class DocenWorkbook extends FASTElement {
     this.#sheetIndex = this.#firstVisibleSheetIndex(content) ?? 0;
     this.#selected = { row: 1, column: 1 };
     this.#clearHistory();
-    const filename = this.shadowRoot?.querySelector<HTMLElement>('[data-role="filename"]');
-    if (filename) filename.textContent = this.filename ?? "Workbook";
     this.#render();
     this.#dispatch("docen:ready");
   }
@@ -346,7 +383,13 @@ class DocenWorkbook extends FASTElement {
     if (!(target instanceof HTMLElement)) return;
     if (this.#activeEditor && target !== this.#activeEditor)
       this.#commitCellEdit(this.#activeEditor);
-    const action = target.closest<HTMLElement>("[data-action]")?.dataset.action;
+    const action = event
+      .composedPath()
+      .find(
+        (node): node is HTMLElement =>
+          node instanceof HTMLElement && node.hasAttribute("data-action"),
+      )
+      ?.getAttribute("data-action");
     if (action === "open")
       this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="file"]')?.click();
     else if (action === "save")
@@ -615,8 +658,6 @@ class DocenWorkbook extends FASTElement {
     const grid = root.querySelector<HTMLElement>('[data-role="grid"]');
     const tabs = root.querySelector<HTMLElement>('[data-role="sheets"]');
     if (!grid || !tabs) return;
-    const filename = root.querySelector<HTMLElement>('[data-role="filename"]');
-    if (filename) filename.textContent = this.filename ?? "Workbook";
     tabs.querySelectorAll("[data-sheet]").forEach((tab) => tab.remove());
     this.#renderGrid(sheet);
     for (const [index, item] of (this.#workbook?.worksheets ?? []).entries()) {
@@ -630,11 +671,11 @@ class DocenWorkbook extends FASTElement {
       const addSheet = tabs.querySelector('[data-action="add-sheet"]');
       tabs.insertBefore(tab, addSheet);
     }
-    const status = root.querySelector<HTMLElement>('[data-role="status"]');
-    if (status)
-      status.textContent = sheet
-        ? `${sheet.name ?? "Sheet"} · ${this.#selectedReference()}`
-        : "Open an XLSX workbook";
+    const status = root.querySelector<HTMLElement>("docen-status-bar");
+    status?.setAttribute(
+      "message",
+      sheet ? `${sheet.name ?? "Sheet"} · ${this.#selectedReference()}` : "Open an XLSX workbook",
+    );
     this.#updateHistoryButtons();
     this.#updateFormulaBar();
   }
@@ -1194,8 +1235,8 @@ class DocenWorkbook extends FASTElement {
   }
 
   #showError(error: unknown): void {
-    const status = this.shadowRoot?.querySelector<HTMLElement>('[data-role="status"]');
-    if (status) status.textContent = error instanceof Error ? error.message : String(error);
+    const status = this.shadowRoot?.querySelector<HTMLElement>("docen-status-bar");
+    status?.setAttribute("message", error instanceof Error ? error.message : String(error));
   }
 
   #updateSelection(): void {
@@ -1207,9 +1248,12 @@ class DocenWorkbook extends FASTElement {
       this.#renderGrid(this.activeSheet);
     }
     this.#updateFormulaBar();
-    const status = this.shadowRoot?.querySelector<HTMLElement>('[data-role="status"]');
+    const status = this.shadowRoot?.querySelector<HTMLElement>("docen-status-bar");
     if (status && this.activeSheet)
-      status.textContent = `${this.activeSheet.name ?? "Sheet"} · ${this.#selectedReference()}`;
+      status.setAttribute(
+        "message",
+        `${this.activeSheet.name ?? "Sheet"} · ${this.#selectedReference()}`,
+      );
   }
 
   #updateFormulaBar(): void {
@@ -1224,8 +1268,10 @@ class DocenWorkbook extends FASTElement {
   }
 
   #updateHistoryButtons(): void {
+    const save = this.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="save"]');
     const undo = this.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]');
     const redo = this.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="redo"]');
+    if (save) save.disabled = !this.#workbook;
     if (undo) undo.disabled = this.#history.length === 0;
     if (redo) redo.disabled = this.#redo.length === 0;
   }
