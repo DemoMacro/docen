@@ -159,7 +159,7 @@ function dataBoundParagraphs(
   if (value == null) return undefined;
   const lines = value.split(/\r\n|\n|\r/);
   if (child.sdt.properties.text?.multiLine === true) {
-    return lines.filter((line) => line !== "").map((line) => ({ paragraph: { text: line } }));
+    return lines.map((line) => ({ paragraph: { text: line } }));
   }
   return [{ paragraph: { text: lines.join(" ") } }];
 }

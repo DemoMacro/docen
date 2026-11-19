@@ -118,7 +118,7 @@ describe("projectDocument style cascade", () => {
           },
         },
       ]),
-      description: "bound first\nbound second",
+      description: "bound first\n\nbound third",
     });
     expect(
       blocks.flatMap((block) =>
@@ -131,7 +131,7 @@ describe("projectDocument style cascade", () => {
             ]
           : [],
       ),
-    ).toEqual(["bound first", "bound second"]);
+    ).toEqual(["bound first", "", "bound third"]);
   });
 
   it("resolves spacing/indent per field through the whole cascade", () => {
@@ -1956,6 +1956,40 @@ describe("projectDocument blocks", () => {
     expect(JSON.stringify(blocks[0])).toContain("一、总则1");
     expect(blocks[1]).toMatchObject({ kind: "paragraph" });
     expect(JSON.stringify(blocks[1])).toContain("二、范围");
+  });
+
+  it("projects TOC leading, shorthand entries, and trailing children", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          toc: {
+            leading: [{ paragraph: { text: "目录" } }],
+            entries: [{ paragraph: "第一章" }],
+            trailing: [{ paragraph: { text: "尾部" } }],
+          },
+        },
+      ]),
+    );
+    expect(blocks).toHaveLength(3);
+    expect(blocks.every((block) => block.kind === "paragraph")).toBe(true);
+    expect(JSON.stringify(blocks)).toContain("目录");
+    expect(JSON.stringify(blocks)).toContain("第一章");
+    expect(JSON.stringify(blocks)).toContain("尾部");
+  });
+
+  it("projects block customXml children instead of replacing them with a placeholder", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          customXml: {
+            element: "wrapper",
+            children: [{ paragraph: { text: "正文" } }],
+          },
+        },
+      ]),
+    );
+    expect(blocks[0]?.kind).toBe("paragraph");
+    expect(JSON.stringify(blocks[0])).toContain("正文");
   });
 });
 

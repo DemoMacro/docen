@@ -74,8 +74,9 @@ export function projectChild(
   if ("toc" in child) return projectToc(child.toc, ctx);
   if ("sdt" in child) return projectSdt(child.sdt, ctx);
   if ("textbox" in child) return projectTextbox(child.textbox, ctx);
+  if ("customXml" in child) return projectChildStream(child.customXml, "customXml", ctx);
   if ("bookmarkStart" in child || "bookmarkEnd" in child) return null;
-  // altChunk, customXml, rawXml → a labeled box.
+  // altChunk and rawXml → a labeled box.
   const label = Object.keys(child)[0];
   return { kind: "placeholder", heightPx: PLACEHOLDER_PX, label };
 }
@@ -90,6 +91,11 @@ function projectChildStream(
 ): LayoutBlock | LayoutBlock[] | null {
   const children =
     isRecord(container) && Array.isArray(container.children) ? container.children : [];
+  const blocks = projectChildren(children, ctx);
+  return blocks.length > 0 ? blocks : { kind: "placeholder", heightPx: PLACEHOLDER_PX, label };
+}
+
+function projectChildren(children: readonly unknown[], ctx: ProjectContext): LayoutBlock[] {
   const blocks: LayoutBlock[] = [];
   for (const entry of children) {
     if (!isRecord(entry)) continue;
@@ -98,7 +104,7 @@ function projectChildStream(
     if (Array.isArray(projected)) blocks.push(...projected);
     else blocks.push(projected);
   }
-  return blocks.length > 0 ? blocks : { kind: "placeholder", heightPx: PLACEHOLDER_PX, label };
+  return blocks;
 }
 
 /** A content control is transparent in the flow: its children project as
@@ -121,21 +127,18 @@ function projectTextbox(box: unknown, ctx: ProjectContext): LayoutBlock | Layout
  *  unexpanded field (no entries) stays a placeholder — Word shows a field
  *  result there, not blank space. */
 function projectToc(toc: unknown, ctx: ProjectContext): LayoutBlock | LayoutBlock[] | null {
-  if (!isRecord(toc) || !Array.isArray(toc.entries) || toc.entries.length === 0) {
+  if (!isRecord(toc)) {
     return { kind: "placeholder", heightPx: PLACEHOLDER_PX, label: "toc" };
   }
-  const blocks: LayoutBlock[] = [];
-  for (const entry of toc.entries) {
-    if (!isRecord(entry) || !isRecord(entry.paragraph)) continue;
-    blocks.push(...normalizeBlocks(projectParagraphBlocks(entry.paragraph as BodyParagraph, ctx)));
-  }
+  const children = [
+    ...(Array.isArray(toc.leading) ? toc.leading : []),
+    ...(Array.isArray(toc.entries) ? toc.entries : []),
+    ...(Array.isArray(toc.trailing) ? toc.trailing : []),
+  ];
+  const blocks = projectChildren(children, ctx);
   return blocks.length > 0
     ? blocks
     : { kind: "placeholder", heightPx: PLACEHOLDER_PX, label: "toc" };
-}
-
-function normalizeBlocks(projected: LayoutBlock | LayoutBlock[]): LayoutBlock[] {
-  return Array.isArray(projected) ? projected : [projected];
 }
 
 /** A run-level page break (w:br type=page) or column break (w:br
