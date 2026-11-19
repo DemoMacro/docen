@@ -1,4 +1,16 @@
-import type { RibbonTab } from "../ui";
+import type { RibbonControlOrLayout, RibbonTab } from "../ui";
+
+const row = (controls: readonly RibbonControlOrLayout[]) => ({
+  type: "layout" as const,
+  layout: "row" as const,
+  controls,
+});
+
+const column = (controls: readonly RibbonControlOrLayout[]) => ({
+  type: "layout" as const,
+  layout: "column" as const,
+  controls,
+});
 
 const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
   {
@@ -9,55 +21,148 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "clipboard",
         label: "Clipboard",
         controls: [
-          { type: "button", event: "paste", icon: "paste", label: "Paste", disabled: true },
-          { type: "button", event: "cut", icon: "cut", label: "Cut", disabled: true },
-          { type: "button", event: "copy", icon: "copy", label: "Copy", disabled: true },
+          {
+            type: "split",
+            event: "paste",
+            icon: "paste",
+            label: "Paste",
+            size: "large",
+            disabled: true,
+            items: [
+              { text: "Paste", value: "all" },
+              { text: "Paste values", value: "values" },
+              { text: "Paste formulas", value: "formulas" },
+            ],
+          },
+          column([
+            { type: "button", event: "cut", icon: "cut", label: "Cut", disabled: true },
+            { type: "button", event: "copy", icon: "copy", label: "Copy", disabled: true },
+          ]),
         ],
       },
       {
         id: "font",
         label: "Font",
         controls: [
-          { type: "button", icon: "bold", label: "Bold", disabled: true },
-          { type: "button", icon: "italic", label: "Italic", disabled: true },
-          { type: "button", icon: "underline", label: "Underline", disabled: true },
+          row([
+            {
+              type: "combobox",
+              event: "font-name",
+              value: "Calibri",
+              source: "local-fonts",
+              items: [{ text: "Calibri" }, { text: "Arial" }, { text: "Times New Roman" }],
+            },
+            {
+              type: "combobox",
+              event: "font-size",
+              value: "11",
+              comboboxSize: "short",
+              items: [
+                { text: "8" },
+                { text: "9" },
+                { text: "10" },
+                { text: "11" },
+                { text: "12" },
+                { text: "14" },
+                { text: "16" },
+                { text: "18" },
+                { text: "20" },
+              ],
+            },
+          ]),
+          row([
+            { type: "button", event: "bold", icon: "bold", label: "Bold", toggle: true },
+            { type: "button", event: "italic", icon: "italic", label: "Italic", toggle: true },
+            {
+              type: "button",
+              event: "underline",
+              icon: "underline",
+              label: "Underline",
+              toggle: true,
+            },
+            { type: "color-picker", event: "font-color", icon: "font-color", label: "Font color" },
+            {
+              type: "color-picker",
+              event: "highlight",
+              icon: "highlight",
+              label: "Highlight",
+              palette: "highlight",
+            },
+          ]),
         ],
       },
       {
         id: "alignment",
         label: "Alignment",
         controls: [
-          { type: "button", icon: "align-left", label: "Align left", disabled: true },
-          { type: "button", icon: "align-center", label: "Center", disabled: true },
-          { type: "button", icon: "align-right", label: "Align right", disabled: true },
+          row([
+            {
+              type: "menu",
+              event: "horizontal-align",
+              icon: "align-left",
+              label: "Alignment",
+              items: [
+                { text: "Align left", value: "left", icon: "align-left" },
+                { text: "Center", value: "center", icon: "align-center" },
+                { text: "Align right", value: "right", icon: "align-right" },
+              ],
+            },
+            {
+              type: "menu",
+              event: "vertical-align",
+              icon: "align-middle",
+              label: "Vertical alignment",
+              items: [
+                { text: "Top", value: "top" },
+                { text: "Middle", value: "center" },
+                { text: "Bottom", value: "bottom" },
+              ],
+            },
+            { type: "button", event: "wrap-text", icon: "wrap", label: "Wrap text", toggle: true },
+            {
+              type: "menu",
+              event: "merge-cells",
+              icon: "merge-cells",
+              label: "Merge",
+              disabled: true,
+              items: [
+                { text: "Merge cells", value: "merge" },
+                { text: "Unmerge cells", value: "unmerge" },
+              ],
+            },
+          ]),
         ],
       },
       {
         id: "number",
         label: "Number",
         controls: [
-          {
-            type: "button",
-            event: "format-number",
-            icon: "number-symbol",
-            label: "Number format",
-            disabled: true,
-          },
-          {
-            type: "button",
-            event: "format-percent",
-            icon: "number-symbol",
-            label: "Percent style",
-            disabled: true,
-          },
+          row([
+            {
+              type: "combobox",
+              event: "number-format",
+              value: "General",
+              items: [
+                { text: "General", value: "General" },
+                { text: "Number", value: "#,##0.00" },
+                { text: "Currency", value: "$#,##0.00" },
+                { text: "Percent", value: "0.00%" },
+                { text: "Date", value: "m/d/yy" },
+              ],
+            },
+            { type: "button", event: "percent-style", icon: "number-symbol", label: "Percent" },
+            { type: "button", event: "comma-style", icon: "number-symbol", label: "Comma" },
+          ]),
         ],
       },
       {
         id: "editing",
         label: "Editing",
         controls: [
-          { type: "button", event: "clear-cell", icon: "eraser", label: "Clear" },
-          { type: "button", event: "filter", icon: "search", label: "Filter", disabled: true },
+          row([
+            { type: "button", event: "clear-cell", icon: "eraser", label: "Clear" },
+            { type: "button", event: "find", icon: "search", label: "Find", disabled: true },
+          ]),
         ],
       },
     ],
@@ -69,21 +174,56 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
       {
         id: "tables",
         label: "Tables",
-        controls: [{ type: "button", event: "add-sheet", icon: "table-add", label: "New sheet" }],
+        controls: [
+          {
+            type: "button",
+            event: "add-sheet",
+            icon: "table-add",
+            label: "New sheet",
+            size: "large",
+          },
+          { type: "button", event: "insert-table", icon: "table", label: "Table", disabled: true },
+        ],
       },
       {
         id: "illustrations",
         label: "Illustrations",
         controls: [
-          { type: "button", icon: "insert-picture", label: "Picture", disabled: true },
-          { type: "button", icon: "shapes", label: "Shapes", disabled: true },
-          { type: "button", icon: "chart", label: "Chart", disabled: true },
+          row([
+            {
+              type: "button",
+              event: "insert-picture",
+              icon: "insert-picture",
+              label: "Picture",
+              disabled: true,
+            },
+            {
+              type: "menu",
+              event: "insert-shape",
+              icon: "shapes",
+              label: "Shapes",
+              disabled: true,
+              items: [
+                { text: "Rectangle", value: "rect" },
+                { text: "Ellipse", value: "ellipse" },
+              ],
+            },
+            {
+              type: "button",
+              event: "insert-chart",
+              icon: "chart",
+              label: "Chart",
+              disabled: true,
+            },
+          ]),
         ],
       },
       {
         id: "links",
         label: "Links",
-        controls: [{ type: "button", icon: "link", label: "Link", disabled: true }],
+        controls: [
+          { type: "button", event: "insert-link", icon: "link", label: "Link", disabled: true },
+        ],
       },
     ],
   },
@@ -95,17 +235,47 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "sheet-options",
         label: "Sheet options",
         controls: [
-          { type: "button", icon: "grid", label: "Gridlines", disabled: true },
-          { type: "button", icon: "numbering", label: "Headings", disabled: true },
+          { type: "checkbox", event: "gridlines", label: "Gridlines", checked: true },
+          { type: "checkbox", event: "headings", label: "Headings", checked: true },
         ],
       },
       {
         id: "page-setup",
         label: "Page setup",
         controls: [
-          { type: "button", icon: "margins", label: "Margins", disabled: true },
-          { type: "button", icon: "orientation", label: "Orientation", disabled: true },
-          { type: "button", icon: "page-size", label: "Size", disabled: true },
+          {
+            type: "menu",
+            event: "page-margins",
+            icon: "margins",
+            label: "Margins",
+            disabled: true,
+            items: [
+              { text: "Normal", value: "normal" },
+              { text: "Narrow", value: "narrow" },
+            ],
+          },
+          {
+            type: "menu",
+            event: "page-orientation",
+            icon: "orientation",
+            label: "Orientation",
+            disabled: true,
+            items: [
+              { text: "Portrait", value: "portrait" },
+              { text: "Landscape", value: "landscape" },
+            ],
+          },
+          {
+            type: "menu",
+            event: "page-size",
+            icon: "page-size",
+            label: "Size",
+            disabled: true,
+            items: [
+              { text: "Letter", value: "letter" },
+              { text: "A4", value: "a4" },
+            ],
+          },
         ],
       },
     ],
@@ -118,14 +288,28 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "function-library",
         label: "Function library",
         controls: [
-          { type: "button", icon: "equation", label: "Insert function", disabled: true },
-          { type: "button", icon: "equation", label: "AutoSum", disabled: true },
+          {
+            type: "button",
+            event: "insert-function",
+            icon: "equation",
+            label: "Insert function",
+            disabled: true,
+          },
+          { type: "button", event: "auto-sum", icon: "equation", label: "AutoSum", disabled: true },
         ],
       },
       {
         id: "calculation",
         label: "Calculation",
-        controls: [{ type: "button", icon: "repeat", label: "Recalculate", disabled: true }],
+        controls: [
+          {
+            type: "button",
+            event: "recalculate",
+            icon: "repeat",
+            label: "Recalculate",
+            disabled: true,
+          },
+        ],
       },
     ],
   },
@@ -137,16 +321,38 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "sort-filter",
         label: "Sort & Filter",
         controls: [
-          { type: "button", event: "filter", icon: "search", label: "Filter", disabled: true },
-          { type: "button", icon: "sort", label: "Sort", disabled: true },
+          { type: "button", event: "filter", icon: "filter", label: "Filter", disabled: true },
+          {
+            type: "menu",
+            event: "sort",
+            icon: "sort",
+            label: "Sort",
+            disabled: true,
+            items: [
+              { text: "Sort ascending", value: "ascending" },
+              { text: "Sort descending", value: "descending" },
+            ],
+          },
         ],
       },
       {
         id: "data-tools",
         label: "Data tools",
         controls: [
-          { type: "button", icon: "columns", label: "Text to columns", disabled: true },
-          { type: "button", icon: "table-delete", label: "Remove duplicates", disabled: true },
+          {
+            type: "button",
+            event: "text-to-columns",
+            icon: "columns",
+            label: "Text to columns",
+            disabled: true,
+          },
+          {
+            type: "button",
+            event: "remove-duplicates",
+            icon: "table-delete",
+            label: "Remove duplicates",
+            disabled: true,
+          },
         ],
       },
     ],
@@ -158,12 +364,28 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
       {
         id: "proofing",
         label: "Proofing",
-        controls: [{ type: "button", icon: "spell-check", label: "Spelling", disabled: true }],
+        controls: [
+          {
+            type: "button",
+            event: "spelling",
+            icon: "spell-check",
+            label: "Spelling",
+            disabled: true,
+          },
+        ],
       },
       {
         id: "comments",
         label: "Comments",
-        controls: [{ type: "button", icon: "comment-add", label: "New comment", disabled: true }],
+        controls: [
+          {
+            type: "button",
+            event: "new-comment",
+            icon: "comment-add",
+            label: "New comment",
+            disabled: true,
+          },
+        ],
       },
     ],
   },
@@ -175,14 +397,17 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "show",
         label: "Show",
         controls: [
-          { type: "button", icon: "grid", label: "Gridlines", disabled: true },
-          { type: "button", icon: "numbering", label: "Headings", disabled: true },
+          { type: "checkbox", event: "gridlines", label: "Gridlines", checked: true },
+          { type: "checkbox", event: "headings", label: "Headings", checked: true },
         ],
       },
       {
         id: "zoom",
         label: "Zoom",
-        controls: [{ type: "button", icon: "zoom-in", label: "Zoom", disabled: true }],
+        controls: [
+          { type: "button", event: "zoom-out", icon: "zoom-out", label: "Zoom out" },
+          { type: "button", event: "zoom-in", icon: "zoom-in", label: "Zoom in" },
+        ],
       },
     ],
   },

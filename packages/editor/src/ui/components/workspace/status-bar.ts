@@ -183,6 +183,7 @@ const template = html<DocenStatusBar>`
     <span class="section" ${ref("sectionEl")}></span>
     <span class="pages" ${ref("pagesEl")}></span>
     <span class="words" ${ref("wordsEl")}></span>
+    <span class="message" ${ref("messageEl")}></span>
     <button
       type="button"
       class="spell-btn"
@@ -295,6 +296,8 @@ class DocenStatusBar extends FASTElement {
    *  own (the presentation element passes "Slide {page} of {total}"). */
   @attr pageLabel?: string;
   @attr words?: string;
+  /** Host-defined status text, such as the active worksheet and cell. */
+  @attr message?: string;
   @attr zoom?: string;
   /** The active document view — "read" | "print" | "web" | "draft" — drives
    *  the view buttons' pressed state. */
@@ -310,6 +313,7 @@ class DocenStatusBar extends FASTElement {
   @observable sectionEl?: HTMLElement;
   @observable pagesEl?: HTMLElement;
   @observable wordsEl?: HTMLElement;
+  @observable messageEl?: HTMLElement;
   @observable viewsEl?: HTMLElement;
   @observable slider?: HTMLInputElement;
   @observable pctEl?: HTMLElement;
@@ -334,6 +338,9 @@ class DocenStatusBar extends FASTElement {
   }
   wordsChanged(): void {
     this.#renderWords();
+  }
+  messageChanged(): void {
+    this.#renderMessage();
   }
   zoomChanged(): void {
     this.#renderZoom();
@@ -474,6 +481,7 @@ class DocenStatusBar extends FASTElement {
     this.#renderSection();
     this.#renderPages();
     this.#renderWords();
+    this.#renderMessage();
     this.#renderZoom();
   }
 
@@ -504,6 +512,10 @@ class DocenStatusBar extends FASTElement {
         this.words == null
           ? ""
           : t("status.words", this).replace("{n}", String(Number(this.words)));
+  }
+
+  #renderMessage(): void {
+    if (this.messageEl) this.messageEl.textContent = this.message ?? "";
   }
 
   #renderZoom(): void {

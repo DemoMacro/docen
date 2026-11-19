@@ -58,11 +58,15 @@ class DocenRibbonCheckbox extends FASTElement {
 
   onChange(): void {
     if (this.disabled) return;
+    const checkbox = this.shadowRoot?.querySelector<HTMLElement & { checked?: boolean }>(
+      "fluent-checkbox",
+    );
+    if (checkbox) this.checked = checkbox.checked;
     this.dispatchEvent(
       new CustomEvent("command", {
         bubbles: true,
         composed: true,
-        detail: { event: this.eventName, value: this.value, source: this },
+        detail: { event: this.eventName, value: this.value, checked: this.checked, source: this },
       }),
     );
   }

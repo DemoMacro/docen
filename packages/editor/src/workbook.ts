@@ -7,6 +7,7 @@ import {
   parseWorkbook,
   type CellOptions,
   type RowOptions,
+  type SheetViewOptions,
   type WorkbookOptions,
   type WorksheetOptions,
 } from "@office-open/xlsx";
@@ -246,6 +247,9 @@ class DocenWorkbook extends FASTElement {
   #leaferLoading: Promise<void> | null = null;
   #canvasUnavailable = false;
   #activeEditor: HTMLInputElement | null = null;
+  #gridlines = true;
+  #headings = true;
+  #zoom = 100;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -262,9 +266,14 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot
       ?.querySelector<HTMLInputElement>('[data-role="formula"]')
       ?.addEventListener("change", this.#onFormulaChange);
+    this.shadowRoot
+      ?.querySelector<HTMLElement>("docen-status-bar")
+      ?.addEventListener("zoom:change", this.#onZoomChange);
     this.#render();
     if (typeof HTMLElement.prototype.attachInternals === "function")
-      void registerComponents().then(() => this.#renderChrome());
+      void registerComponents().then(() => {
+        if (this.isConnected) this.#renderChrome();
+      });
   }
 
   filenameChanged(): void {
@@ -285,6 +294,9 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot
       ?.querySelector<HTMLInputElement>('[data-role="formula"]')
       ?.removeEventListener("change", this.#onFormulaChange);
+    this.shadowRoot
+      ?.querySelector<HTMLElement>("docen-status-bar")
+      ?.removeEventListener("zoom:change", this.#onZoomChange);
     this.#app?.destroy();
     this.#app = null;
     this.#activeEditor = null;
@@ -292,7 +304,6 @@ class DocenWorkbook extends FASTElement {
   }
 
   #renderChrome(): void {
-    if (typeof HTMLElement.prototype.attachInternals !== "function") return;
     const root = this.shadowRoot;
     const titleBar = root?.querySelector("docen-title-bar");
     const ribbon = root?.querySelector("docen-ribbon");
@@ -316,6 +327,7 @@ class DocenWorkbook extends FASTElement {
       | (HTMLElement & { setTabs(tabs: readonly unknown[], scope: Element | null): void })
       | null;
     search?.setTabs(tabs, workspace);
+    this.#syncRibbonState();
     this.#updateHistoryButtons();
   }
 
@@ -347,6 +359,7 @@ class DocenWorkbook extends FASTElement {
     this.#workbook = structuredClone(content);
     this.#sheetIndex = this.#firstVisibleSheetIndex(content) ?? 0;
     this.#selected = { row: 1, column: 1 };
+    this.#syncViewFromSheet();
     this.#clearHistory();
     this.#render();
     this.#dispatch("docen:ready");
@@ -387,6 +400,14 @@ class DocenWorkbook extends FASTElement {
     URL.revokeObjectURL(url);
   }
 
+  setZoom(value: number): void {
+    this.#setZoom(value);
+  }
+
+  getZoom(): number {
+    return this.#zoom;
+  }
+
   #onClick = (event: Event): void => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
@@ -411,9 +432,155 @@ class DocenWorkbook extends FASTElement {
 
   #onCommand = (event: Event): void => {
     if (!(event instanceof CustomEvent)) return;
-    const detail = event.detail as { event?: string } | null;
-    if (detail?.event === "add-sheet") this.#addSheet();
-    if (detail?.event === "clear-cell") this.#writeCell("");
+    const detail = event.detail as {
+      event?: string;
+      value?: string;
+      pressed?: boolean;
+      checked?: boolean;
+    } | null;
+    const command = detail?.event;
+    if (!command) return;
+    switch (command) {
+      case "add-sheet":
+        this.#addSheet();
+        break;
+      case "clear-cell":
+        this.#writeCell("");
+        break;
+      case "bold":
+        this.#updateSelectedStyle((style) => {
+          style.font = { ...style.font, bold: detail.pressed ?? !style.font?.bold };
+        });
+        break;
+      case "italic":
+        this.#updateSelectedStyle((style) => {
+          style.font = { ...style.font, italic: detail.pressed ?? !style.font?.italic };
+        });
+        break;
+      case "underline":
+        this.#updateSelectedStyle((style) => {
+          style.font = {
+            ...style.font,
+            underline: detail.pressed === false ? undefined : "single",
+          };
+        });
+        break;
+      case "font-name":
+        if (detail.value)
+          this.#updateSelectedStyle((style) => {
+            style.font = { ...style.font, font: detail.value };
+          });
+        break;
+      case "font-size": {
+        const size = Number(detail.value);
+        if (Number.isFinite(size) && size > 0)
+          this.#updateSelectedStyle((style) => {
+            style.font = { ...style.font, size };
+          });
+        break;
+      }
+      case "font-color":
+        if (detail.value) {
+          const value = detail.value;
+          this.#updateSelectedStyle((style) => {
+            style.font = { ...style.font };
+            if (value === "none") delete style.font.color;
+            else style.font.color = { rgb: this.#argbOf(value) };
+          });
+        }
+        break;
+      case "highlight":
+        if (detail.value)
+          this.#updateSelectedStyle((style) => {
+            if (detail.value === "none") delete style.fill;
+            else
+              style.fill = {
+                type: "solid",
+                patternType: "solid",
+                foregroundColor: { rgb: this.#argbOf(detail.value!) },
+              };
+          });
+        break;
+      case "horizontal-align":
+        if (detail.value)
+          this.#updateSelectedStyle((style) => {
+            style.alignment = {
+              ...style.alignment,
+              horizontal: detail.value as "left" | "center" | "right",
+            };
+          });
+        break;
+      case "vertical-align":
+        if (detail.value)
+          this.#updateSelectedStyle((style) => {
+            style.alignment = {
+              ...style.alignment,
+              vertical: detail.value as "top" | "center" | "bottom",
+            };
+          });
+        break;
+      case "wrap-text":
+        this.#updateSelectedStyle((style) => {
+          style.alignment = {
+            ...style.alignment,
+            wrapText: detail.pressed ?? !style.alignment?.wrapText,
+          };
+        });
+        break;
+      case "number-format":
+        if (detail.value)
+          this.#updateSelectedStyle((style) => {
+            style.numFmt = detail.value === "General" ? undefined : detail.value;
+          });
+        break;
+      case "percent-style":
+        this.#updateSelectedStyle((style) => {
+          style.numFmt = "0.00%";
+        });
+        break;
+      case "comma-style":
+        this.#updateSelectedStyle((style) => {
+          style.numFmt = "#,##0.00";
+        });
+        break;
+      case "gridlines":
+        this.#gridlines = detail.checked ?? !this.#gridlines;
+        this.#updateSheetView("showGridLines", this.#gridlines);
+        this.#render();
+        break;
+      case "headings":
+        this.#headings = detail.checked ?? !this.#headings;
+        this.#updateSheetView("showRowColHeaders", this.#headings);
+        this.#render();
+        break;
+      case "zoom-in":
+        this.#setZoom(this.#zoom + 10);
+        break;
+      case "zoom-out":
+        this.#setZoom(this.#zoom - 10);
+        break;
+      case "recalculate":
+        this.#render();
+        break;
+      case "open":
+        this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="file"]')?.click();
+        break;
+      case "save":
+        void this.saveAs().catch((error: unknown) => this.#showError(error));
+        break;
+      case "undo":
+        this.#undo();
+        break;
+      case "redo":
+        this.#redoEdit();
+        break;
+    }
+  };
+
+  #onZoomChange = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const zoom = event.detail as { zoom?: unknown } | null;
+    if (typeof zoom?.zoom === "number") this.#setZoom(zoom.zoom);
   };
 
   #onKeyDown = (event: Event): void => {
@@ -496,6 +663,7 @@ class DocenWorkbook extends FASTElement {
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     this.#sheetIndex = index;
     this.#selected = { row: 1, column: 1 };
+    this.#syncViewFromSheet();
     this.#render();
   }
 
@@ -506,6 +674,7 @@ class DocenWorkbook extends FASTElement {
     worksheets.push({ name, rows: [{ cells: [] }] });
     this.#sheetIndex = worksheets.length - 1;
     this.#selected = { row: 1, column: 1 };
+    this.#syncViewFromSheet();
     this.#render();
     this.#dispatch("docen:change");
   }
@@ -586,6 +755,43 @@ class DocenWorkbook extends FASTElement {
     });
     this.#redo = [];
     this.#discardCellEdit();
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #updateSelectedStyle(mutator: (style: CellStyle) => void): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const rowsPresent = sheet.rows !== undefined;
+    const rowIndex = (sheet.rows ?? []).findIndex(
+      (row, index) => (row.rowNumber ?? index + 1) === this.#selected.row,
+    );
+    const rowCreated = rowIndex < 0;
+    const cellsPresent = rowIndex >= 0 && sheet.rows![rowIndex]!.cells !== undefined;
+    const existing = this.#findCell(sheet, this.#selected.row, this.#selected.column);
+    const cell = existing ?? this.#cellAt(sheet, this.#selected.row, this.#selected.column);
+    const row = sheet.rows!.find(
+      (item, index) => (item.rowNumber ?? index + 1) === this.#selected.row,
+    );
+    if (!row) return;
+    const before = existing ? structuredClone(cell) : null;
+    const style = structuredClone(this.#styleOf(cell) ?? {});
+    mutator(style);
+    cell.style = style;
+    const after = structuredClone(cell);
+    if (before && JSON.stringify(before) === JSON.stringify(after)) return;
+    this.#history.push({
+      sheet,
+      row,
+      cell,
+      before,
+      after,
+      rowCreated,
+      cellCreated: existing === undefined,
+      rowsPresent,
+      cellsPresent,
+    });
+    this.#redo = [];
     this.#render();
     this.#dispatch("docen:change");
   }
@@ -692,8 +898,36 @@ class DocenWorkbook extends FASTElement {
       "message",
       sheet ? `${sheet.name ?? "Sheet"} · ${this.#selectedReference()}` : "Open an XLSX workbook",
     );
+    status?.setAttribute("zoom", String(this.#zoom));
     this.#updateHistoryButtons();
     this.#updateFormulaBar();
+    this.#syncRibbonState();
+  }
+
+  #syncRibbonState(): void {
+    const root = this.shadowRoot;
+    if (!root) return;
+    const style = this.activeSheet
+      ? this.#styleOf(this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column))
+      : undefined;
+    const setPressed = (event: string, pressed: boolean): void => {
+      for (const control of root.querySelectorAll<HTMLElement>(
+        `docen-ribbon-toggle-button[event="${event}"]`,
+      ))
+        control.toggleAttribute("pressed", pressed);
+    };
+    setPressed("bold", style?.font?.bold === true);
+    setPressed("italic", style?.font?.italic === true);
+    setPressed("underline", Boolean(style?.font?.underline));
+    setPressed("wrap-text", style?.alignment?.wrapText === true);
+    for (const control of root.querySelectorAll<HTMLElement>(
+      'docen-ribbon-checkbox[event="gridlines"]',
+    ))
+      control.toggleAttribute("checked", this.#gridlines);
+    for (const control of root.querySelectorAll<HTMLElement>(
+      'docen-ribbon-checkbox[event="headings"]',
+    ))
+      control.toggleAttribute("checked", this.#headings);
   }
 
   #renderGrid(sheet: WorksheetOptions | null): void {
@@ -703,6 +937,7 @@ class DocenWorkbook extends FASTElement {
       this.#app?.destroy();
       this.#app = null;
       canvas.replaceChildren();
+      canvas.style.zoom = "1";
       canvas.style.width = "100%";
       canvas.style.height = "100%";
       return;
@@ -713,6 +948,7 @@ class DocenWorkbook extends FASTElement {
     }
     const bounds = this.#boundsOf(sheet);
     const metrics = this.#metricsOf(sheet);
+    canvas.style.zoom = String(this.#zoom / 100);
     canvas.style.width = `${metrics.width}px`;
     canvas.style.height = `${metrics.height}px`;
     const { App, Rect, Text } = this.#leafer;
@@ -730,7 +966,7 @@ class DocenWorkbook extends FASTElement {
     tree.add(new Rect({ width, height, fill: "#ffffff" }));
     for (let column = 0; column <= bounds.columns; column++) {
       const x = column === 0 ? 0 : metrics.columnX(column);
-      const columnWidth = column === 0 ? ROW_HEADER_WIDTH : metrics.columnWidth(column);
+      const columnWidth = column === 0 ? metrics.rowHeaderWidth : metrics.columnWidth(column);
       if (column > 0 && columnWidth === 0) continue;
       tree.add(
         new Rect({
@@ -738,12 +974,12 @@ class DocenWorkbook extends FASTElement {
           y: 0,
           width: columnWidth,
           height: metrics.headerHeight,
-          fill: "#f4f6f8",
-          stroke: "#d9dce1",
-          strokeWidth: 1,
+          fill: this.#headings ? "#f4f6f8" : "#ffffff",
+          stroke: this.#headings ? "#d9dce1" : "#ffffff",
+          strokeWidth: this.#headings ? 1 : 0,
         }),
       );
-      if (column > 0) {
+      if (column > 0 && this.#headings) {
         tree.add(
           new Text({
             x: x + 5,
@@ -766,25 +1002,26 @@ class DocenWorkbook extends FASTElement {
         new Rect({
           x: 0,
           y,
-          width: ROW_HEADER_WIDTH,
+          width: metrics.rowHeaderWidth,
           height: rowHeight,
-          fill: "#f4f6f8",
-          stroke: "#d9dce1",
-          strokeWidth: 1,
+          fill: this.#headings ? "#f4f6f8" : "#ffffff",
+          stroke: this.#headings ? "#d9dce1" : "#ffffff",
+          strokeWidth: this.#headings ? 1 : 0,
         }),
       );
-      tree.add(
-        new Text({
-          x: 5,
-          y: y + 5,
-          text: String(row),
-          fill: "#5f6368",
-          fontSize: 12,
-          width: ROW_HEADER_WIDTH - 10,
-          align: "right",
-          hittable: false,
-        }),
-      );
+      if (this.#headings)
+        tree.add(
+          new Text({
+            x: 5,
+            y: y + 5,
+            text: String(row),
+            fill: "#5f6368",
+            fontSize: 12,
+            width: Math.max(0, metrics.rowHeaderWidth - 10),
+            align: "right",
+            hittable: false,
+          }),
+        );
       for (let column = 1; column <= bounds.columns; column++) {
         const x = metrics.columnX(column);
         const columnWidth = metrics.columnWidth(column);
@@ -807,8 +1044,8 @@ class DocenWorkbook extends FASTElement {
             width: cellWidth,
             height: cellHeight,
             fill: selected ? "#eef6ff" : this.#fillOf(style),
-            stroke: selected ? "#0f6cbd" : this.#borderColorOf(style),
-            strokeWidth: selected ? 2 : 1,
+            stroke: selected ? "#0f6cbd" : this.#gridlines ? this.#borderColorOf(style) : "#ffffff",
+            strokeWidth: selected ? 2 : this.#gridlines ? 1 : 0,
           }),
         );
         const text = this.#displayOf(cell, style);
@@ -879,6 +1116,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #metricsOf(sheet: WorksheetOptions | null): {
+    rowHeaderWidth: number;
     headerHeight: number;
     width: number;
     height: number;
@@ -890,11 +1128,12 @@ class DocenWorkbook extends FASTElement {
     rangeHeight: (startRow: number, endRow: number) => number;
   } {
     const bounds = sheet ? this.#boundsOf(sheet) : { rows: MIN_ROWS, columns: MIN_COLUMNS };
+    const rowHeaderWidth = this.#headings ? ROW_HEADER_WIDTH : 0;
     const columnWidths = Array.from({ length: bounds.columns + 1 }, (_, column) =>
-      column === 0 ? ROW_HEADER_WIDTH : this.#columnWidthOf(sheet, column),
+      column === 0 ? rowHeaderWidth : this.#columnWidthOf(sheet, column),
     );
     const rowHeights = Array.from({ length: bounds.rows + 1 }, (_, row) =>
-      row === 0 ? ROW_HEIGHT : this.#rowHeightOf(sheet, row),
+      row === 0 ? (this.#headings ? ROW_HEIGHT : 0) : this.#rowHeightOf(sheet, row),
     );
     const columnX = (column: number): number =>
       columnWidths.slice(0, column).reduce((total, width) => total + width, 0);
@@ -905,7 +1144,8 @@ class DocenWorkbook extends FASTElement {
     const rangeHeight = (startRow: number, endRow: number): number =>
       rowHeights.slice(startRow, endRow + 1).reduce((total, height) => total + height, 0);
     return {
-      headerHeight: ROW_HEIGHT,
+      rowHeaderWidth,
+      headerHeight: this.#headings ? ROW_HEIGHT : 0,
       width: columnWidths.reduce((total, width) => total + width, 0),
       height: rowHeights.reduce((total, height) => total + height, 0),
       columnX,
@@ -988,6 +1228,10 @@ class DocenWorkbook extends FASTElement {
       border: xf.borderId === undefined ? undefined : this.#workbook?.borders?.[xf.borderId],
       numFmt: this.#numberFormatOf(xf.numFmtId),
       alignment: xf.alignment,
+      quotePrefix: xf.quotePrefix,
+      pivotButton: xf.pivotButton,
+      applyProtection: xf.applyProtection,
+      protection: xf.protection,
     };
   }
 
@@ -1075,10 +1319,11 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!canvas || !sheet) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
+    const scale = this.#zoom / 100;
+    const x = (event.clientX - rect.left) / scale;
+    const y = (event.clientY - rect.top) / scale;
     const metrics = this.#metricsOf(sheet);
-    if (x < ROW_HEADER_WIDTH || y < metrics.headerHeight) return null;
+    if (x < metrics.rowHeaderWidth || y < metrics.headerHeight) return null;
     const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, this.#boundsOf(sheet).rows);
     const column = this.#indexAtOffset(
       x,
@@ -1117,6 +1362,49 @@ class DocenWorkbook extends FASTElement {
 
   #selectedReference(): string {
     return this.#referenceOf(this.#selected.row, this.#selected.column);
+  }
+
+  #argbOf(value: string): string {
+    const hex = value
+      .replace(/^color:/i, "")
+      .replace(/^#/, "")
+      .toUpperCase();
+    const namedColors: Record<string, string> = {
+      BLACK: "FF000000",
+      BLUE: "FF0000FF",
+      CYAN: "FF00FFFF",
+      GREEN: "FF00FF00",
+      MAGENTA: "FFFF00FF",
+      RED: "FFFF0000",
+      WHITE: "FFFFFFFF",
+      YELLOW: "FFFFFF00",
+    };
+    return namedColors[hex] ?? (hex.length === 6 ? `FF${hex}` : hex);
+  }
+
+  #setZoom(value: number): void {
+    const next = Math.max(10, Math.min(500, Math.round(value)));
+    if (next === this.#zoom) return;
+    this.#zoom = next;
+    this.#updateSheetView("zoomScale", next);
+    this.#render();
+  }
+
+  #syncViewFromSheet(): void {
+    const view = this.activeSheet?.sheetView;
+    this.#gridlines = view?.showGridLines ?? true;
+    this.#headings = view?.showRowColHeaders ?? true;
+    this.#zoom = Math.max(10, Math.min(500, Math.round(view?.zoomScale ?? 100)));
+  }
+
+  #updateSheetView<Key extends "showGridLines" | "showRowColHeaders" | "zoomScale">(
+    key: Key,
+    value: NonNullable<SheetViewOptions[Key]>,
+  ): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    sheet.sheetView = { ...sheet.sheetView, [key]: value };
+    this.#dispatch("docen:change");
   }
 
   #entryOf(cell: CellOptions): string {

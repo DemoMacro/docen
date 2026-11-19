@@ -296,9 +296,12 @@ await workbook.openXLSX(file); // File | ArrayBuffer | Uint8Array
 const output = await workbook.saveXLSX(); // Uint8Array
 ```
 
-The host also exposes `getContent()`, `setContent(workbook)`, `activeSheet`, and
-`saveAs(filename)`. Double-click a cell or press `F2` to edit it; the formula
-bar accepts values and formulas, and `Ctrl+Z`/`Ctrl+Y` undo or redo cell edits.
+The host also exposes `getContent()`, `setContent(workbook)`, `activeSheet`,
+`setZoom`, `getZoom`, and `saveAs(filename)`. Double-click a cell or press `F2`
+to edit it; the formula bar accepts values and formulas, and `Ctrl+Z`/`Ctrl+Y`
+undo or redo cell edits. The grid supports merged cells, hidden rows and
+columns, worksheet visibility, cell styles, and zoom/gridline view controls
+while preserving the canonical workbook model for round-trip.
 
 ### Internationalization
 

@@ -3,6 +3,7 @@ import { parseWorkbook } from "@office-open/xlsx";
 import { describe, expect, it } from "vitest";
 
 import DocenWorkbook from "./workbook";
+import { workbookRibbonTabs } from "./workbook/ribbon";
 
 describe("DocenWorkbook", () => {
   it("keeps the sparse workbook model unchanged while painting blank cells", () => {
@@ -41,6 +42,80 @@ describe("DocenWorkbook", () => {
     );
 
     expect(editor.getContent()?.worksheets?.map((sheet) => sheet.name)).toEqual(["Sheet1"]);
+    editor.remove();
+  });
+
+  it("uses workbook-specific ribbon control types", () => {
+    const controls = JSON.stringify(workbookRibbonTabs());
+    expect(controls).toContain('"type":"split"');
+    expect(controls).toContain('"type":"combobox"');
+    expect(controls).toContain('"type":"color-picker"');
+    expect(controls).toContain('"type":"menu"');
+    expect(controls).toContain('"type":"checkbox"');
+    expect(controls).toContain('"type":"layout"');
+  });
+
+  it("applies ribbon formatting commands and undoes them", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: 5 }] }] }],
+    });
+    const ribbon = editor.shadowRoot?.querySelector("docen-ribbon");
+    ribbon?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "bold", pressed: true },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.style).toMatchObject({
+      font: { bold: true },
+    });
+
+    ribbon?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "undo" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      value: 5,
+    });
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.style).toBeUndefined();
+    editor.remove();
+  });
+
+  it("persists worksheet view controls and restores them per sheet", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        { name: "Visible", sheetView: { showGridLines: false, showRowColHeaders: false } },
+        { name: "Other", sheetView: { showGridLines: true, showRowColHeaders: true } },
+      ],
+    });
+
+    const ribbon = editor.shadowRoot?.querySelector("docen-ribbon");
+    ribbon?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "gridlines", checked: true },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.sheetView).toMatchObject({
+      showGridLines: true,
+      showRowColHeaders: false,
+    });
+
+    editor.shadowRoot?.querySelector<HTMLElement>('[data-sheet="1"]')?.click();
+    expect(editor.getContent()?.worksheets?.[1]?.sheetView).toMatchObject({
+      showGridLines: true,
+      showRowColHeaders: true,
+    });
     editor.remove();
   });
 
