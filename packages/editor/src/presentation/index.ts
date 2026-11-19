@@ -6145,6 +6145,14 @@ class DocenPresentation extends AddinHost {
     // its Escape handler commits and leaves; undo is the browser's (the
     // textarea's own typing history).
     if (this.#textEditor) return;
+    const target = event.target;
+    if (
+      target instanceof Node &&
+      target !== document.body &&
+      target !== document.documentElement &&
+      !this.#stage.contains(target)
+    )
+      return;
     if (event.key === "Escape" && this.#shapeDrawer?.armed) {
       this.#shapeDrawer.disarm();
       return;
