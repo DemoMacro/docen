@@ -525,22 +525,35 @@ export function paintParagraph(
       } else if (item.kind === "math" && inline.kind === "math") {
         if (item.parts) {
           for (const part of item.parts) {
-            tree.add(
-              new Text({
-                x: lineX + item.xPx + part.xPx,
-                y: lineY + pad + part.yPx,
-                width: part.text.length * part.fontSizePx * 0.62,
-                height: part.fontSizePx,
-                textWrap: "none",
-                text: part.text,
-                fill: "#1b1b1b",
-                fontFamily: "Cambria Math, serif",
-                fontSize: part.fontSizePx,
-                lineHeight: part.fontSizePx,
-                italic: true,
-                hittable: false,
-              }),
-            );
+            if (part.text !== "") {
+              const fontSize = part.fontSizePx ?? item.heightPx * 0.8;
+              tree.add(
+                new Text({
+                  x: lineX + item.xPx + part.xPx,
+                  y: lineY + pad + part.yPx,
+                  width: Math.max(fontSize * 0.5, part.text.length * fontSize * 0.62),
+                  height: fontSize * 1.25,
+                  textWrap: "none",
+                  text: part.text,
+                  fill: part.color ? `#${part.color}` : "#1b1b1b",
+                  fontFamily: part.fontFamily ?? "Cambria Math, serif",
+                  fontSize,
+                  lineHeight: fontSize,
+                  fontWeight: part.bold ? 700 : 400,
+                  italic: part.italic ?? true,
+                  hittable: false,
+                }),
+              );
+            } else if (part.lineEndX != null && part.lineEndY != null) {
+              tree.add(
+                new Path({
+                  path: `M ${lineX + item.xPx + part.xPx} ${lineY + pad + part.yPx} L ${lineX + item.xPx + part.lineEndX} ${lineY + pad + part.lineEndY}`,
+                  stroke: part.color ? `#${part.color}` : "#1b1b1b",
+                  strokeWidth: part.strokeWidthPx ?? 1,
+                  hittable: false,
+                }),
+              );
+            }
           }
         } else {
           tree.add(

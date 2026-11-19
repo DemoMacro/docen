@@ -24,6 +24,7 @@ import {
   smartArtMemberOf,
 } from "./drawing";
 import { isRecord, measureEmu, num, str, unescapeXml, type Rec } from "./guards";
+import { projectMath } from "./math";
 import { metafileMembers, pictureSrc } from "./media";
 import { romanNumeral } from "./numbering";
 import { fontAttr, toFamily, runStyleOf } from "./styles";
@@ -107,20 +108,6 @@ function symbolCodePoint(symbol: Rec): number | undefined {
 
 /** A short structural label for a formula placeholder box — the outermost
  *  structure's glyph approximation (√□, □/□, ∑□), not a rendering of it. */
-function mathLabelOf(math: Rec): string {
-  const first = Array.isArray(math.children)
-    ? math.children.find((c) => isRecord(c) && !("text" in c))
-    : undefined;
-  if (!isRecord(first)) return "fx";
-  if ("fraction" in first) return "□/□";
-  if ("superScript" in first) return "□^□";
-  if ("subScript" in first) return "□_□";
-  if ("radical" in first) return "√□";
-  if ("sum" in first) return "∑□";
-  if ("integral" in first) return "∫□";
-  return "fx";
-}
-
 const COMBINE_BRACKETS: Record<string, "round" | "square" | "angle" | "curly"> = {
   round: "round",
   square: "square",
@@ -171,8 +158,7 @@ function previewSizePx(value: unknown): number | undefined {
  *  than trusted.
  *  The remaining inline atoms project as their own kinds: tab/break as zero
  *  width, charts through the picture member-replay channel, fields dynamic
- *  or re-hydrated from cached results, math as a labeled placeholder slot
- *  (no OMML layout engine yet). */
+ *  or re-hydrated from cached results, math as a structured OMML layout atom. */
 export function projectRuns(
   runs: readonly unknown[],
   chainRPr: Rec,
@@ -510,17 +496,10 @@ export function projectRuns(
       if (isRecord(child.ruby)) pushRuby(child.ruby, rPr);
       if (child.tab != null) out.push({ kind: "tab" });
       if (isRecord(child.math)) {
-        // An OMML formula the engine does not lay out yet: a fixed
-        // placeholder slot with a structural label, styled as an inert
-        // annotation (Word shows empty argument slots until the math
-        // layout engine lands).
-        const style = { ...textStyleOf(rPr), italic: true, color: "#808080" };
-        const label = mathLabelOf(child.math);
+        const math = projectMath(child.math, textStyleOf(rPr).sizePx);
         out.push({
           kind: "math",
-          label,
-          widthPx: label.length * style.sizePx * 0.7 + 8,
-          heightPx: style.sizePx * 1.6,
+          ...math,
         });
       }
       if (isRecord(child.picture)) pushPicture(child.picture);

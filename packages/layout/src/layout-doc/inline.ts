@@ -134,8 +134,8 @@ export type LayoutInline =
   | { kind: "break" }
   | { kind: "tab"; toPx?: number }
   | {
-      /** An OMML formula as an unbreakable box. Text parts carry explicit
-       *  offsets for simple fractions; absence keeps the placeholder slot. */
+      /** An OMML formula as an unbreakable box. Parts carry text glyphs and
+       *  explicit line geometry for fractions, radicals, bars, and boxes. */
       kind: "math";
       label: string;
       widthPx: number;
@@ -189,6 +189,13 @@ export interface LayoutMathPart {
   xPx: number;
   yPx: number;
   fontSizePx: number;
+  fontFamily?: string;
+  color?: string;
+  italic?: boolean;
+  bold?: boolean;
+  lineEndX?: number;
+  lineEndY?: number;
+  strokeWidthPx?: number;
 }
 
 /** A text atom's painted label — the shared field-display contract the
