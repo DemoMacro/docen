@@ -1760,7 +1760,9 @@ function projectVmlGroup(pict: Rec): LayoutDrawing | undefined {
   const height = cssLength(style.height);
   const origin = commaPair(group.coordorigin) ?? [0, 0];
   const extent = commaPair(group.coordsize);
-  if (width == null || height == null || extent == null) return undefined;
+  if (width == null || height == null || extent == null || extent[0] <= 0 || extent[1] <= 0) {
+    return undefined;
+  }
   const [originX, originY] = origin;
   const [extentWidth, extentHeight] = extent;
 

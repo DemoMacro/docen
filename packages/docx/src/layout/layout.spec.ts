@@ -1026,6 +1026,42 @@ describe("projectDocument style cascade", () => {
     });
   });
 
+  it("ignores VML groups with a non-positive coordinate extent", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      group: {
+                        coordsize: "0,0",
+                        style: { width: "60pt", height: "80pt" },
+                        children: [
+                          {
+                            shape: {
+                              style: { left: 0, top: 0, width: 100, height: 100 },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.drawings ?? []).toHaveLength(0);
+    expect(paragraph.inline).toHaveLength(0);
+  });
+
   it("projects VML horizontal rules as standalone line atoms", () => {
     const { blocks } = oneSection(
       doc([
