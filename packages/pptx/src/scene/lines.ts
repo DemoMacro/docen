@@ -35,6 +35,8 @@ export function endpointMembers(
   const line = outlineLineOf(outline, w, h, context);
   const fill = solidFillOf(o.properties?.fill);
   const shadow = outerShadowOf(effectPayloadOf(o.properties));
+  const rotation = typeof o.rotation === "number" ? o.rotation : 0;
+  const center = { x: x + w / 2, y: y + h / 2 };
   const p = (v: number): string => String(Math.round(v * 100) / 100);
   // Endpoints carry the direction (parse resolved the xfrm flips into them):
   // the segment runs between the corners the endpoints sit on.
@@ -54,37 +56,71 @@ export function endpointMembers(
       ? presetShapePaths(g.preset, w, h, g.adjustments)
       : undefined;
   if (outlines) {
-    return outlines.map((part) => ({
-      kind: "path",
-      x,
-      y,
-      width: w,
-      height: h,
-      d: part.d,
-      ...flips(),
-      ...(part.fill && fill ? { fill } : {}),
-      ...(part.stroke && line ? { line } : {}),
-      ...(shadow ? { shadow } : {}),
-      ...cp(),
-    }));
+    return outlines.map((part) =>
+      rotateMember(
+        {
+          kind: "path",
+          x,
+          y,
+          width: w,
+          height: h,
+          d: part.d,
+          ...flips(),
+          ...(part.fill && fill ? { fill } : {}),
+          ...(part.stroke && line ? { line } : {}),
+          ...(shadow ? { shadow } : {}),
+          ...cp(),
+        },
+        center,
+        rotation,
+      ),
+    );
   }
   return [
-    {
-      kind: "path",
-      x,
-      y,
-      width: w,
-      height: h,
-      d,
-      ...(line ? { line } : {}),
-      ...(shadow ? { shadow } : {}),
-      ...cp(),
-    },
-    ...lineEndMembersOf(line, lx1, ly1, w - lx1, h - ly1).map((m) => ({
-      ...m,
-      x: m.x + x,
-      y: m.y + y,
-      ...cp(),
-    })),
+    rotateMember(
+      {
+        kind: "path",
+        x,
+        y,
+        width: w,
+        height: h,
+        d,
+        ...(line ? { line } : {}),
+        ...(shadow ? { shadow } : {}),
+        ...cp(),
+      },
+      center,
+      rotation,
+    ),
+    ...lineEndMembersOf(line, lx1, ly1, w - lx1, h - ly1).map((m) =>
+      rotateMember(
+        {
+          ...m,
+          x: m.x + x,
+          y: m.y + y,
+          ...cp(),
+        },
+        center,
+        rotation,
+      ),
+    ),
   ];
+}
+
+function rotateMember(
+  member: LayoutDrawingMember,
+  center: { x: number; y: number },
+  rotation: number,
+): LayoutDrawingMember {
+  if (!rotation) return member;
+  const radians = (rotation * Math.PI) / 180;
+  const memberCenter = { x: member.x + member.width / 2, y: member.y + member.height / 2 };
+  const dx = memberCenter.x - center.x;
+  const dy = memberCenter.y - center.y;
+  return {
+    ...member,
+    x: center.x + dx * Math.cos(radians) - dy * Math.sin(radians) - member.width / 2,
+    y: center.y + dx * Math.sin(radians) + dy * Math.cos(radians) - member.height / 2,
+    rotation: (member.rotation ?? 0) + rotation,
+  };
 }

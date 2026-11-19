@@ -1052,6 +1052,27 @@ describe("lines and connectors", () => {
     });
   });
 
+  it("preserves line rotation in the projected path", () => {
+    const { slides } = project({
+      slides: [
+        {
+          children: [
+            {
+              line: {
+                x1: 0,
+                y1: 0,
+                x2: 952500,
+                y2: 0,
+                rotation: 90,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(slides[0]!.members[0]).toMatchObject({ kind: "path", rotation: 90 });
+  });
+
   it("expands stroke end arrows into their own members", () => {
     const { slides } = project({
       slides: [
@@ -1173,6 +1194,51 @@ describe("lines and connectors", () => {
 });
 
 describe("groups", () => {
+  it("maps hits through nested group offsets", () => {
+    const child: SlideChild = {
+      group: {
+        x: 200 * EMU_PER_PX,
+        y: 0,
+        width: 300 * EMU_PER_PX,
+        height: 100 * EMU_PER_PX,
+        childOffsetX: 0,
+        childOffsetY: 0,
+        childExtentWidth: 300 * EMU_PER_PX,
+        childExtentHeight: 100 * EMU_PER_PX,
+        children: [
+          {
+            group: {
+              x: 50 * EMU_PER_PX,
+              y: 0,
+              width: 100 * EMU_PER_PX,
+              height: 100 * EMU_PER_PX,
+              childOffsetX: 0,
+              childOffsetY: 0,
+              childExtentWidth: 100 * EMU_PER_PX,
+              childExtentHeight: 100 * EMU_PER_PX,
+              children: [
+                {
+                  shape: {
+                    x: 10 * EMU_PER_PX,
+                    y: 10 * EMU_PER_PX,
+                    width: 20 * EMU_PER_PX,
+                    height: 20 * EMU_PER_PX,
+                    properties: { geometry: "rect", fill: "00FF00" },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    const { slides } = project({ slides: [{ children: [child] }] });
+
+    expect(memberAt(child, 270, 20)).toMatchObject({ path: [0, 0], x: 260, y: 10 });
+    expect(memberByPath(child, [0, 0])).toMatchObject({ x: 260, y: 10, width: 20, height: 20 });
+    expect(slides[0]?.members[0]).toMatchObject({ x: 260, y: 10, width: 20, height: 20 });
+  });
+
   it("maps children through chOff/chExt scaling and addresses them", () => {
     const { slides } = project({
       slides: [
@@ -1768,6 +1834,31 @@ describe("pictures and background", () => {
       src: pngSrc,
       flipH: true,
       crop: { left: 0.1, top: 0, right: 0.2, bottom: 0 },
+    });
+  });
+
+  it("projects SVG picture data with an image MIME type", () => {
+    const { slides } = project({
+      slides: [
+        {
+          children: [
+            {
+              picture: {
+                type: "svg",
+                data: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+                x: 0,
+                y: 0,
+                width: 952500,
+                height: 952500,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(slides[0]!.members[0]).toMatchObject({
+      kind: "picture",
+      src: expect.stringMatching(/^data:image\/svg\+xml;base64,/),
     });
   });
 

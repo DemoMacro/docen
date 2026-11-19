@@ -17,6 +17,7 @@ const PIC_MIME: Record<string, string> = {
   gif: "image/gif",
   bmp: "image/bmp",
   ico: "image/x-icon",
+  svg: "image/svg+xml",
 };
 
 /** Bytes → base64 (btoa is universal: browsers and Node ≥ 16). */
@@ -31,13 +32,16 @@ function base64Of(bytes: Uint8Array): string {
 /** The base contract's three data shapes → the data URL the painter loads;
  *  emf/wmf have no browser decoder, so they resolve to undefined. */
 export function pictureSrcOf(data: unknown, type: string | undefined): string | undefined {
-  const mime = PIC_MIME[type ?? ""];
+  const normalizedType = type?.toLowerCase();
+  const mime = PIC_MIME[normalizedType ?? ""];
   return typeof data === "string"
     ? data.startsWith("data:")
       ? data
-      : mime
-        ? `data:${mime};base64,${data}`
-        : undefined
+      : normalizedType === "svg" && data.trimStart().startsWith("<")
+        ? `data:${mime};base64,${base64Of(new TextEncoder().encode(data))}`
+        : mime
+          ? `data:${mime};base64,${data}`
+          : undefined
     : mime && data instanceof Uint8Array
       ? `data:${mime};base64,${base64Of(data)}`
       : undefined;

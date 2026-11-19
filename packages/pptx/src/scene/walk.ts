@@ -338,11 +338,10 @@ function sourcePointOf(
   point: { x: number; y: number },
 ): { x: number; y: number } {
   const frame = groupBoxOf(group, parentSpace.xform);
-  let mapped = point;
-  for (const mirror of [...parentSpace.mirrors].reverse()) {
-    if (mirror.h) mapped = { ...mapped, x: 2 * mirror.x + mirror.width - mapped.x };
-    if (mirror.v) mapped = { ...mapped, y: 2 * mirror.y + mirror.height - mapped.y };
-  }
+  let mapped = {
+    x: parentSpace.xform.sx * point.x + parentSpace.xform.dx,
+    y: parentSpace.xform.sy * point.y + parentSpace.xform.dy,
+  };
   let spun = group.rotation
     ? rotatePoint(
         mapped,
@@ -363,7 +362,7 @@ function sourcePointInSpace(
   point: { x: number; y: number },
 ): { x: number; y: number } {
   let mapped = point;
-  for (const mirror of [...space.mirrors].reverse()) {
+  for (const mirror of space.mirrors) {
     if (mirror.h) mapped = { ...mapped, x: 2 * mirror.x + mirror.width - mapped.x };
     if (mirror.v) mapped = { ...mapped, y: 2 * mirror.y + mirror.height - mapped.y };
   }
@@ -381,7 +380,7 @@ function sourceVectorInSpace(
   vector: { x: number; y: number },
 ): { x: number; y: number } {
   let mirrored = vector;
-  for (const mirror of [...space.mirrors].reverse()) {
+  for (const mirror of space.mirrors) {
     if (mirror.h) mirrored = { ...mirrored, x: -mirrored.x };
     if (mirror.v) mirrored = { ...mirrored, y: -mirrored.y };
   }
@@ -415,7 +414,7 @@ function projectHit(hit: MemberHit, space: MemberSpace): MemberHit {
     width: space.xform.sx * hit.width,
     height: space.xform.sy * hit.height,
   };
-  for (const spin of [...space.rotations].reverse()) {
+  for (const spin of space.rotations) {
     const center = { x: rotated.x + rotated.width / 2, y: rotated.y + rotated.height / 2 };
     const point = rotatePoint(center, spin, spin.angle);
     rotated = {
@@ -560,6 +559,8 @@ const hitOf = (
 function ownRotationOf(child: SlideChild): number {
   if ("shape" in child) return child.shape.rotation ?? 0;
   if ("picture" in child) return child.picture.rotation ?? 0;
+  if ("line" in child) return child.line.rotation ?? 0;
+  if ("connector" in child) return child.connector.rotation ?? 0;
   if ("group" in child) return child.group.rotation ?? 0;
   return 0;
 }
@@ -570,7 +571,9 @@ function ownRotationOf(child: SlideChild): number {
  *  contains the point but no member of its own does reads as the group. */
 export function memberAt(child: SlideChild, x: number, y: number): MemberHit | null {
   if (!("group" in child)) return null;
-  return hitGroupAt(child.group, { xform: IDENTITY, rotations: [], mirrors: [] }, x, y, []);
+  return (
+    hitGroupAt(child.group, { xform: IDENTITY, rotations: [], mirrors: [] }, x, y, [])?.hit ?? null
+  );
 }
 
 function hitMemberIn(
@@ -579,7 +582,7 @@ function hitMemberIn(
   x: number,
   y: number,
   prefix: number[],
-): MemberHit | null {
+): HitResult | null {
   for (let i = children.length - 1; i >= 0; i--) {
     const c = children[i]!;
     if (hiddenOf(c)) continue;
@@ -589,9 +592,14 @@ function hitMemberIn(
       const deeper = hitGroupAt(c.group, space, x, y, [...prefix, i]);
       if (deeper) return deeper;
     }
-    return hitOf([...prefix, i], box, space.xform, ownRotationOf(c));
+    return { hit: hitOf([...prefix, i], box, space.xform, ownRotationOf(c)), projected: false };
   }
   return null;
+}
+
+interface HitResult {
+  hit: MemberHit;
+  projected: boolean;
 }
 
 /** Resolve a hit in a group's unspun child space, then fold this group's
@@ -602,11 +610,15 @@ function hitGroupAt(
   x: number,
   y: number,
   prefix: number[],
-): MemberHit | null {
+): HitResult | null {
   const space = childSpaceOf(group, parentSpace);
   const local = sourcePointOf(group, parentSpace, { x, y });
-  const hit = hitMemberIn(group.children ?? [], space, local.x, local.y, prefix);
-  return hit && projectHit(hit, space);
+  const result = hitMemberIn(group.children ?? [], space, local.x, local.y, prefix);
+  if (!result) return null;
+  return {
+    hit: result.projected ? result.hit : projectHit(result.hit, space),
+    projected: true,
+  };
 }
 
 /** The member at `path` (child indexes under the group child) — its box and
