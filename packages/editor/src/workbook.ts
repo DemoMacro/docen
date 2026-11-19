@@ -70,6 +70,84 @@ interface FormulaCacheSnapshot {
 
 type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
 type CellColor = NonNullable<NonNullable<CellStyle["font"]>["color"]>;
+type ThemeColorScheme = NonNullable<NonNullable<WorkbookOptions["theme"]>["colorScheme"]>;
+type BorderSide = "top" | "bottom" | "left" | "right";
+
+const EXCEL_THEME_SLOTS: readonly (keyof ThemeColorScheme)[] = [
+  "light1",
+  "dark1",
+  "light2",
+  "dark2",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hyperlink",
+  "followedHyperlink",
+];
+
+const DEFAULT_INDEXED_COLORS = [
+  "000000",
+  "FFFFFF",
+  "FF0000",
+  "00FF00",
+  "0000FF",
+  "FFFF00",
+  "FF00FF",
+  "00FFFF",
+  "000000",
+  "FFFFFF",
+  "800000",
+  "008000",
+  "000080",
+  "808000",
+  "800080",
+  "008080",
+  "C0C0C0",
+  "808080",
+  "9999FF",
+  "993366",
+  "FFFFCC",
+  "CCFFFF",
+  "660066",
+  "FF8080",
+  "0066CC",
+  "CCCCFF",
+  "000080",
+  "FF00FF",
+  "FFFF00",
+  "00FFFF",
+  "800080",
+  "800000",
+  "008080",
+  "0000FF",
+  "00CCFF",
+  "CCFFFF",
+  "CCFFCC",
+  "FFFF99",
+  "99CCFF",
+  "FF99CC",
+  "CC99FF",
+  "FFCC99",
+  "3366FF",
+  "33CCCC",
+  "99CC00",
+  "FFCC00",
+  "FF9900",
+  "FF6600",
+  "666699",
+  "969696",
+  "003366",
+  "339966",
+  "003300",
+  "333300",
+  "993300",
+  "993366",
+  "333399",
+  "333333",
+] as const;
 
 interface CellRange {
   startRow: number;
@@ -1230,7 +1308,7 @@ class DocenWorkbook extends FASTElement {
     canvas.style.zoom = String(this.#zoom / 100);
     canvas.style.width = `${metrics.width}px`;
     canvas.style.height = `${metrics.height}px`;
-    const { App, Rect, Text } = this.#leafer;
+    const { App, Line, Rect, Text } = this.#leafer;
     this.#app ??= new App({
       view: canvas,
       fill: "#ffffff",
@@ -1387,6 +1465,68 @@ class DocenWorkbook extends FASTElement {
             strokeWidth: selected ? 2 : this.#gridlines ? 1 : 0,
           }),
         );
+        if (!selected) {
+          const border = style?.border;
+          const drawBorder = (side: BorderSide): void => {
+            const direct = border?.[side];
+            const readingOrder = style?.alignment?.readingOrder === 1;
+            const logical =
+              side === "left"
+                ? readingOrder
+                  ? (border?.end ?? direct)
+                  : (border?.start ?? direct)
+                : side === "right"
+                  ? readingOrder
+                    ? (border?.start ?? direct)
+                    : (border?.end ?? direct)
+                  : direct;
+            if (!logical?.style || logical.style === "none") return;
+            const color = this.#colorOf(logical.color, "#808080");
+            const width = logical.style === "thick" ? 3 : logical.style === "medium" ? 2 : 1;
+            const dashPattern =
+              logical.style === "dashed" || logical.style === "mediumDashed"
+                ? [4, 3]
+                : logical.style === "dotted"
+                  ? [1, 2]
+                  : logical.style === "dashDot" || logical.style === "mediumDashDot"
+                    ? [4, 2, 1, 2]
+                    : logical.style === "dashDotDot" || logical.style === "mediumDashDotDot"
+                      ? [4, 2, 1, 2, 1, 2]
+                      : logical.style === "slantDashDot"
+                        ? [4, 2, 1, 2]
+                        : undefined;
+            const points =
+              side === "top"
+                ? [x, y, x + cellWidth, y]
+                : side === "bottom"
+                  ? [x, y + cellHeight, x + cellWidth, y + cellHeight]
+                  : side === "left"
+                    ? [x, y, x, y + cellHeight]
+                    : [x + cellWidth, y, x + cellWidth, y + cellHeight];
+            const drawLine = (offset: number, thickness: number): void => {
+              const horizontal = side === "top" || side === "bottom";
+              const adjusted = horizontal
+                ? [points[0], points[1] + offset, points[2], points[3] + offset]
+                : [points[0] + offset, points[1], points[2] + offset, points[3]];
+              tree.add(
+                new Line({
+                  points: adjusted,
+                  stroke: color,
+                  strokeWidth: thickness,
+                  dashPattern,
+                }),
+              );
+            };
+            if (logical.style === "double") {
+              drawLine(-width / 2, 1);
+              drawLine(width / 2, 1);
+            } else drawLine(0, width);
+          };
+          drawBorder("top");
+          drawBorder("bottom");
+          drawBorder("left");
+          drawBorder("right");
+        }
         const text = sheet.sheetView?.showFormulas
           ? this.#entryOf(cell)
           : sheet.sheetView?.showZeros === false && cell.value === 0
@@ -1396,7 +1536,12 @@ class DocenWorkbook extends FASTElement {
           tree.add(
             new Text({
               x: x + 7,
-              y: y + 5,
+              y:
+                style?.alignment?.vertical === "center"
+                  ? y + Math.max(2, (cellHeight - ptToPx(style?.font?.size ?? 11)) / 2)
+                  : style?.alignment?.vertical === "bottom"
+                    ? y + Math.max(2, cellHeight - ptToPx(style?.font?.size ?? 11) - 3)
+                    : y + 5,
               text,
               fill: cell.formula ? "#215e9b" : this.#textColorOf(style),
               fontSize: ptToPx(style?.font?.size ?? 11),
@@ -1411,6 +1556,13 @@ class DocenWorkbook extends FASTElement {
                     : "left",
               width: cellWidth - 14,
               height: cellHeight - 8,
+              textWrap: style?.alignment?.wrapText ? "break" : "none",
+              verticalAlign:
+                style?.alignment?.vertical === "center"
+                  ? "middle"
+                  : style?.alignment?.vertical === "bottom"
+                    ? "bottom"
+                    : "top",
               overflow: "ellipsis",
               hittable: false,
             }),
@@ -1472,6 +1624,12 @@ class DocenWorkbook extends FASTElement {
   } {
     const bounds = sheet ? this.#boundsOf(sheet) : { rows: MIN_ROWS, columns: MIN_COLUMNS };
     const rowHeaderWidth = this.#headings ? ROW_HEADER_WIDTH : 0;
+    const sheetFormat = sheet?.sheetFormat === false ? undefined : sheet?.sheetFormat;
+    const defaultColumnWidth =
+      sheetFormat?.defaultColWidth ??
+      (sheetFormat?.baseColWidth === undefined ? undefined : sheetFormat.baseColWidth + 0.7109375);
+    const defaultColumnSize =
+      defaultColumnWidth === undefined ? COLUMN_WIDTH : this.#columnSizeOf(defaultColumnWidth);
     const columnOverrides: AxisOverride[] = [];
     for (const definition of sheet?.columns ?? []) {
       const start = Math.max(1, definition.min);
@@ -1479,7 +1637,7 @@ class DocenWorkbook extends FASTElement {
       const width = definition.hidden
         ? 0
         : definition.width === undefined
-          ? COLUMN_WIDTH
+          ? defaultColumnSize
           : Math.max(24, Math.floor(((256 * definition.width + Math.floor(128 / 7)) / 256) * 7));
       if (start <= end) columnOverrides.push({ start, end, size: width });
     }
@@ -1489,8 +1647,11 @@ class DocenWorkbook extends FASTElement {
       const rowNumber = row.rowNumber ?? index + 1;
       if (rowNumber < 1 || rowNumber > bounds.rows || seenRows.has(rowNumber)) continue;
       seenRows.add(rowNumber);
-      let height = ROW_HEIGHT;
-      if (row.hidden) height = 0;
+      let height =
+        sheetFormat?.defaultRowHeight === undefined
+          ? ROW_HEIGHT
+          : Math.max(12, Math.round((sheetFormat.defaultRowHeight * 96) / 72));
+      if (row.hidden ?? sheetFormat?.zeroHeight) height = 0;
       else if (row.height !== undefined) {
         if (typeof row.height === "number")
           height = Math.max(12, Math.round((row.height * 96) / 72));
@@ -1502,8 +1663,12 @@ class DocenWorkbook extends FASTElement {
       }
       rowOverrides.push({ start: rowNumber, end: rowNumber, size: height });
     }
-    const columns = createAxisMetrics(bounds.columns, COLUMN_WIDTH, columnOverrides);
-    const rows = createAxisMetrics(bounds.rows, ROW_HEIGHT, rowOverrides);
+    const columns = createAxisMetrics(bounds.columns, defaultColumnSize, columnOverrides);
+    const defaultRowHeight =
+      sheetFormat?.defaultRowHeight === undefined
+        ? ROW_HEIGHT
+        : Math.max(12, Math.round((sheetFormat.defaultRowHeight * 96) / 72));
+    const rows = createAxisMetrics(bounds.rows, defaultRowHeight, rowOverrides);
     const headerHeight = this.#headings ? ROW_HEIGHT : 0;
     const columnX = (column: number): number => rowHeaderWidth + columns.offsetAt(column);
     const rowY = (row: number): number => headerHeight + rows.offsetAt(row);
@@ -1647,12 +1812,84 @@ class DocenWorkbook extends FASTElement {
       20: "h:mm",
       21: "h:mm:ss",
       22: "m/d/yy h:mm",
+      45: "m:ss",
+      46: "[h]:mm:ss",
+      47: "mm:ss.000",
     }[id];
   }
 
+  #columnSizeOf(width: number): number {
+    return Math.max(24, Math.floor(((256 * width + Math.floor(128 / 7)) / 256) * 7));
+  }
+
   #colorOf(color: CellColor | undefined, fallback: string): string {
-    if (!color?.rgb) return fallback;
-    return `#${color.rgb.length === 8 ? color.rgb.slice(2) : color.rgb}`;
+    if (!color) return fallback;
+    let hex: string | undefined;
+    if (color.rgb) hex = color.rgb;
+    else if (color.theme !== undefined) {
+      const slot = EXCEL_THEME_SLOTS[color.theme];
+      const themed = slot ? this.#workbook?.theme?.colorScheme?.[slot] : undefined;
+      hex = typeof themed === "string" ? themed : themed?.lastClr;
+    } else if (color.indexed !== undefined) {
+      hex =
+        this.#workbook?.colors?.indexedColors?.[color.indexed]?.rgb.slice(2) ??
+        DEFAULT_INDEXED_COLORS[color.indexed];
+      if (color.indexed === 64) hex = "000000";
+      if (color.indexed === 65) hex = "FFFFFF";
+    }
+    if (!hex) return fallback;
+    if (color.tint !== undefined && color.tint !== 0) hex = this.#tintColor(hex, color.tint);
+    return `#${hex.length === 8 ? hex.slice(2) : hex}`;
+  }
+
+  #tintColor(value: string, tint: number): string {
+    const hex = value.length === 8 ? value.slice(2) : value;
+    const channels = [0, 2, 4].map((index) => Number.parseInt(hex.slice(index, index + 2), 16));
+    const maximum = Math.max(...channels) / 255;
+    const minimum = Math.min(...channels) / 255;
+    let lightness = (maximum + minimum) / 2;
+    let saturation = 0;
+    let hue = 0;
+    if (maximum !== minimum) {
+      const delta = maximum - minimum;
+      saturation = lightness > 0.5 ? delta / (2 - maximum - minimum) : delta / (maximum + minimum);
+      if (maximum === channels[0]! / 255)
+        hue =
+          (channels[1]! / 255 - channels[2]! / 255) / delta + (channels[1]! < channels[2]! ? 6 : 0);
+      else if (maximum === channels[1]! / 255)
+        hue = (channels[2]! / 255 - channels[0]! / 255) / delta + 2;
+      else hue = (channels[0]! / 255 - channels[1]! / 255) / delta + 4;
+      hue /= 6;
+    }
+    lightness = tint < 0 ? lightness * (1 + tint) : lightness * (1 - tint) + tint;
+    const hueToRgb = (p: number, q: number, t: number): number => {
+      let adjusted = t;
+      if (adjusted < 0) adjusted += 1;
+      if (adjusted > 1) adjusted -= 1;
+      if (adjusted < 1 / 6) return p + (q - p) * 6 * adjusted;
+      if (adjusted < 1 / 2) return q;
+      if (adjusted < 2 / 3) return p + (q - p) * (2 / 3 - adjusted) * 6;
+      return p;
+    };
+    const rgb =
+      saturation === 0
+        ? [lightness, lightness, lightness]
+        : (() => {
+            const q =
+              lightness < 0.5
+                ? lightness * (1 + saturation)
+                : lightness + saturation - lightness * saturation;
+            const p = 2 * lightness - q;
+            return [hueToRgb(p, q, hue + 1 / 3), hueToRgb(p, q, hue), hueToRgb(p, q, hue - 1 / 3)];
+          })();
+    return rgb
+      .map((channel) =>
+        Math.round(channel * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+      .toUpperCase();
   }
 
   #fillOf(style: CellStyle | undefined): string {
@@ -1856,10 +2093,54 @@ class DocenWorkbook extends FASTElement {
     const value = cell.value;
     if (value === null || value === undefined) return "";
     if (value instanceof Date) return this.#formatDate(value, style?.numFmt);
-    if (typeof value === "number") return this.#formatNumber(value, style?.numFmt);
+    if (typeof value === "number") {
+      if (this.#isDateFormat(style?.numFmt) && value >= 0)
+        return this.#formatSerialDate(value, style?.numFmt);
+      return this.#formatNumber(value, style?.numFmt);
+    }
     if (typeof value === "object")
       return value.text ?? value.runs?.map((run) => run.text).join("") ?? "";
     return String(value);
+  }
+
+  #isDateFormat(format: string | undefined): boolean {
+    if (!format) return false;
+    const normalized = format
+      .replace(/\\./g, "")
+      .replace(/"[^"]*"/g, "")
+      .replace(/\[[^\]]*\]/g, "")
+      .toLowerCase();
+    return /[yd]/.test(normalized) || /m/.test(normalized);
+  }
+
+  #formatSerialDate(value: number, format?: string): string {
+    if (format?.startsWith("[h]")) {
+      const totalSeconds = Math.round(value * 86_400);
+      const hours = Math.floor(totalSeconds / 3_600);
+      const minutes = Math.floor(totalSeconds / 60) % 60;
+      const seconds = totalSeconds % 60;
+      return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+    }
+    if (format === "m:ss") {
+      const totalSeconds = Math.round(value * 86_400);
+      return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+    }
+    if (format === "mm:ss.000") {
+      const totalMilliseconds = Math.round(value * 86_400_000);
+      const minutes = Math.floor(totalMilliseconds / 60_000);
+      const seconds = Math.floor(totalMilliseconds / 1_000) % 60;
+      const milliseconds = totalMilliseconds % 1_000;
+      return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(
+        milliseconds,
+      ).padStart(3, "0")}`;
+    }
+    return this.#formatDate(this.#dateFromSerial(value), format);
+  }
+
+  #dateFromSerial(serial: number): Date {
+    const use1904 = this.#workbook?.properties?.date1904 === true;
+    const epoch = use1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, serial < 60 ? 31 : 30);
+    return new Date(epoch + serial * 86_400_000);
   }
 
   #formatDate(value: Date, format?: string): string {
