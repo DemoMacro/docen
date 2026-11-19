@@ -1,4 +1,10 @@
-import { colorOf, measureEmu, presetShapePaths, solidFillOf } from "@docen/core/geometry";
+import {
+  colorOf,
+  measureEmu,
+  outlineOf,
+  presetShapePaths,
+  solidFillOf,
+} from "@docen/core/geometry";
 import { emuToPx, EMU_PER_PX } from "@docen/layout";
 import type { SmartArtProjectionOptions } from "@docen/pptx";
 import type { DataType } from "@office-open/core";
@@ -58,7 +64,15 @@ export interface WorksheetShapeVisual {
   preset?: string;
   path?: string;
   fill?: string;
-  line?: { color?: string; width: number; dash?: string };
+  line?: {
+    color?: string;
+    width: number;
+    dash?: string;
+    cap?: "round" | "square" | "flat";
+    join?: "round" | "bevel" | "miter";
+    headEnd?: { type: string; px: number };
+    tailEnd?: { type: string; px: number };
+  };
   text?: string;
   rotation?: number;
   flipHorizontal?: boolean;
@@ -102,18 +116,22 @@ function presetOf(properties: ShapePropertiesOptions | undefined): string | unde
   return typeof geometry === "string" ? geometry : geometry?.preset;
 }
 
-function lineOf(
-  properties: ShapePropertiesOptions | undefined,
-): { color?: string; width: number; dash?: string } | undefined {
+function lineOf(properties: ShapePropertiesOptions | undefined): WorksheetShapeVisual["line"] {
   const outline = properties?.outline;
   if (!outline || outline.type === "noFill" || outline.width === undefined) return undefined;
-  const width = offsetOf(outline.width);
-  if (width <= 0) return undefined;
-  const color = colorOf(outline.color);
+  const width = measureEmu(outline.width);
+  if (width === undefined || width <= 0) return undefined;
+  const line = outlineOf({ ...outline, width });
+  if (!line || line.px <= 0) return undefined;
+  const color = line.color ?? colorOf(outline.color);
   return {
-    width,
+    width: line.px,
     ...(color ? { color: color.replace(/^#/, "") } : {}),
-    ...(outline.dash ? { dash: outline.dash } : {}),
+    ...(line.dash ? { dash: line.dash } : {}),
+    ...(line.cap ? { cap: line.cap } : {}),
+    ...(line.join ? { join: line.join } : {}),
+    ...(line.headEnd ? { headEnd: line.headEnd } : {}),
+    ...(line.tailEnd ? { tailEnd: line.tailEnd } : {}),
   };
 }
 

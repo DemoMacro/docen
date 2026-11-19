@@ -1,3 +1,4 @@
+import { lineEndMembersOf, strokePropsOf } from "@docen/core/geometry";
 import { ptToPx } from "@docen/layout";
 import { attr, css, customElement, FASTElement, html } from "@microsoft/fast-element";
 import {
@@ -1723,10 +1724,13 @@ class DocenWorkbook extends FASTElement {
     const x = mirrored ? 0 : visual.x;
     const y = mirrored ? 0 : visual.y;
     const stroke = visual.line
-      ? {
-          stroke: visual.line.color ? `#${visual.line.color}` : "#000000",
-          strokeWidth: Math.max(1, visual.line.width),
-        }
+      ? strokePropsOf({
+          px: visual.line.width,
+          ...(visual.line.color ? { color: visual.line.color } : {}),
+          ...(visual.line.cap ? { cap: visual.line.cap } : {}),
+          ...(visual.line.join ? { join: visual.line.join } : {}),
+          ...(visual.line.dash ? { dash: visual.line.dash } : {}),
+        })
       : {};
     const fill = visual.fill ? `#${visual.fill}` : "transparent";
     const transform = visual.rotation ? { rotation: visual.rotation } : {};
@@ -1738,6 +1742,40 @@ class DocenWorkbook extends FASTElement {
           ...transform,
         }),
       );
+      if (visual.line) {
+        for (const arrow of lineEndMembersOf(
+          {
+            px: visual.line.width,
+            ...(visual.line.color ? { color: visual.line.color } : {}),
+            ...(visual.line.headEnd ? { headEnd: visual.line.headEnd } : {}),
+            ...(visual.line.tailEnd ? { tailEnd: visual.line.tailEnd } : {}),
+          },
+          0,
+          0,
+          visual.width,
+          visual.height,
+        )) {
+          if (arrow.kind !== "path") continue;
+          target.add(
+            new Path({
+              x: x + arrow.x,
+              y: y + arrow.y,
+              width: arrow.width,
+              height: arrow.height,
+              path: arrow.d,
+              fill:
+                typeof arrow.fill === "string" ? `#${arrow.fill.replace(/^#/, "")}` : "transparent",
+              ...(arrow.line
+                ? {
+                    stroke: arrow.line.color ? `#${arrow.line.color}` : "#000000",
+                    strokeWidth: arrow.line.px,
+                  }
+                : {}),
+              ...transform,
+            }),
+          );
+        }
+      }
       return;
     }
     if (visual.path) {

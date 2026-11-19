@@ -5,7 +5,13 @@
 // types. Lives on the Node-safe geometry subpath: the layout projections run
 // headless.
 
-import { emuToPx, type LayoutDrawingMember, type LayoutDrawingShadow } from "@docen/layout";
+import {
+  emuToPx,
+  type LayoutDrawingFill,
+  type LayoutDrawingLine,
+  type LayoutDrawingMember,
+  type LayoutDrawingShadow,
+} from "@docen/layout";
 
 // ── loose-shape guards ──
 
@@ -138,6 +144,53 @@ export function outlineOf(outline: unknown):
     dash: str(outline.dash),
     headEnd: lineEndOf(outline.headEnd, emuToPx(widthEmu)),
     tailEnd: lineEndOf(outline.tailEnd, emuToPx(widthEmu)),
+  };
+}
+
+/** DrawingML dash preset to the Leafer line pattern used by every editor surface. */
+export function dashPatternOf(dash: string | undefined): number[] | undefined {
+  if (!dash) return undefined;
+  return {
+    dot: [1, 3],
+    sysDot: [2, 2],
+    dash: [4, 3],
+    sysDash: [4, 2],
+    dashDot: [4, 3, 1, 3],
+    sysDashDot: [4, 2, 1, 2],
+    dashDotDot: [4, 3, 1, 3, 1, 3],
+    sysDashDotDot: [4, 2, 1, 2, 1, 2],
+    lgDash: [12, 3],
+    lgDashDot: [12, 3, 1, 3],
+    lgDashDotDot: [12, 3, 1, 3, 1, 3],
+  }[dash];
+}
+
+export function strokePropsOf(
+  line: Pick<LayoutDrawingLine, "px" | "color" | "stroke" | "cap" | "join" | "dash"> | undefined,
+) {
+  if (!line)
+    return {
+      stroke: undefined,
+      strokeWidth: undefined,
+      strokeCap: undefined,
+      strokeJoin: undefined,
+      dashPattern: undefined,
+    };
+  const stroke: LayoutDrawingFill = line.stroke
+    ? typeof line.stroke === "string"
+      ? /^#|^rgba\(/i.test(line.stroke)
+        ? line.stroke
+        : `#${line.stroke}`
+      : line.stroke
+    : line.color
+      ? `#${line.color}`
+      : "#000000";
+  return {
+    stroke,
+    strokeWidth: line.px != null && line.dash ? Math.max(line.px, 1.5) : line.px,
+    strokeCap: line.cap === "round" || line.cap === "square" ? line.cap : undefined,
+    strokeJoin: line.join === "round" || line.join === "bevel" ? line.join : undefined,
+    dashPattern: dashPatternOf(line.dash),
   };
 }
 

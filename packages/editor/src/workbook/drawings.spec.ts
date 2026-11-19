@@ -153,6 +153,41 @@ describe("worksheet drawings", () => {
     });
   });
 
+  it("keeps connector line dressing and arrow ends in the visual projection", () => {
+    expect(
+      worksheetConnectorVisualOf(
+        {
+          col: 1,
+          row: 1,
+          toCol: 3,
+          toRow: 4,
+          properties: {
+            outline: {
+              width: "1pt",
+              color: "336699",
+              dash: "dashDot",
+              cap: "round",
+              join: "bevel",
+              headEnd: { type: "triangle" },
+              tailEnd: { type: "arrow" },
+            },
+          },
+        },
+        metrics,
+      ),
+    ).toMatchObject({
+      line: {
+        width: 1.3333333333333333,
+        color: "336699",
+        dash: "dashDot",
+        cap: "round",
+        join: "bevel",
+        headEnd: { type: "triangle" },
+        tailEnd: { type: "arrow" },
+      },
+    });
+  });
+
   it("projects worksheet SmartArt through the presentation projection", () => {
     const member = worksheetSmartArtMemberOf(
       {
