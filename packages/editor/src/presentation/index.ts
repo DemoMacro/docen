@@ -81,10 +81,11 @@ import type { LinkValues } from "../ui/components/workspace/link-dialog";
 import { escapeHtml, presentationStyles, presentationTemplate } from "./chrome";
 import {
   bodyParagraphsOf,
+  childRunEntriesOf,
   cellParagraphsOf,
   cellTextOf,
   mergedCellParagraphsOf,
-  childRunsOf,
+  deleteTableColumns,
   deleteSlideAt,
   nonVisualOf,
   duplicateSlideAt,
@@ -332,6 +333,7 @@ function isPresentationOptions(value: unknown): value is PresentationOptions {
 interface FindHit {
   slide: number;
   child: number;
+  member?: number[];
   run: TextRunOptions;
   start: number;
 }
@@ -794,6 +796,7 @@ class DocenPresentation extends AddinHost {
   /** Generate the current model for a host that owns persistence. */
   async savePresentation(): Promise<Uint8Array> {
     if (!this.#presJson) throw new Error("No presentation is open");
+    this.#exitTextEditing(true);
     return generatePresentation(this.#presJson, { type: "uint8array" });
   }
 
@@ -831,6 +834,7 @@ class DocenPresentation extends AddinHost {
 
   /** Install a new deck and reset all per-deck edit state. */
   #setPresentation(pres: PresentationOptions): void {
+    this.#commitNotes();
     this.#endShow();
     this.#presJson = pres;
     this.#showSetup = {
@@ -3629,7 +3633,8 @@ class DocenPresentation extends AddinHost {
     if (!needle) return hits;
     this.#presJson?.slides?.forEach((slide, slideIndex) => {
       (slide.children ?? []).forEach((child, childIndex) => {
-        for (const run of childRunsOf(child)) {
+        for (const entry of childRunEntriesOf(child)) {
+          const { run } = entry;
           const text = run.text ?? "";
           const hay = caseSensitive ? text : text.toLowerCase();
           for (
@@ -3637,7 +3642,13 @@ class DocenPresentation extends AddinHost {
             at >= 0;
             at = hay.indexOf(needle, at + needle.length)
           ) {
-            hits.push({ slide: slideIndex, child: childIndex, run, start: at });
+            hits.push({
+              slide: slideIndex,
+              child: childIndex,
+              ...(entry.member ? { member: entry.member } : {}),
+              run,
+              start: at,
+            });
           }
         }
       });
@@ -3754,7 +3765,11 @@ class DocenPresentation extends AddinHost {
   }
 
   #revealHit(hit: FindHit): void {
-    this.#select({ slide: hit.slide, child: hit.child });
+    this.#select({
+      slide: hit.slide,
+      child: hit.child,
+      ...(hit.member ? { member: hit.member } : {}),
+    });
     this.#revealSlide(hit.slide);
   }
 
@@ -4187,7 +4202,7 @@ class DocenPresentation extends AddinHost {
     const sel = this.#selection;
     const host = this.#presJson?.slides?.[sel?.slide ?? -1];
     if (typeof host?.animations === "string") return;
-    const child = host?.children?.[sel?.child ?? -1];
+    const child = this.#selectedChild();
     const nv = child ? nonVisualOf(child) : null;
     if (!host || !nv) return;
     const beforeName = nv.name;
@@ -5133,20 +5148,7 @@ class DocenPresentation extends AddinHost {
         return;
       }
       if (value !== "columns") return;
-      const selected = new Set(
-        Array.from({ length: toCol - fromCol + 1 }, (_, index) => fromCol + index),
-      );
-      const origins = new Map(tableGridOf(table).origins.map((origin) => [origin.cell, origin]));
-      for (const row of table.rows) {
-        row.cells = row.cells.filter((cell) => {
-          const origin = origins.get(cell);
-          if (!origin) return true;
-          const covered = Array.from({ length: origin.spanW }, (_, index) => origin.col + index);
-          return !covered.some((col) => selected.has(col));
-        });
-      }
-      if (table.columnWidths)
-        table.columnWidths = table.columnWidths.filter((_, col) => !selected.has(col));
+      deleteTableColumns(table, fromCol, toCol);
     });
     const selection = this.#tableActiveRange();
     if (!selection) return;

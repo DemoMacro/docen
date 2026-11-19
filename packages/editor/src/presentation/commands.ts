@@ -5,7 +5,13 @@
 // commands always walk real run objects, the same expansion stringify does.
 
 import { EMU_PER_PX } from "@docen/layout";
-import type { PresentationOptions, SlideChild, SlideOptions, TableCellOptions } from "@docen/pptx";
+import type {
+  PresentationOptions,
+  SlideChild,
+  SlideOptions,
+  TableCellOptions,
+  TableOptions,
+} from "@docen/pptx";
 import type {
   BulletOptions,
   CustomGeometryOptions,
@@ -86,6 +92,19 @@ export function childRunsOf(child: SlideChild): TextRunOptions[] {
   return [];
 }
 
+export interface ChildRunEntry {
+  run: TextRunOptions;
+  member?: number[];
+}
+
+export function childRunEntriesOf(child: SlideChild, member: number[] = []): ChildRunEntry[] {
+  if ("group" in child)
+    return (child.group.children ?? []).flatMap((nested, index) =>
+      childRunEntriesOf(nested, [...member, index]),
+    );
+  return childRunsOf(child).map((run) => ({ run, ...(member.length ? { member } : {}) }));
+}
+
 /** The child's cNvPr surface (name/hidden), including graphic frames. */
 export interface NonVisualSurface {
   id?: number;
@@ -120,6 +139,28 @@ export function mergedCellParagraphsOf(
   cells: readonly TableCellOptions[],
 ): ParagraphDescriptorOptions[] {
   return cells.flatMap((cell) => structuredClone(cellParagraphsOf(cell)));
+}
+
+export function deleteTableColumns(table: TableOptions, from: number, to: number): void {
+  for (const row of table.rows) {
+    const cells: TableCellOptions[] = [];
+    let column = 0;
+    for (const cell of row.cells) {
+      const span = cell.columnSpan ?? 1;
+      const end = column + span - 1;
+      const removed = Math.max(0, Math.min(end, to) - Math.max(column, from) + 1);
+      if (removed < span) {
+        const nextSpan = span - removed;
+        if (nextSpan === 1) delete cell.columnSpan;
+        else cell.columnSpan = nextSpan;
+        cells.push(cell);
+      }
+      column = end + 1;
+    }
+    row.cells = cells;
+  }
+  if (table.columnWidths)
+    table.columnWidths = table.columnWidths.filter((_, column) => column < from || column > to);
 }
 
 /** Word's toggle: a flag every run already carries is cleared, otherwise it

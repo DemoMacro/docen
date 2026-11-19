@@ -1,12 +1,20 @@
 import { EMU_PER_PX } from "@docen/layout";
-import type { PresentationOptions, SlideChild, SlideOptions, TableCellOptions } from "@docen/pptx";
+import type {
+  PresentationOptions,
+  SlideChild,
+  SlideOptions,
+  TableCellOptions,
+  TableOptions,
+} from "@docen/pptx";
 import type { ParagraphDescriptorOptions, TextBodyOptions } from "@docen/pptx";
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
 import {
   cellTextOf,
+  childRunEntriesOf,
   mergedCellParagraphsOf,
+  deleteTableColumns,
   deleteSlideAt,
   duplicateSlideAt,
   firstRunSizeOf,
@@ -336,6 +344,21 @@ describe("nonVisualOf", () => {
   });
 });
 
+describe("childRunEntriesOf", () => {
+  it("returns text runs from nested group members with their selection path", () => {
+    const run = { text: "find me" };
+    const child = {
+      group: {
+        children: [
+          { group: { children: [{ shape: { textBody: { paragraphs: [{ children: [run] }] } } }] } },
+        ],
+      },
+    } as unknown as SlideChild;
+
+    expect(childRunEntriesOf(child)).toEqual([{ run, member: [0, 0] }]);
+  });
+});
+
 describe("cellTextOf / writeCellText", () => {
   it("reads the cell's paragraphs as \\n-joined lines", () => {
     const cell = cellOf([{ children: [{ text: "a" }] }, { children: [{ text: "b" }] }]);
@@ -485,6 +508,20 @@ describe("makeTable", () => {
     expect(table.bandRow).toBe(true);
     expect(table.rows[0]!.cells).toHaveLength(3);
     expect(table.x).toBe(Math.round(((1280 - 768) / 2) * EMU_PER_PX));
+  });
+});
+
+describe("deleteTableColumns", () => {
+  it("shrinks a spanning cell instead of dropping its text", () => {
+    const table = {
+      columnWidths: [10, 20, 30],
+      rows: [{ cells: [{ text: "kept", columnSpan: 2 }, { text: "removed" }] }],
+    } as unknown as TableOptions;
+
+    deleteTableColumns(table, 0, 0);
+
+    expect(table.columnWidths).toEqual([20, 30]);
+    expect(table.rows[0]!.cells).toEqual([{ text: "kept" }, { text: "removed" }]);
   });
 });
 
