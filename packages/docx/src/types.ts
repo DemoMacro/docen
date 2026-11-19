@@ -28,6 +28,8 @@ import type {
   TableCellOptions,
   Floating,
   PictureOptions,
+  GroupOptions,
+  ShapeOptions,
 } from "@office-open/docx";
 import type { JSONContent as TiptapJSONContent } from "@tiptap/core";
 
@@ -331,7 +333,7 @@ export interface ImageNode extends TiptapJSONContent {
  */
 export interface WpgGroupNode extends TiptapJSONContent {
   type: "wpgGroup";
-  attrs?: { wpgGroup: Record<string, unknown> | null };
+  attrs?: { wpgGroup: Omit<GroupOptions, "children"> | null };
 }
 
 /**
@@ -343,7 +345,7 @@ export interface WpgGroupNode extends TiptapJSONContent {
  */
 export interface WpsShapeNode extends TiptapJSONContent {
   type: "wpsShape";
-  attrs?: { wpsShape: Record<string, unknown> | null };
+  attrs?: { wpsShape: Omit<ShapeOptions, "children"> | null };
   content?: Array<ParagraphNode>;
 }
 
@@ -395,14 +397,10 @@ export type InlineContent =
   | TextNode
   | HardBreakNode
   | ImageNode
+  | WpsShapeNode
+  | WpgGroupNode
   | PageBreakNode
   | ColumnBreakNode
   | TabNode
   | InlinePassthroughNode;
-export type BlockNode =
-  | ParagraphNode
-  | TableNode
-  | WpsShapeNode
-  | WpgGroupNode
-  | TocFieldNode
-  | PassthroughNode;
+export type BlockNode = ParagraphNode | TableNode | TocFieldNode | PassthroughNode;
