@@ -3953,6 +3953,29 @@ describe("projectDocument endnote references", () => {
       style: expect.any(Object),
     });
   });
+
+  it("places document-end notes after body content in reference order", () => {
+    const projected = projectDocument({
+      sections: [
+        {
+          children: [{ paragraph: { children: [{ text: "body" }, { endnoteReference: 8 }] } }],
+        },
+      ],
+      endnotes: [
+        { id: 8, children: ["first note"] },
+        { id: 3, children: ["second note"] },
+      ],
+    });
+    const blocks = projected.sections.flatMap((section) => section.blocks);
+    const text = blocks.flatMap((block) =>
+      block.kind === "paragraph"
+        ? block.inline.flatMap((inline) => (inline.kind === "text" ? [inline.text] : []))
+        : [],
+    );
+
+    expect(text).toEqual(["body", "i", "first note", "second note"]);
+    expect(blocks.slice(-2).map((block) => block.kind)).toEqual(["paragraph", "paragraph"]);
+  });
 });
 
 describe("projectDocument page background", () => {

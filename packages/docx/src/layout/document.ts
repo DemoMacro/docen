@@ -246,10 +246,7 @@ export function projectDocument(
   }
 
   const endnoteDefinitions = new Map<number, readonly LayoutBlock[]>();
-  const docEndnotes = (
-    doc as unknown as { endnotes?: Array<{ id?: number; children?: unknown[] }> }
-  ).endnotes;
-  for (const note of docEndnotes ?? []) {
+  for (const note of doc.endnotes ?? []) {
     if (note.id == null) continue;
     const ordinal = ctx.endnoteOrdinals.get(note.id) ?? note.id;
     const noteCtx: ProjectContext = { ...ctx, currentNoteOrdinal: ordinal };
@@ -360,22 +357,32 @@ export function projectDocument(
       endnoteDefinitions: enDefs,
     };
   });
-  return {
-    sections:
-      sections.length > 0
-        ? sections
-        : [
-            {
-              blocks: [],
-              flow: projectFlowBox(undefined),
-              furniture: projectPageFurniture(undefined, doc),
-              pageBorders: undefined,
-              lineNumbers: undefined,
-              columns: undefined,
-            },
-          ],
-    background: projectPageBackground(doc, ctx.themeColors),
-  };
+  if (sections.length === 0) {
+    sections.push({
+      blocks: [],
+      flow: projectFlowBox(undefined),
+      furniture: projectPageFurniture(undefined, doc),
+      pageBorders: undefined,
+      lineNumbers: undefined,
+      columns: undefined,
+    });
+  }
+
+  if (doc.settings?.endnoteProperties?.pos !== "sectEnd" && endnoteDefinitions.size > 0) {
+    const separator = doc.endnoteSeparators?.separator;
+    const separatorBlocks = separator
+      ? projectNoteBlocks(separator.children, ctx, "EndnoteText")
+      : [];
+    const noteBlocks = [...endnoteDefinitions.entries()]
+      .sort(
+        ([left], [right]) =>
+          (ctx.endnoteOrdinals.get(left) ?? left) - (ctx.endnoteOrdinals.get(right) ?? right),
+      )
+      .flatMap(([, blocks]) => blocks);
+    sections.at(-1)!.blocks.push(...separatorBlocks, ...noteBlocks);
+  }
+
+  return { sections, background: projectPageBackground(doc, ctx.themeColors) };
 }
 
 /** A tracked deletion on the paragraph mark removes that paragraph boundary.
