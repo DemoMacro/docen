@@ -1558,7 +1558,7 @@ function vmlPoint(value: unknown): [number, number] | undefined {
 
 function vmlCoordinateSize(value: unknown): [number, number] {
   const pair = commaPair(value);
-  return pair && pair[0] !== 0 && pair[1] !== 0 ? pair : [21600, 21600];
+  return pair && pair[0] > 0 && pair[1] > 0 ? pair : [21600, 21600];
 }
 
 function vmlColor(value: unknown): string | undefined {
