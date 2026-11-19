@@ -1155,16 +1155,12 @@ function projectVmlGroup(pict: Rec): LayoutDrawing | undefined {
   const textStyle = { family: {}, sizePx: ptToPx(11) };
   for (const child of Array.isArray(group.children) ? group.children : []) {
     if (!isRecord(child)) continue;
-    const childStyle = isRecord(child.shape)
-      ? child.shape.style
-      : isRecord(child.oval)
-        ? child.oval.style
-        : undefined;
-    const leaf = isRecord(child.shape)
-      ? child.shape
-      : isRecord(child.oval)
-        ? child.oval
-        : undefined;
+    const entry = Object.entries(child).find(
+      ([name, value]) => name !== "shapetype" && isRecord(value) && isRecord(value.style),
+    );
+    const shapeType = entry?.[0];
+    const leaf = isRecord(entry?.[1]) ? entry[1] : undefined;
+    const childStyle = isRecord(leaf?.style) ? leaf.style : undefined;
     if (!isRecord(leaf) || !isRecord(childStyle)) continue;
     const position = commaPair(
       [childStyle.left, childStyle.top]
@@ -1213,11 +1209,32 @@ function projectVmlGroup(pict: Rec): LayoutDrawing | undefined {
       continue;
     }
     const weight = Number(/^([\d.]+)pt$/.exec(str(leaf.strokeweight) ?? "")?.[1] ?? 1);
-    const line: LayoutDrawingLine = {
-      px: ptToPx(weight),
-      color: str(leaf.strokecolor)?.replace(/^#/, ""),
-    };
-    members.push({ kind: "shape", ...common, line });
+    const line =
+      leaf.stroked === false
+        ? undefined
+        : ({
+            px: ptToPx(weight),
+            color: str(leaf.strokecolor)?.replace(/^#/, ""),
+          } satisfies LayoutDrawingLine);
+    const preset =
+      shapeType === "oval"
+        ? "ellipse"
+        : shapeType === "roundrect"
+          ? "roundRect"
+          : shapeType === "rect"
+            ? "rect"
+            : undefined;
+    const fill =
+      leaf.filled === false || !str(leaf.fillcolor)
+        ? undefined
+        : str(leaf.fillcolor)!.replace(/^#/, "");
+    members.push({
+      kind: "shape",
+      ...common,
+      ...(preset ? { preset } : {}),
+      ...(fill ? { fill } : {}),
+      ...(line ? { line } : {}),
+    });
   }
   if (members.length === 0) return undefined;
   return {

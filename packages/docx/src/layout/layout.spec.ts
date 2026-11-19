@@ -585,6 +585,12 @@ describe("projectDocument style cascade", () => {
                               style: { left: 300, top: 600, width: 200, height: 400 },
                             },
                           },
+                          {
+                            roundrect: {
+                              fillcolor: "#ABCDEF",
+                              style: { left: 100, top: 0, width: 100, height: 100 },
+                            },
+                          },
                         ],
                       },
                     },
@@ -605,7 +611,7 @@ describe("projectDocument style cascade", () => {
       horizontal: { relative: "column", offsetPx: 16 },
       vertical: { relative: "paragraph", offsetPx: 20 },
     });
-    const [textBox, shape] = drawing.members;
+    const [textBox, shape, roundRect] = drawing.members;
     expect(textBox).toMatchObject({
       kind: "textBox",
       nowrap: true,
@@ -621,6 +627,11 @@ describe("projectDocument style cascade", () => {
       width: 40,
       height: 53.33333333333333,
       line: { px: 2.6666666666666665, color: "123456" },
+    });
+    expect(roundRect).toMatchObject({
+      kind: "shape",
+      preset: "roundRect",
+      fill: "ABCDEF",
     });
   });
 
