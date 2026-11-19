@@ -63,6 +63,28 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("includes worksheet insertion in undo and redo history", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Existing" }] });
+
+    editor.shadowRoot?.querySelector<HTMLElement>('[data-action="add-sheet"]')?.click();
+    expect(editor.getContent()?.worksheets?.map((sheet) => sheet.name)).toEqual([
+      "Existing",
+      "Sheet1",
+    ]);
+
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.map((sheet) => sheet.name)).toEqual(["Existing"]);
+
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(editor.getContent()?.worksheets?.map((sheet) => sheet.name)).toEqual([
+      "Existing",
+      "Sheet1",
+    ]);
+    editor.remove();
+  });
+
   it("uses workbook-specific ribbon control types", () => {
     const controls = JSON.stringify(workbookRibbonTabs());
     expect(controls).toContain('"type":"split"');
@@ -276,6 +298,59 @@ describe("DocenWorkbook", () => {
 
     editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]?.value).toBe(4);
+    editor.remove();
+  });
+
+  it("does not restore a stale cache when recalculation returns a blank result", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [{ cells: [] }, { cells: [{ reference: "A2", formula: "A1", value: "stale" }] }],
+        },
+      ],
+    });
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    name!.value = "C1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "1";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]).not.toHaveProperty("value");
+    editor.remove();
+  });
+
+  it("matches cached formulas by their explicit cell references", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "B2", formula: "A2*2", value: 7 },
+                { reference: "A2", value: 3 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    formula!.value = "1";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "B2",
+      value: 6,
+    });
     editor.remove();
   });
 

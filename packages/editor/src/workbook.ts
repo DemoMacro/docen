@@ -34,6 +34,7 @@ const MIN_ROWS = 20;
 const MIN_COLUMNS = 12;
 
 interface CellEdit {
+  kind: "cell";
   sheet: WorksheetOptions;
   row: RowOptions;
   cell: CellOptions;
@@ -44,6 +45,19 @@ interface CellEdit {
   rowsPresent: boolean;
   cellsPresent: boolean;
 }
+
+interface SheetEdit {
+  kind: "sheet";
+  workbook: WorkbookOptions;
+  previousWorkbook: WorkbookOptions | null;
+  sheet: WorksheetOptions;
+  index: number;
+  previousSheetIndex: number;
+  previousSelected: { row: number; column: number };
+  nextSelected: { row: number; column: number };
+}
+
+type WorkbookEdit = CellEdit | SheetEdit;
 
 interface FormulaCacheSnapshot {
   cell: CellOptions;
@@ -249,8 +263,8 @@ class DocenWorkbook extends FASTElement {
   #sheetIndex = 0;
   #selected = { row: 1, column: 1 };
   #openGeneration = 0;
-  #history: CellEdit[] = [];
-  #redo: CellEdit[] = [];
+  #history: WorkbookEdit[] = [];
+  #redo: WorkbookEdit[] = [];
   #app: LeaferApp | null = null;
   #leafer: typeof import("leafer-ui") | null = null;
   #leaferLoading: Promise<void> | null = null;
@@ -729,7 +743,11 @@ class DocenWorkbook extends FASTElement {
   }
 
   #addSheet(): void {
+    const previousWorkbook = this.#workbook ? structuredClone(this.#workbook) : null;
+    const previousSheetIndex = this.#sheetIndex;
+    const previousSelected = { ...this.#selected };
     if (!this.#workbook) this.#workbook = { worksheets: [] };
+    const workbook = this.#workbook;
     const worksheets = (this.#workbook.worksheets ??= []);
     const names = new Set(
       worksheets.map((sheet, index) => (sheet.name ?? `Sheet${index + 1}`).toLowerCase()),
@@ -737,10 +755,23 @@ class DocenWorkbook extends FASTElement {
     let index = 1;
     while (names.has(`sheet${index}`)) index += 1;
     const name = `Sheet${index}`;
-    worksheets.push({ name, rows: [{ cells: [] }] });
+    const sheet: WorksheetOptions = { name, rows: [{ cells: [] }] };
+    const sheetIndex = worksheets.length;
+    worksheets.push(sheet);
     this.#sheetIndex = worksheets.length - 1;
     this.#selected = { row: 1, column: 1 };
     this.#syncViewFromSheet();
+    this.#history.push({
+      kind: "sheet",
+      workbook,
+      previousWorkbook,
+      sheet,
+      index: sheetIndex,
+      previousSheetIndex,
+      previousSelected,
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
     this.#render();
     this.#dispatch("docen:change");
   }
@@ -811,6 +842,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     this.#history.push({
+      kind: "cell",
       sheet,
       row,
       cell,
@@ -849,6 +881,7 @@ class DocenWorkbook extends FASTElement {
     const after = structuredClone(cell);
     if (before && JSON.stringify(before) === JSON.stringify(after)) return;
     this.#history.push({
+      kind: "cell",
       sheet,
       row,
       cell,
@@ -867,6 +900,23 @@ class DocenWorkbook extends FASTElement {
   #undo(): void {
     const edit = this.#history.pop();
     if (!edit) return;
+    if (edit.kind === "sheet") {
+      const worksheets = this.#workbook?.worksheets;
+      if (worksheets) {
+        worksheets.splice(edit.index, 1);
+      }
+      this.#workbook = edit.previousWorkbook;
+      this.#sheetIndex = Math.min(
+        edit.previousSheetIndex,
+        Math.max(0, (this.#workbook?.worksheets?.length ?? 1) - 1),
+      );
+      this.#selected = { ...edit.previousSelected };
+      this.#syncViewFromSheet();
+      this.#redo.push(edit);
+      this.#render();
+      this.#dispatch("docen:change");
+      return;
+    }
     if (edit.cellCreated) {
       edit.row.cells = edit.row.cells?.filter((cell) => cell !== edit.cell);
       if (edit.rowCreated) {
@@ -887,6 +937,18 @@ class DocenWorkbook extends FASTElement {
   #redoEdit(): void {
     const edit = this.#redo.pop();
     if (!edit) return;
+    if (edit.kind === "sheet") {
+      this.#workbook = edit.workbook;
+      const worksheets = (this.#workbook.worksheets ??= []);
+      worksheets.splice(edit.index, 0, edit.sheet);
+      this.#sheetIndex = edit.index;
+      this.#selected = { ...edit.nextSelected };
+      this.#syncViewFromSheet();
+      this.#history.push(edit);
+      this.#render();
+      this.#dispatch("docen:change");
+      return;
+    }
     if (edit.rowCreated && !edit.sheet.rows?.includes(edit.row)) {
       (edit.sheet.rows ??= []).push(edit.row);
     }
@@ -1208,25 +1270,55 @@ class DocenWorkbook extends FASTElement {
   } {
     const bounds = sheet ? this.#boundsOf(sheet) : { rows: MIN_ROWS, columns: MIN_COLUMNS };
     const rowHeaderWidth = this.#headings ? ROW_HEADER_WIDTH : 0;
-    const columnWidths = Array.from({ length: bounds.columns + 1 }, (_, column) =>
-      column === 0 ? rowHeaderWidth : this.#columnWidthOf(sheet, column),
-    );
-    const rowHeights = Array.from({ length: bounds.rows + 1 }, (_, row) =>
-      row === 0 ? (this.#headings ? ROW_HEIGHT : 0) : this.#rowHeightOf(sheet, row),
-    );
-    const columnX = (column: number): number =>
-      columnWidths.slice(0, column).reduce((total, width) => total + width, 0);
-    const rowY = (row: number): number =>
-      rowHeights.slice(0, row).reduce((total, height) => total + height, 0);
+    const columnDefinitions: Array<ColumnOptions | undefined> = [];
+    for (const definition of sheet?.columns ?? []) {
+      const start = Math.max(1, definition.min);
+      const end = Math.min(bounds.columns, definition.max);
+      for (let column = start; column <= end; column++)
+        if (columnDefinitions[column] === undefined) columnDefinitions[column] = definition;
+    }
+    const columnWidths = Array.from({ length: bounds.columns + 1 }, (_, column) => {
+      if (column === 0) return rowHeaderWidth;
+      const definition = columnDefinitions[column];
+      if (definition?.hidden) return 0;
+      if (definition?.width !== undefined) {
+        const width = Math.floor(((256 * definition.width + Math.floor(128 / 7)) / 256) * 7);
+        return Math.max(24, width);
+      }
+      return COLUMN_WIDTH;
+    });
+    const rowDefinitions: Array<RowOptions | undefined> = [];
+    for (const [index, row] of (sheet?.rows ?? []).entries()) {
+      const rowNumber = row.rowNumber ?? index + 1;
+      if (rowDefinitions[rowNumber] === undefined) rowDefinitions[rowNumber] = row;
+    }
+    const rowHeights = Array.from({ length: bounds.rows + 1 }, (_, row) => {
+      if (row === 0) return this.#headings ? ROW_HEIGHT : 0;
+      const definition = rowDefinitions[row];
+      if (definition?.hidden) return 0;
+      if (definition?.height !== undefined) {
+        if (typeof definition.height === "number")
+          return Math.max(12, Math.round((definition.height * 96) / 72));
+        const match = /^([0-9.]+)(pt|px)?$/.exec(definition.height);
+        if (match)
+          return Math.max(12, Math.round(Number(match[1]) * (match[2] === "pt" ? 96 / 72 : 1)));
+      }
+      return ROW_HEIGHT;
+    });
+    const columnOffsets = this.#prefixSums(columnWidths);
+    const rowOffsets = this.#prefixSums(rowHeights);
+    const columnX = (column: number): number => columnOffsets[column] ?? columnOffsets.at(-1)!;
+    const rowY = (row: number): number => rowOffsets[row] ?? rowOffsets.at(-1)!;
     const rangeWidth = (startColumn: number, endColumn: number): number =>
-      columnWidths.slice(startColumn, endColumn + 1).reduce((total, width) => total + width, 0);
+      (columnOffsets[endColumn + 1] ?? columnOffsets.at(-1)!) -
+      (columnOffsets[startColumn] ?? columnOffsets.at(-1)!);
     const rangeHeight = (startRow: number, endRow: number): number =>
-      rowHeights.slice(startRow, endRow + 1).reduce((total, height) => total + height, 0);
+      (rowOffsets[endRow + 1] ?? rowOffsets.at(-1)!) - (rowOffsets[startRow] ?? rowOffsets.at(-1)!);
     return {
       rowHeaderWidth,
       headerHeight: this.#headings ? ROW_HEIGHT : 0,
-      width: columnWidths.reduce((total, width) => total + width, 0),
-      height: rowHeights.reduce((total, height) => total + height, 0),
+      width: columnOffsets.at(-1)!,
+      height: rowOffsets.at(-1)!,
       columnX,
       columnWidth: (column) => columnWidths[column] ?? COLUMN_WIDTH,
       rowY,
@@ -1236,26 +1328,10 @@ class DocenWorkbook extends FASTElement {
     };
   }
 
-  #columnWidthOf(sheet: WorksheetOptions | null, column: number): number {
-    const definition = sheet?.columns?.find((item) => column >= item.min && column <= item.max);
-    if (definition?.hidden) return 0;
-    if (definition?.width !== undefined) {
-      const width = Math.floor(((256 * definition.width + Math.floor(128 / 7)) / 256) * 7);
-      return Math.max(24, width);
-    }
-    return COLUMN_WIDTH;
-  }
-
-  #rowHeightOf(sheet: WorksheetOptions | null, rowNumber: number): number {
-    const row = sheet?.rows?.find((item, index) => (item.rowNumber ?? index + 1) === rowNumber);
-    if (row?.hidden) return 0;
-    if (row?.height !== undefined) {
-      if (typeof row.height === "number") return Math.max(12, Math.round((row.height * 96) / 72));
-      const match = /^([0-9.]+)(pt|px)?$/.exec(row.height);
-      if (match)
-        return Math.max(12, Math.round(Number(match[1]) * (match[2] === "pt" ? 96 / 72 : 1)));
-    }
-    return ROW_HEIGHT;
+  #prefixSums(values: readonly number[]): number[] {
+    const offsets = [0];
+    for (const value of values) offsets.push(offsets[offsets.length - 1]! + value);
+    return offsets;
   }
 
   #mergeContaining(sheet: WorksheetOptions, row: number, column: number): CellRange | undefined {
@@ -1472,10 +1548,16 @@ class DocenWorkbook extends FASTElement {
     size: (index: number) => number,
     max: number,
   ): number | undefined {
-    for (let index = 1; index <= max; index++) {
+    let low = 1;
+    let high = max;
+    while (low <= high) {
+      const index = Math.floor((low + high) / 2);
       const begin = start(index);
-      const end = begin + size(index);
-      if (size(index) > 0 && offset >= begin && offset < end) return index;
+      const width = size(index);
+      const end = begin + width;
+      if (offset < begin) high = index - 1;
+      else if (width === 0 || offset >= end) low = index + 1;
+      else return index;
     }
     return undefined;
   }
@@ -1543,8 +1625,7 @@ class DocenWorkbook extends FASTElement {
       calculation.failures.map((failure) => `${failure.sheet}!${failure.reference}`),
     );
     for (const snapshot of snapshots) {
-      const result = results.get(snapshot.key);
-      if (result !== undefined && result !== null && !failures.has(snapshot.key)) continue;
+      if (results.has(snapshot.key) && !failures.has(snapshot.key)) continue;
       if (snapshot.value === undefined) delete snapshot.cell.value;
       else snapshot.cell.value = structuredClone(snapshot.value);
       if (snapshot.error === undefined) delete snapshot.cell.error;
