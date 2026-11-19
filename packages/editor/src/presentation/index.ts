@@ -4181,14 +4181,16 @@ class DocenPresentation extends AddinHost {
       slides.forEach((slide, i) => {
         const value = values[i];
         if (value === undefined) delete slide.transition;
-        else slide.transition = value;
+        else slide.transition = structuredClone(value);
       });
     };
+    const next = slides.map(() => structuredClone(after));
+    if (before.every((transition) => JSON.stringify(transition) === JSON.stringify(after))) return;
+    restore(next);
     this.#pushEdit({
       undo: () => restore(before),
-      redo: () => restore(slides.map(() => structuredClone(after))),
+      redo: () => restore(next),
     });
-    restore(slides.map(() => after));
   }
 
   /** An Animation split's pick on the selected object. Animate replaces the
