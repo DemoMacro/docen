@@ -7,6 +7,7 @@ import {
   parseWorkbook,
   type CellOptions,
   type ColumnOptions,
+  type PictureOptions,
   type RowOptions,
   type SheetViewOptions,
   type WorkbookOptions,
@@ -77,6 +78,10 @@ type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
 type CellColor = NonNullable<NonNullable<CellStyle["font"]>["color"]>;
 type ThemeColorScheme = NonNullable<NonNullable<WorkbookOptions["theme"]>["colorScheme"]>;
 type BorderSide = "top" | "bottom" | "left" | "right";
+type WorksheetDrawing =
+  | { kind: "picture"; options: PictureOptions }
+  | { kind: "chart"; options: NonNullable<WorksheetOptions["charts"]>[number] }
+  | { kind: "chartEx"; options: NonNullable<WorksheetOptions["chartExs"]>[number] };
 
 const EXCEL_THEME_SLOTS: readonly (keyof ThemeColorScheme)[] = [
   "light1",
@@ -445,6 +450,8 @@ class DocenWorkbook extends FASTElement {
   #redo: WorkbookEdit[] = [];
   #app: LeaferApp | null = null;
   #leafer: typeof import("leafer-ui") | null = null;
+  #paintChartMember: typeof import("@docen/core/paint").paintChartMember | null = null;
+  #paintChartExMember: typeof import("@docen/core/paint").paintChartExMember | null = null;
   #leaferLoading: Promise<void> | null = null;
   #canvasUnavailable = false;
   #activeEditor: HTMLInputElement | null = null;
@@ -1588,27 +1595,39 @@ class DocenWorkbook extends FASTElement {
       rowY: metrics.rowY,
       rowHeight: metrics.rowHeight,
     };
-    for (const picture of sheet.images ?? []) {
-      const box = worksheetDrawingBoxOf(picture, drawingMetrics);
-      const src = worksheetPictureSourceOf(picture);
-      if (src) {
-        tree.add(
-          new Image({
-            ...box,
-            url: src,
-            hittable: false,
-          }),
-        );
-      } else {
-        tree.add(
-          new Rect({
-            ...box,
-            fill: "#f2f2f2",
-            stroke: "#808080",
-            strokeWidth: 1,
-            hittable: false,
-          }),
-        );
+    const drawings: WorksheetDrawing[] = [];
+    for (const options of sheet.images ?? []) drawings.push({ kind: "picture", options });
+    for (const options of sheet.charts ?? []) drawings.push({ kind: "chart", options });
+    for (const options of sheet.chartExs ?? []) drawings.push({ kind: "chartEx", options });
+    drawings.sort(
+      (left, right) => (left.options.zOrder ?? Infinity) - (right.options.zOrder ?? Infinity),
+    );
+    for (const drawing of drawings) {
+      const box = worksheetDrawingBoxOf(drawing.options, drawingMetrics);
+      if (drawing.kind === "picture") {
+        const src = worksheetPictureSourceOf(drawing.options);
+        if (src)
+          tree.add(
+            new Image({
+              ...box,
+              url: src,
+              hittable: false,
+            }),
+          );
+        else
+          tree.add(
+            new Rect({
+              ...box,
+              fill: "#f2f2f2",
+              stroke: "#808080",
+              strokeWidth: 1,
+              hittable: false,
+            }),
+          );
+      } else if (drawing.kind === "chart" && this.#paintChartMember) {
+        this.#paintChartMember(tree, { kind: "chart", ...box, chart: drawing.options });
+      } else if (drawing.kind === "chartEx" && this.#paintChartExMember) {
+        this.#paintChartExMember(tree, { kind: "chartEx", ...box, chartEx: drawing.options });
       }
     }
     this.#app.forceRender();
@@ -1620,10 +1639,12 @@ class DocenWorkbook extends FASTElement {
       this.#canvasUnavailable = true;
       return;
     }
-    this.#leaferLoading = import("leafer-ui")
-      .then((runtime) => {
+    this.#leaferLoading = Promise.all([import("leafer-ui"), import("@docen/core/paint")])
+      .then(([runtime, painter]) => {
         if (!this.isConnected) return;
         this.#leafer = runtime;
+        this.#paintChartMember = painter.paintChartMember;
+        this.#paintChartExMember = painter.paintChartExMember;
         this.#render();
       })
       .finally(() => {

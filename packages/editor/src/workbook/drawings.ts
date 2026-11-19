@@ -1,6 +1,6 @@
 import { measureEmu } from "@docen/core/geometry";
 import { emuToPx } from "@docen/layout";
-import type { PictureOptions } from "@office-open/xlsx";
+import type { DrawingAnchorOptions, PictureOptions } from "@office-open/xlsx";
 
 export interface WorksheetDrawingMetrics {
   originX?: number;
@@ -30,11 +30,11 @@ function base64Of(bytes: Uint8Array): string {
 }
 
 export function worksheetDrawingBoxOf(
-  picture: PictureOptions,
+  picture: DrawingAnchorOptions,
   metrics: WorksheetDrawingMetrics,
 ): WorksheetDrawingBox {
-  const column = Math.max(1, picture.col + 1);
-  const row = Math.max(1, picture.row + 1);
+  const column = Math.max(1, picture.col);
+  const row = Math.max(1, picture.row);
   const x =
     picture.anchorType === "absolute" && picture.absoluteX !== undefined
       ? (metrics.originX ?? 0) + offsetOf(picture.absoluteX)
@@ -46,11 +46,11 @@ export function worksheetDrawingBoxOf(
   const right =
     picture.toCol === undefined
       ? undefined
-      : metrics.columnX(Math.max(1, picture.toCol + 1)) + offsetOf(picture.toColOffset);
+      : metrics.columnX(Math.max(1, picture.toCol)) + offsetOf(picture.toColOffset);
   const bottom =
     picture.toRow === undefined
       ? undefined
-      : metrics.rowY(Math.max(1, picture.toRow + 1)) + offsetOf(picture.toRowOffset);
+      : metrics.rowY(Math.max(1, picture.toRow)) + offsetOf(picture.toRowOffset);
   const width =
     right === undefined
       ? offsetOf(picture.extentCx) || metrics.columnWidth(column)

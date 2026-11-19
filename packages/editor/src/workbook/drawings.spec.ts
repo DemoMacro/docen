@@ -22,12 +22,10 @@ describe("worksheet drawings", () => {
           toRow: 6,
           toColOffset: 182880,
           toRowOffset: 91440,
-          type: "png",
-          data: new Uint8Array([1]),
         },
         metrics,
       ),
-    ).toEqual({ x: 115.6, y: 64.8, width: 201.6, height: 84.8 });
+    ).toEqual({ x: 51.6, y: 44.8, width: 201.6, height: 84.8 });
   });
 
   it("uses absolute anchors and extents", () => {
@@ -41,8 +39,6 @@ describe("worksheet drawings", () => {
           extentCy: 914400,
           col: 0,
           row: 0,
-          type: "png",
-          data: new Uint8Array([1]),
         },
         metrics,
       ),
@@ -60,8 +56,6 @@ describe("worksheet drawings", () => {
           extentCy: 914400,
           col: 0,
           row: 0,
-          type: "png",
-          data: new Uint8Array([1]),
         },
         { ...metrics, originX: 42, originY: 20 },
       ),
