@@ -1201,11 +1201,21 @@ function projectChartExRun(chartEx: Rec, ctx: ProjectContext): LayoutDrawing | u
     widthPx,
     heightPx,
   );
+  const resolvedChartEx = resolveChartColors(chartEx, {
+    themeColors: ctx.themeColors,
+    colorMapping: isRecord(chartEx.colorMappingOverride)
+      ? chartEx.colorMappingOverride
+      : isRecord(chartEx.colorMapping)
+        ? chartEx.colorMapping
+        : undefined,
+  });
   return {
     anchor,
     width: widthPx,
     height: heightPx,
-    members: [{ kind: "chartEx", x: 0, y: 0, width: widthPx, height: heightPx, chartEx }],
+    members: [
+      { kind: "chartEx", x: 0, y: 0, width: widthPx, height: heightPx, chartEx: resolvedChartEx },
+    ],
     wrap,
     wrapSide,
     ...(contour ? { contour } : {}),

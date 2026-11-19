@@ -628,7 +628,14 @@ export function projectRuns(
         }
       }
       if (isRecord(child.chartEx) && !isRecord(child.chartEx.floating)) {
-        const chartEx = child.chartEx;
+        const chartEx = resolveChartColors(child.chartEx, {
+          themeColors: ctx.themeColors,
+          colorMapping: isRecord(child.chartEx.colorMappingOverride)
+            ? child.chartEx.colorMappingOverride
+            : isRecord(child.chartEx.colorMapping)
+              ? child.chartEx.colorMapping
+              : undefined,
+        });
         const transformation = isRecord(chartEx.transformation) ? chartEx.transformation : {};
         const width = measureEmu(transformation.width);
         const height = measureEmu(transformation.height);
