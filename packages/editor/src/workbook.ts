@@ -31,6 +31,7 @@ import {
   worksheetConnectorVisualOf,
   worksheetPictureSourceOf,
   worksheetShapeVisualOf,
+  worksheetGroupVisualsOf,
   worksheetSmartArtMemberOf,
   type WorksheetDrawingMetrics,
   type WorksheetShapeVisual,
@@ -87,13 +88,15 @@ type BorderSide = "top" | "bottom" | "left" | "right";
 type WorksheetSmartArtOptions = NonNullable<WorksheetOptions["smartArts"]>[number];
 type WorksheetShapeOptions = NonNullable<WorksheetOptions["shapes"]>[number];
 type WorksheetConnectorOptions = NonNullable<WorksheetOptions["connectors"]>[number];
+type WorksheetGroupOptions = NonNullable<WorksheetOptions["groups"]>[number];
 type WorksheetDrawing =
   | { kind: "picture"; options: PictureOptions }
   | { kind: "chart"; options: NonNullable<WorksheetOptions["charts"]>[number] }
   | { kind: "chartEx"; options: NonNullable<WorksheetOptions["chartExs"]>[number] }
   | { kind: "smartArt"; options: WorksheetSmartArtOptions }
   | { kind: "shape"; options: WorksheetShapeOptions }
-  | { kind: "connector"; options: WorksheetConnectorOptions };
+  | { kind: "connector"; options: WorksheetConnectorOptions }
+  | { kind: "group"; options: WorksheetGroupOptions };
 
 const EXCEL_THEME_SLOTS: readonly (keyof ThemeColorScheme)[] = [
   "light1",
@@ -1628,6 +1631,7 @@ class DocenWorkbook extends FASTElement {
     for (const options of sheet.smartArts ?? []) drawings.push({ kind: "smartArt", options });
     for (const options of sheet.shapes ?? []) drawings.push({ kind: "shape", options });
     for (const options of sheet.connectors ?? []) drawings.push({ kind: "connector", options });
+    for (const options of sheet.groups ?? []) drawings.push({ kind: "group", options });
     drawings.sort(
       (left, right) => (left.options.zOrder ?? Infinity) - (right.options.zOrder ?? Infinity),
     );
@@ -1669,6 +1673,9 @@ class DocenWorkbook extends FASTElement {
           tree,
           worksheetConnectorVisualOf(drawing.options, drawingMetrics),
         );
+      } else if (drawing.kind === "group") {
+        for (const visual of worksheetGroupVisualsOf(drawing.options, drawingMetrics))
+          this.#paintWorksheetVisual(tree, visual);
       }
     }
     this.#app.forceRender();

@@ -21,6 +21,17 @@ interface SmartArtTransform {
 }
 
 type WorksheetSmartArtOptions = NonNullable<WorksheetOptions["smartArts"]>[number];
+type WorksheetGroupOptions = NonNullable<WorksheetOptions["groups"]>[number];
+type WorksheetGroupChildGroup = NonNullable<WorksheetGroupOptions["groups"]>[number];
+type WorksheetGroup = WorksheetGroupOptions | WorksheetGroupChildGroup;
+type WorksheetGroupShapeOptions = NonNullable<WorksheetGroupOptions["shapes"]>[number];
+type WorksheetGroupConnectorOptions = NonNullable<WorksheetGroupOptions["connectors"]>[number];
+type WorksheetGroupImageOptions = NonNullable<WorksheetGroupOptions["images"]>[number];
+type WorksheetGroupChild =
+  | { kind: "shape"; id: number | undefined; options: WorksheetGroupShapeOptions }
+  | { kind: "connector"; id: number | undefined; options: WorksheetGroupConnectorOptions }
+  | { kind: "image"; id: number | undefined; options: WorksheetGroupImageOptions }
+  | { kind: "group"; id: number | undefined; options: WorksheetGroupChildGroup };
 
 export interface WorksheetDrawingMetrics {
   originX?: number;
@@ -106,7 +117,10 @@ function lineOf(
   };
 }
 
-function shapeVisualOf(shape: ShapeOptions, box: WorksheetDrawingBox): WorksheetShapeVisual {
+function shapeVisualOf(
+  shape: Pick<ShapeOptions, "properties" | "textBody">,
+  box: WorksheetDrawingBox,
+): WorksheetShapeVisual {
   const properties = shape.properties;
   const preset = presetOf(properties);
   const color = solidFillOf(properties?.fill);
@@ -135,6 +149,233 @@ function shapeVisualOf(shape: ShapeOptions, box: WorksheetDrawingBox): Worksheet
   };
 }
 
+interface DrawingPoint {
+  x: number;
+  y: number;
+}
+
+interface DrawingMatrix {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  e: number;
+  f: number;
+}
+
+function multiplyMatrix(left: DrawingMatrix, right: DrawingMatrix): DrawingMatrix {
+  return {
+    a: left.a * right.a + left.c * right.b,
+    b: left.b * right.a + left.d * right.b,
+    c: left.a * right.c + left.c * right.d,
+    d: left.b * right.c + left.d * right.d,
+    e: left.a * right.e + left.c * right.f + left.e,
+    f: left.b * right.e + left.d * right.f + left.f,
+  };
+}
+
+function mapPoint(matrix: DrawingMatrix, point: DrawingPoint): DrawingPoint {
+  return {
+    x: matrix.a * point.x + matrix.c * point.y + matrix.e,
+    y: matrix.b * point.x + matrix.d * point.y + matrix.f,
+  };
+}
+
+function rotationMatrix(angle: number, center: DrawingPoint): DrawingMatrix {
+  const radians = (angle * Math.PI) / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  return {
+    a: cosine,
+    b: sine,
+    c: -sine,
+    d: cosine,
+    e: center.x - cosine * center.x + sine * center.y,
+    f: center.y - sine * center.x - cosine * center.y,
+  };
+}
+
+function mirrorMatrix(horizontal: boolean, vertical: boolean, center: DrawingPoint): DrawingMatrix {
+  const scaleX = horizontal ? -1 : 1;
+  const scaleY = vertical ? -1 : 1;
+  return {
+    a: scaleX,
+    b: 0,
+    c: 0,
+    d: scaleY,
+    e: center.x * (1 - scaleX),
+    f: center.y * (1 - scaleY),
+  };
+}
+
+function identityMatrix(): DrawingMatrix {
+  return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+}
+
+function transformedBox(
+  matrix: DrawingMatrix,
+  source: WorksheetDrawingBox,
+  properties: ShapePropertiesOptions | undefined,
+): WorksheetShapeVisual {
+  const topLeft = mapPoint(matrix, { x: source.x, y: source.y });
+  const right = mapPoint(matrix, { x: source.x + source.width, y: source.y });
+  const bottom = mapPoint(matrix, { x: source.x, y: source.y + source.height });
+  const center = mapPoint(matrix, {
+    x: source.x + source.width / 2,
+    y: source.y + source.height / 2,
+  });
+  const width = Math.hypot(right.x - topLeft.x, right.y - topLeft.y);
+  const height = Math.hypot(bottom.x - topLeft.x, bottom.y - topLeft.y);
+  return {
+    kind: "shape",
+    x: center.x - width / 2,
+    y: center.y - height / 2,
+    width,
+    height,
+    ...(properties?.rotation !== undefined
+      ? {
+          rotation:
+            (Math.atan2(right.y - topLeft.y, right.x - topLeft.x) * 180) / Math.PI +
+            properties.rotation,
+        }
+      : { rotation: (Math.atan2(right.y - topLeft.y, right.x - topLeft.x) * 180) / Math.PI }),
+  };
+}
+
+function groupFrameOf(
+  group: WorksheetGroupChildGroup,
+  fallback: WorksheetDrawingBox,
+): WorksheetDrawingBox {
+  const properties = group.properties;
+  return {
+    x: offsetOf(properties.x),
+    y: offsetOf(properties.y),
+    width: offsetOf(properties.width) || offsetOf(properties.childExtentWidth) || fallback.width,
+    height:
+      offsetOf(properties.height) || offsetOf(properties.childExtentHeight) || fallback.height,
+  };
+}
+
+function groupMatrixOf(
+  group: WorksheetGroup,
+  frame: WorksheetDrawingBox,
+  parent: DrawingMatrix,
+): DrawingMatrix {
+  const properties = group.properties;
+  const childOffsetX = offsetOf(properties.childOffsetX);
+  const childOffsetY = offsetOf(properties.childOffsetY);
+  const childWidth = Math.max(offsetOf(properties.childExtentWidth) || frame.width, 1);
+  const childHeight = Math.max(offsetOf(properties.childExtentHeight) || frame.height, 1);
+  const childTransform = {
+    a: frame.width / childWidth,
+    b: 0,
+    c: 0,
+    d: frame.height / childHeight,
+    e: frame.x - childOffsetX * (frame.width / childWidth),
+    f: frame.y - childOffsetY * (frame.height / childHeight),
+  };
+  const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+  const mirrored = mirrorMatrix(
+    properties.flipHorizontal === true,
+    properties.flipVertical === true,
+    center,
+  );
+  const rotated = rotationMatrix(properties.rotation ?? 0, center);
+  return multiplyMatrix(parent, multiplyMatrix(rotated, multiplyMatrix(mirrored, childTransform)));
+}
+
+function childBoxOf(
+  child: { properties?: ShapePropertiesOptions },
+  group: WorksheetGroup,
+): WorksheetDrawingBox {
+  const properties = group.properties;
+  const fallbackWidth = offsetOf(properties.childExtentWidth) || offsetOf(properties.width);
+  const fallbackHeight = offsetOf(properties.childExtentHeight) || offsetOf(properties.height);
+  return {
+    x: offsetOf(child.properties?.x),
+    y: offsetOf(child.properties?.y),
+    width: offsetOf(child.properties?.width) || fallbackWidth,
+    height: offsetOf(child.properties?.height) || fallbackHeight,
+  };
+}
+
+function orderedGroupChildren(group: WorksheetGroup): WorksheetGroupChild[] {
+  const children: WorksheetGroupChild[] = [
+    ...(group.images ?? []).map((options) => ({
+      kind: "image" as const,
+      id: options.shapeId,
+      options,
+    })),
+    ...(group.shapes ?? []).map((options) => ({
+      kind: "shape" as const,
+      id: options.shapeId,
+      options,
+    })),
+    ...(group.connectors ?? []).map((options) => ({
+      kind: "connector" as const,
+      id: options.shapeId,
+      options,
+    })),
+    ...(group.groups ?? []).map((options) => ({
+      kind: "group" as const,
+      id: options.shapeId,
+      options,
+    })),
+  ];
+  const order = new Map((group.childOrder ?? []).map((id, index) => [id, index]));
+  return children.sort((left, right) => {
+    const leftOrder = left.id === undefined ? undefined : order.get(left.id);
+    const rightOrder = right.id === undefined ? undefined : order.get(right.id);
+    return leftOrder !== undefined && rightOrder !== undefined ? leftOrder - rightOrder : 0;
+  });
+}
+
+function groupVisualsOf(
+  group: WorksheetGroupOptions,
+  metrics: WorksheetDrawingMetrics,
+): WorksheetShapeVisual[] {
+  const anchor = worksheetDrawingBoxOf(group, metrics);
+  return groupVisualsInSpace(group, anchor, identityMatrix());
+}
+
+function groupVisualsInSpace(
+  group: WorksheetGroup,
+  anchor: WorksheetDrawingBox,
+  parent: DrawingMatrix,
+): WorksheetShapeVisual[] {
+  const anchored = "col" in group;
+  const frame = anchored ? anchor : groupFrameOf(group, anchor);
+  const matrix = groupMatrixOf(group, frame, parent);
+  const visuals: WorksheetShapeVisual[] = [];
+  for (const child of orderedGroupChildren(group as WorksheetGroupOptions)) {
+    if (child.kind === "group") {
+      const childFrame = groupFrameOf(child.options, childBoxOf(child.options, group));
+      visuals.push(...groupVisualsInSpace(child.options, childFrame, matrix));
+      continue;
+    }
+    if (child.kind === "image") continue;
+    const box = childBoxOf(child.options, group);
+    const visual = transformedBox(matrix, box, child.options.properties);
+    const source = shapeVisualOf(child.options, box);
+    visuals.push({
+      ...source,
+      ...(child.kind === "connector" ? { kind: "connector" as const } : {}),
+      x: visual.x,
+      y: visual.y,
+      width: visual.width,
+      height: visual.height,
+      ...(visual.rotation ? { rotation: visual.rotation } : {}),
+      ...(child.options.properties?.flipHorizontal !== undefined
+        ? { flipHorizontal: child.options.properties.flipHorizontal }
+        : {}),
+      ...(child.options.properties?.flipVertical !== undefined
+        ? { flipVertical: child.options.properties.flipVertical }
+        : {}),
+    });
+  }
+  return visuals;
+}
+
 export function worksheetShapeVisualOf(
   shape: ShapeOptions,
   metrics: WorksheetDrawingMetrics,
@@ -155,6 +396,13 @@ export function worksheetConnectorVisualOf(
     ...(outline ? { line: outline } : {}),
     ...(properties.rotation ? { rotation: properties.rotation } : {}),
   };
+}
+
+export function worksheetGroupVisualsOf(
+  group: WorksheetGroupOptions,
+  metrics: WorksheetDrawingMetrics,
+): WorksheetShapeVisual[] {
+  return groupVisualsOf(group, metrics);
 }
 
 function mediaSourceOf(data: DataType, type: string): string | undefined {
