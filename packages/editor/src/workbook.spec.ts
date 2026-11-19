@@ -806,6 +806,15 @@ describe("DocenWorkbook", () => {
       reference: "XFD1048576",
       value: 1,
     });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "XFD1048576";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    editor.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="canvas"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor")?.style.top).toBe(
+      "20971520px",
+    );
     editor.remove();
   });
 

@@ -78,6 +78,99 @@ interface CellRange {
   endColumn: number;
 }
 
+interface AxisOverride {
+  start: number;
+  end: number;
+  size: number;
+}
+
+interface AxisSegment extends AxisOverride {
+  offset: number;
+}
+
+interface AxisMetrics {
+  sizeAt(index: number): number;
+  offsetAt(index: number): number;
+  total: number;
+}
+
+function createAxisMetrics(
+  max: number,
+  defaultSize: number,
+  overrides: readonly AxisOverride[],
+): AxisMetrics {
+  if (overrides.every((override) => override.start === override.end)) {
+    const points = [...overrides].sort((left, right) => left.start - right.start);
+    const deltas = [0];
+    for (const point of points) deltas.push(deltas.at(-1)! + point.size - defaultSize);
+    const pointIndexAt = (index: number): number => {
+      let low = 0;
+      let high = points.length;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if (points[middle]!.start < index) low = middle + 1;
+        else high = middle;
+      }
+      return low;
+    };
+    return {
+      sizeAt(index) {
+        if (index < 1) return 0;
+        const pointIndex = pointIndexAt(index);
+        const point = points[pointIndex];
+        return point?.start === index ? point.size : defaultSize;
+      },
+      offsetAt(index) {
+        if (index <= 1) return 0;
+        if (index > max + 1) return max * defaultSize + deltas.at(-1)!;
+        const pointIndex = pointIndexAt(index);
+        return (index - 1) * defaultSize + deltas[pointIndex]!;
+      },
+      total: max * defaultSize + deltas.at(-1)!,
+    };
+  }
+  const boundaries = new Set<number>([1, max + 1]);
+  for (const override of overrides) {
+    boundaries.add(override.start);
+    boundaries.add(override.end + 1);
+  }
+  const points = [...boundaries].sort((left, right) => left - right);
+  const segments: AxisSegment[] = [];
+  let offset = 0;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const start = points[index]!;
+    const end = points[index + 1]! - 1;
+    const override = overrides.find((item) => item.start <= start && item.end >= end);
+    const size = override?.size ?? defaultSize;
+    segments.push({ start, end, size, offset });
+    offset += (end - start + 1) * size;
+  }
+  const segmentAt = (index: number): AxisSegment => {
+    let low = 0;
+    let high = segments.length - 1;
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2);
+      const segment = segments[middle]!;
+      if (index < segment.start) high = middle - 1;
+      else if (index > segment.end) low = middle + 1;
+      else return segment;
+    }
+    return index < 1 ? segments[0]! : segments[segments.length - 1]!;
+  };
+  return {
+    sizeAt(index) {
+      return index < 1 ? 0 : index > max ? defaultSize : segmentAt(index).size;
+    },
+    offsetAt(index) {
+      if (index <= 1) return 0;
+      if (index > max) return offset;
+      const segment = segmentAt(index);
+      return segment.offset + (index - segment.start) * segment.size;
+    },
+    total: offset,
+  };
+}
+
 const styles = css`
   :host {
     display: block;
@@ -1199,23 +1292,17 @@ class DocenWorkbook extends FASTElement {
           range.endColumn >= firstColumn &&
           range.startColumn <= lastColumn,
       );
-    const renderFirstColumn = Math.min(
-      firstColumn,
-      ...visibleMerges.map((range) => range.startColumn),
-    );
-    const renderLastColumn = Math.min(
-      bounds.columns,
-      ...visibleMerges.map((range) => range.endColumn),
-      lastColumn,
-    );
-    const renderFirstRow = Math.min(firstRow, ...visibleMerges.map((range) => range.startRow));
-    const renderLastRow = Math.min(
-      bounds.rows,
-      ...visibleMerges.map((range) => range.endRow),
-      lastRow,
-    );
-    for (let column = 0; column <= lastColumn; column++) {
-      if (column > 0 && column < firstColumn) continue;
+    const renderColumns = new Set<number>([0]);
+    for (let column = firstColumn; column <= lastColumn; column++) renderColumns.add(column);
+    const renderRows = new Set<number>();
+    for (let row = firstRow; row <= lastRow; row++) renderRows.add(row);
+    for (const range of visibleMerges) {
+      renderColumns.add(range.startColumn);
+      renderRows.add(range.startRow);
+    }
+    const orderedColumns = [...renderColumns].sort((left, right) => left - right);
+    const orderedRows = [...renderRows].sort((left, right) => left - right);
+    for (const column of orderedColumns) {
       const x = column === 0 ? 0 : metrics.columnX(column);
       const columnWidth = column === 0 ? metrics.rowHeaderWidth : metrics.columnWidth(column);
       if (column > 0 && columnWidth === 0) continue;
@@ -1245,7 +1332,7 @@ class DocenWorkbook extends FASTElement {
         );
       }
     }
-    for (let row = renderFirstRow; row <= renderLastRow; row++) {
+    for (const row of orderedRows) {
       const y = metrics.rowY(row);
       const rowHeight = metrics.rowHeight(row);
       if (rowHeight === 0) continue;
@@ -1273,7 +1360,8 @@ class DocenWorkbook extends FASTElement {
             hittable: false,
           }),
         );
-      for (let column = renderFirstColumn; column <= renderLastColumn; column++) {
+      for (const column of orderedColumns) {
+        if (column === 0) continue;
         const x = metrics.columnX(column);
         const columnWidth = metrics.columnWidth(column);
         if (columnWidth === 0) continue;
@@ -1384,68 +1472,57 @@ class DocenWorkbook extends FASTElement {
   } {
     const bounds = sheet ? this.#boundsOf(sheet) : { rows: MIN_ROWS, columns: MIN_COLUMNS };
     const rowHeaderWidth = this.#headings ? ROW_HEADER_WIDTH : 0;
-    const columnDefinitions: Array<ColumnOptions | undefined> = [];
+    const columnOverrides: AxisOverride[] = [];
     for (const definition of sheet?.columns ?? []) {
       const start = Math.max(1, definition.min);
       const end = Math.min(bounds.columns, definition.max);
-      for (let column = start; column <= end; column++)
-        if (columnDefinitions[column] === undefined) columnDefinitions[column] = definition;
+      const width = definition.hidden
+        ? 0
+        : definition.width === undefined
+          ? COLUMN_WIDTH
+          : Math.max(24, Math.floor(((256 * definition.width + Math.floor(128 / 7)) / 256) * 7));
+      if (start <= end) columnOverrides.push({ start, end, size: width });
     }
-    const columnWidths = Array.from({ length: bounds.columns + 1 }, (_, column) => {
-      if (column === 0) return rowHeaderWidth;
-      const definition = columnDefinitions[column];
-      if (definition?.hidden) return 0;
-      if (definition?.width !== undefined) {
-        const width = Math.floor(((256 * definition.width + Math.floor(128 / 7)) / 256) * 7);
-        return Math.max(24, width);
-      }
-      return COLUMN_WIDTH;
-    });
-    const rowDefinitions: Array<RowOptions | undefined> = [];
+    const rowOverrides: AxisOverride[] = [];
+    const seenRows = new Set<number>();
     for (const [index, row] of (sheet?.rows ?? []).entries()) {
       const rowNumber = row.rowNumber ?? index + 1;
-      if (rowDefinitions[rowNumber] === undefined) rowDefinitions[rowNumber] = row;
-    }
-    const rowHeights = Array.from({ length: bounds.rows + 1 }, (_, row) => {
-      if (row === 0) return this.#headings ? ROW_HEIGHT : 0;
-      const definition = rowDefinitions[row];
-      if (definition?.hidden) return 0;
-      if (definition?.height !== undefined) {
-        if (typeof definition.height === "number")
-          return Math.max(12, Math.round((definition.height * 96) / 72));
-        const match = /^([0-9.]+)(pt|px)?$/.exec(definition.height);
-        if (match)
-          return Math.max(12, Math.round(Number(match[1]) * (match[2] === "pt" ? 96 / 72 : 1)));
+      if (rowNumber < 1 || rowNumber > bounds.rows || seenRows.has(rowNumber)) continue;
+      seenRows.add(rowNumber);
+      let height = ROW_HEIGHT;
+      if (row.hidden) height = 0;
+      else if (row.height !== undefined) {
+        if (typeof row.height === "number")
+          height = Math.max(12, Math.round((row.height * 96) / 72));
+        else {
+          const match = /^([0-9.]+)(pt|px)?$/.exec(row.height);
+          if (match)
+            height = Math.max(12, Math.round(Number(match[1]) * (match[2] === "pt" ? 96 / 72 : 1)));
+        }
       }
-      return ROW_HEIGHT;
-    });
-    const columnOffsets = this.#prefixSums(columnWidths);
-    const rowOffsets = this.#prefixSums(rowHeights);
-    const columnX = (column: number): number => columnOffsets[column] ?? columnOffsets.at(-1)!;
-    const rowY = (row: number): number => rowOffsets[row] ?? rowOffsets.at(-1)!;
+      rowOverrides.push({ start: rowNumber, end: rowNumber, size: height });
+    }
+    const columns = createAxisMetrics(bounds.columns, COLUMN_WIDTH, columnOverrides);
+    const rows = createAxisMetrics(bounds.rows, ROW_HEIGHT, rowOverrides);
+    const headerHeight = this.#headings ? ROW_HEIGHT : 0;
+    const columnX = (column: number): number => rowHeaderWidth + columns.offsetAt(column);
+    const rowY = (row: number): number => headerHeight + rows.offsetAt(row);
     const rangeWidth = (startColumn: number, endColumn: number): number =>
-      (columnOffsets[endColumn + 1] ?? columnOffsets.at(-1)!) -
-      (columnOffsets[startColumn] ?? columnOffsets.at(-1)!);
+      columns.offsetAt(endColumn + 1) - columns.offsetAt(startColumn);
     const rangeHeight = (startRow: number, endRow: number): number =>
-      (rowOffsets[endRow + 1] ?? rowOffsets.at(-1)!) - (rowOffsets[startRow] ?? rowOffsets.at(-1)!);
+      rows.offsetAt(endRow + 1) - rows.offsetAt(startRow);
     return {
       rowHeaderWidth,
-      headerHeight: this.#headings ? ROW_HEIGHT : 0,
-      width: columnOffsets.at(-1)!,
-      height: rowOffsets.at(-1)!,
+      headerHeight,
+      width: rowHeaderWidth + columns.total,
+      height: headerHeight + rows.total,
       columnX,
-      columnWidth: (column) => columnWidths[column] ?? COLUMN_WIDTH,
+      columnWidth: (column) => (column === 0 ? rowHeaderWidth : columns.sizeAt(column)),
       rowY,
-      rowHeight: (row) => rowHeights[row] ?? ROW_HEIGHT,
+      rowHeight: (row) => (row === 0 ? headerHeight : rows.sizeAt(row)),
       rangeWidth,
       rangeHeight,
     };
-  }
-
-  #prefixSums(values: readonly number[]): number[] {
-    const offsets = [0];
-    for (const value of values) offsets.push(offsets[offsets.length - 1]! + value);
-    return offsets;
   }
 
   #mergeContaining(sheet: WorksheetOptions, row: number, column: number): CellRange | undefined {
