@@ -1736,7 +1736,7 @@ class DocenDocument extends AddinHost<Editor> {
     this.shadowRoot!.querySelector("docen-styles-pane")?.addEventListener("style-apply", ((
       event: CustomEvent<string>,
     ) => {
-      this.editor?.commands.style(event.detail);
+      (this.#bridge?.activeEditor() ?? this.editor)?.commands.style(event.detail);
       this.#bridge?.focus();
     }) as EventListener);
     this.shadowRoot!.querySelector("docen-styles-pane")?.addEventListener("modify-style", ((
@@ -2104,6 +2104,17 @@ class DocenDocument extends AddinHost<Editor> {
       band ? stage.furnitureStack(kind, this.#storyPage) : null,
       band ?? { top: 0, bottom: 0, paintY: 0 },
     );
+    if (bridge.storyKind() === kind) {
+      this.#jsonDirty = true;
+      this.dispatchEvent(
+        new CustomEvent("docen:change", {
+          bubbles: true,
+          composed: true,
+          detail: { dirty: true },
+        }),
+      );
+      if (this.#autosaveEnabled()) this.#scheduleAutosave();
+    }
     // The story's transactions never cross the main editor, so the render
     // tail that schedules the body's re-check never runs for them — schedule
     // here (debounced; the check reads the active story).
@@ -2866,6 +2877,7 @@ class DocenDocument extends AddinHost<Editor> {
   #renderSeq = 0;
 
   disconnectedCallback(): void {
+    this.#bridge?.exitStory();
     this.#clipboard.hidePasteOptions();
     this.#langObserver?.disconnect();
     this.#unobserveLang?.();
@@ -4271,7 +4283,7 @@ class DocenDocument extends AddinHost<Editor> {
     const char = event.detail?.char;
     if (!char) return;
     this.#bridge?.focus();
-    this.editor?.commands.insertContent(char);
+    (this.#bridge?.activeEditor() ?? this.editor)?.commands.insertContent(char);
   };
 
   // The Paragraph dialog's OK — stamp its patch onto every selected paragraph
@@ -4331,7 +4343,7 @@ class DocenDocument extends AddinHost<Editor> {
    *  goes before `from`, the end after `to` — +1 shifts past the start atom
    *  the first step added). Round-trips verbatim through DOCX. */
   #insertBookmark(): void {
-    const editor = this.editor;
+    const editor = this.#bridge?.activeEditor() ?? this.editor;
     if (!editor) return;
     const name = window.prompt(t("bookmark.prompt", this))?.trim();
     if (name == null) return;
@@ -4358,7 +4370,7 @@ class DocenDocument extends AddinHost<Editor> {
    *  (degHide follows). Round-trips verbatim through DOCX; the projection
    *  paints the placeholder box until a math editor lands. */
   #insertEquation(template: string): void {
-    const editor = this.editor;
+    const editor = this.#bridge?.activeEditor() ?? this.editor;
     if (!editor) return;
     const slot = (): object => ({ text: "" });
     const templates: Record<string, object> = {
@@ -4406,7 +4418,7 @@ class DocenDocument extends AddinHost<Editor> {
    *  up and symbols can be typed in a run. (insertContent would replace the
    *  NodeSelection's whole atom, so this goes through the transaction.) */
   #insertEquationSymbol(char: string): void {
-    const editor = this.editor;
+    const editor = this.#bridge?.activeEditor() ?? this.editor;
     if (!editor || !char) return;
     const touching = mathAtomAt(editor.state);
     if (!touching) {
@@ -6417,7 +6429,7 @@ class DocenDocument extends AddinHost<Editor> {
         this.#bridge?.focus();
         const contentW = this.#flow?.contentWidthPx ?? 620;
         const scale = Math.min(1, contentW / Math.max(1, img.naturalWidth));
-        this.editor?.commands.insertContent({
+        (this.#bridge?.activeEditor() ?? this.editor)?.commands.insertContent({
           type: "image",
           attrs: {
             src,
@@ -6442,7 +6454,7 @@ class DocenDocument extends AddinHost<Editor> {
     reader.onload = (): void => {
       if (typeof reader.result !== "string") return;
       this.#bridge?.focus();
-      this.editor?.commands["change-picture"](reader.result);
+      (this.#bridge?.activeEditor() ?? this.editor)?.commands["change-picture"](reader.result);
     };
     reader.readAsDataURL(file);
   };
@@ -6782,9 +6794,11 @@ class DocenDocument extends AddinHost<Editor> {
     return generateMarkdown(this.getJSON());
   }
 
-  /** Current document as Tiptap JSON. Cached — recomputed only after a doc
-   *  change (see #onTransaction). */
+  /** Current document as Tiptap JSON. Exits an active story first so public
+   *  serialization always includes the latest header/footer content. Cached —
+   *  recomputed only after a doc change (see #onTransaction). */
   getJSON(): JSONContent {
+    this.#bridge?.exitStory();
     const editor = this.editor;
     if (!editor) return { type: "doc", content: [] };
     if (this.#jsonDirty || this.#cachedJSON === undefined) {
