@@ -2308,6 +2308,18 @@ describe("text bullet projection", () => {
     expect(textOf(blocks[3]!)).toBe("1.");
   });
 
+  it("restarts numbering after an explicit buNone paragraph", () => {
+    const blocks = textBlocks(
+      bodyOf([
+        { properties: { bullet: { type: "autoNum" } }, children: ["a"] },
+        { properties: { bullet: { type: "none" } }, children: ["plain"] },
+        { properties: { bullet: { type: "autoNum" } }, children: ["b"] },
+      ]),
+    );
+    expect((blocks[0]!.inline[0] as { text?: string }).text).toBe("1.");
+    expect((blocks[2]!.inline[0] as { text?: string }).text).toBe("1.");
+  });
+
   it("lands indentLevel on a deeper marL", () => {
     const blocks = textBlocks(
       bodyOf([{ properties: { bullet: { type: "char" }, indentLevel: 1 }, children: ["x"] }]),
@@ -2355,6 +2367,14 @@ describe("text bullet projection", () => {
 });
 
 describe("theme font projection", () => {
+  it("uses the theme minor latin face when a run has no font", () => {
+    const blocks = textBlocks(
+      { paragraphs: [{ children: [{ text: "标题" }] }] },
+      { themeFonts: { minor: { latin: "Aptos" } } },
+    );
+    expect(blocks[0]!.inline[0]).toMatchObject({ style: { family: "Aptos" } });
+  });
+
   it("resolves string theme font references through the owning master", () => {
     const blocks = textBlocks(
       { paragraphs: [{ children: [{ text: "表头", font: "+mn-ea" }] }] },

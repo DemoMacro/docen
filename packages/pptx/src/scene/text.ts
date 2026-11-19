@@ -272,7 +272,10 @@ function markerInline(
     counters.clear();
     return null;
   }
-  if (bullet.type === "none") return null;
+  if (bullet.type === "none") {
+    counters.clear();
+    return null;
+  }
   let text: string;
   if (bullet.type === "autoNum") {
     const key = bullet.format ?? "arabicPeriod";
@@ -327,7 +330,7 @@ function runStyle(
   const size = rp?.size ?? defaults?.size;
   const underline = rp?.underline ?? defaults?.underline;
   return {
-    family: family ?? DEFAULT_FAMILY,
+    family: family ?? context.themeFonts?.minor?.latin ?? DEFAULT_FAMILY,
     sizePx: size != null ? ptToPx(size) : DEFAULT_SIZE_PX,
     ...((rp?.bold ?? defaults?.bold) ? { bold: true } : {}),
     ...((rp?.italic ?? defaults?.italic) ? { italic: true } : {}),
