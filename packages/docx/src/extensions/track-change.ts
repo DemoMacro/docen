@@ -47,6 +47,7 @@ const trackChangeAttrs = () => ({
   id: { default: null, rendered: false },
   author: { default: null, rendered: false },
   date: { default: null, rendered: false },
+  dateUtc: { default: null, rendered: false },
 });
 
 /** office-open's w:ins / w:del ParagraphChild branches, derived from the union
@@ -76,6 +77,7 @@ function resolveTrackedChange(
       id: opts.id ?? null,
       author: opts.author ?? null,
       date: opts.date ?? null,
+      dateUtc: opts.dateUtc ?? null,
     },
   };
   for (const node of merged) {

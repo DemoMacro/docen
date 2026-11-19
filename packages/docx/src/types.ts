@@ -265,6 +265,7 @@ export interface TrackChangeAttrs {
   id: number | null;
   author: string | null;
   date: string | null;
+  dateUtc: string | null;
 }
 
 export type Mark =

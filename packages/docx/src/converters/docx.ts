@@ -1030,7 +1030,9 @@ export class DocxManager {
     const id = typeof trackMark.attrs?.id === "number" ? trackMark.attrs.id : 0;
     const author = typeof trackMark.attrs?.author === "string" ? trackMark.attrs.author : "";
     const date = typeof trackMark.attrs?.date === "string" ? trackMark.attrs.date : "";
-    const body = { id, author, date, children: trackChildren };
+    const dateUtc =
+      typeof trackMark.attrs?.dateUtc === "string" ? trackMark.attrs.dateUtc : undefined;
+    const body = { id, author, date, ...(dateUtc ? { dateUtc } : {}), children: trackChildren };
     children.push(kind === "insertion" ? { insertion: body } : { deletion: body });
   }
 
