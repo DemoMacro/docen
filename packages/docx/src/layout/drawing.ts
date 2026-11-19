@@ -26,10 +26,11 @@ import {
   type LayoutDrawingLine,
   type LayoutDrawingShadow,
   type LayoutParagraph,
+  type LayoutSmartArtNode,
 } from "@docen/layout";
 import type { GeometryGuide } from "@office-open/core";
 import type { CustomGeometryOptions } from "@office-open/core/drawing";
-import type { GroupChildMediaData, GroupOptions, MediaTransformation } from "@office-open/docx";
+import type { GroupChildMediaData, MediaTransformation } from "@office-open/docx";
 
 import type { ProjectContext } from "./context";
 import { isRecord, measureEmu, num, str, type BodyParagraph, type Rec } from "./guards";
@@ -41,6 +42,66 @@ import { vmlTextBlocks, vmlTextboxPicture } from "./vml";
 
 /** DrawingML text-inset defaults (a:bodyPr), EMU. */
 const BODY_INSET_EMU = { left: 91440, right: 91440, top: 45720, bottom: 45720 };
+
+type GroupDrawingData = {
+  children: readonly unknown[];
+  transformation: MediaTransformation;
+  floating?: unknown;
+  childOffsetX?: number;
+  childOffsetY?: number;
+  childExtentWidth?: number;
+  childExtentHeight?: number;
+};
+
+function smartArtNodesOf(nodes: readonly unknown[]): LayoutSmartArtNode[] {
+  return nodes.flatMap((value) => {
+    if (!isRecord(value) || typeof value.text !== "string") return [];
+    const children = Array.isArray(value.children) ? smartArtNodesOf(value.children) : undefined;
+    return [{ text: value.text, ...(children?.length ? { children } : {}) }];
+  });
+}
+
+function smartArtLayoutOf(layout: unknown): string | undefined {
+  if (typeof layout === "string") return layout;
+  if (isRecord(layout) && typeof layout.uniqueId === "string") {
+    return layout.uniqueId.split("/").pop() || undefined;
+  }
+  return undefined;
+}
+
+export function smartArtMemberOf(
+  value: unknown,
+  width: number,
+  height: number,
+  childPath?: readonly number[],
+): LayoutDrawingMember | undefined {
+  if (!isRecord(value) || !Array.isArray(value.nodes)) return undefined;
+  const layout = smartArtLayoutOf(value.layout);
+  return {
+    kind: "smartArt",
+    x: 0,
+    y: 0,
+    width,
+    height,
+    ...(layout ? { layout } : {}),
+    ...(childPath ? { childPath } : {}),
+    nodes: smartArtNodesOf(value.nodes),
+  };
+}
+
+function isGroupChildMediaData(value: unknown): value is GroupChildMediaData {
+  return isRecord(value) && typeof value.type === "string";
+}
+
+function isGroupDrawingData(value: unknown): value is GroupDrawingData {
+  if (!isRecord(value) || !Array.isArray(value.children)) return false;
+  const transformation = value.transformation;
+  return (
+    isRecord(transformation) &&
+    (typeof transformation.width === "number" || typeof transformation.width === "string") &&
+    (typeof transformation.height === "number" || typeof transformation.height === "string")
+  );
+}
 
 /** A picture's adjustment effects → the renderer description: the percent
  *  blip effects (luminance/hsl/grayscale/blur) map into a CSS-filter
@@ -543,7 +604,7 @@ export function cropOf(
 }
 
 function walkGroup(
-  group: { children: readonly GroupChildMediaData[] },
+  group: { children: readonly unknown[] },
   originX: number,
   originY: number,
   scaleX: number,
@@ -556,7 +617,9 @@ function walkGroup(
   path: readonly number[] = [],
 ): void {
   for (let i = 0; i < group.children.length; i++) {
-    const child = group.children[i]!;
+    const rawChild = group.children[i];
+    if (!isGroupChildMediaData(rawChild)) continue;
+    const child = rawChild;
     if (!("transformation" in child)) continue;
     const t: MediaTransformation = child.transformation;
     const off = t.offset;
@@ -621,6 +684,17 @@ function walkGroup(
       for (const member of wpsMemberOf(child.data, x, y, width, height, ctx)) {
         out.push({ ...member, childPath });
       }
+    } else if (child.type === "chartEx") {
+      const data = (child as { chartExOptions?: unknown }).chartExOptions;
+      out.push({
+        kind: "chartEx",
+        x,
+        y,
+        width,
+        height,
+        childPath,
+        chartEx: data ?? {},
+      });
     } else if (child.type === "chart") {
       // The group child carries the bare ChartSpaceOptions (chartOptions) —
       // the transformation lives on the member itself.
@@ -661,7 +735,9 @@ function walkGroup(
  *  whose `data` is not a record is skipped — the published 0.12.3 parse
  *  stringified nested shape data, so those members render as absence rather
  *  than corrupt geometry. */
-function projectDrawing(group: GroupOptions, ctx: ProjectContext): LayoutDrawing | undefined {
+export function projectDrawing(value: unknown, ctx: ProjectContext): LayoutDrawing | undefined {
+  if (!isGroupDrawingData(value)) return undefined;
+  const group = value;
   const extW = measureEmu(group.transformation.width);
   const extH = measureEmu(group.transformation.height);
   if (extW == null || extH == null || extW <= 0 || extH <= 0) return undefined;
@@ -955,6 +1031,38 @@ function projectChartRun(chart: Rec, ctx: ProjectContext): LayoutDrawing | undef
   };
 }
 
+function projectChartExRun(chartEx: Rec, ctx: ProjectContext): LayoutDrawing | undefined {
+  const transformation = isRecord(chartEx.transformation) ? chartEx.transformation : {};
+  const width = measureEmu(transformation.width);
+  const height = measureEmu(transformation.height);
+  if (width == null || height == null || width <= 0 || height <= 0) return undefined;
+  if (!isRecord(chartEx.floating)) return undefined;
+  const widthPx = relativeExtentPx(chartEx.floating, "horizontal", emuToPx(width), ctx);
+  const heightPx = relativeExtentPx(chartEx.floating, "vertical", emuToPx(height), ctx);
+  const { anchor, wrap, wrapSide, contour, behind, zIndex, distances } = drawingAnchorOf(
+    chartEx.floating,
+    widthPx,
+    heightPx,
+  );
+  return {
+    anchor,
+    width: widthPx,
+    height: heightPx,
+    members: [{ kind: "chartEx", x: 0, y: 0, width: widthPx, height: heightPx, chartEx }],
+    wrap,
+    wrapSide,
+    ...(contour ? { contour } : {}),
+    behind,
+    ...(zIndex != null ? { zIndex } : {}),
+    distances,
+    ...(typeof transformation.rotation === "number" && transformation.rotation
+      ? { rotation: transformation.rotation }
+      : {}),
+    ...(transformation.flipHorizontal === true ? { flipH: true } : {}),
+    ...(transformation.flipVertical === true ? { flipV: true } : {}),
+  };
+}
+
 /** Collect the anchored drawing runs of one paragraph (top level and one
  *  nested run level — a drawing rides its own w:r): wpg groups, wps shapes,
  *  charts, floating pictures, and absolute VML groups. Non-floating pictures
@@ -972,8 +1080,48 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
     };
     if (isRecord(run.wpgGroup)) {
       if (drawingHidden(run.wpgGroup)) return;
-      const d = projectDrawing(run.wpgGroup as unknown as GroupOptions, ctx);
+      const d = projectDrawing(run.wpgGroup, ctx);
       if (d) out.push(d);
+    }
+    if (isRecord(run.wordprocessingCanvas)) {
+      if (drawingHidden(run.wordprocessingCanvas)) return;
+      const d = projectDrawing(run.wordprocessingCanvas, ctx);
+      if (d) out.push(d);
+    }
+    if (isRecord(run.smartArt)) {
+      if (drawingHidden(run.smartArt)) return;
+      const smartArt = run.smartArt;
+      const transformation = isRecord(smartArt.transformation) ? smartArt.transformation : {};
+      const width = measureEmu(transformation.width);
+      const height = measureEmu(transformation.height);
+      if (width != null && height != null && isRecord(smartArt.floating)) {
+        const widthPx = relativeExtentPx(smartArt.floating, "horizontal", emuToPx(width), ctx);
+        const heightPx = relativeExtentPx(smartArt.floating, "vertical", emuToPx(height), ctx);
+        const { anchor, wrap, wrapSide, contour, behind, zIndex, distances } = drawingAnchorOf(
+          smartArt.floating,
+          widthPx,
+          heightPx,
+        );
+        out.push({
+          anchor,
+          width: widthPx,
+          height: heightPx,
+          members: [smartArtMemberOf(smartArt, widthPx, heightPx)].filter(
+            (member): member is LayoutDrawingMember => member != null,
+          ),
+          wrap,
+          wrapSide,
+          ...(contour ? { contour } : {}),
+          behind,
+          ...(zIndex != null ? { zIndex } : {}),
+          distances,
+          ...(typeof transformation.rotation === "number" && transformation.rotation
+            ? { rotation: transformation.rotation }
+            : {}),
+          ...(transformation.flipHorizontal === true ? { flipH: true } : {}),
+          ...(transformation.flipVertical === true ? { flipV: true } : {}),
+        });
+      }
     }
     if (isRecord(run.wpsShape)) {
       if (drawingHidden(run.wpsShape)) return;
@@ -983,6 +1131,11 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
     if (isRecord(run.chart)) {
       if (drawingHidden(run.chart)) return;
       const d = projectChartRun(run.chart, ctx);
+      if (d) out.push(d);
+    }
+    if (isRecord(run.chartEx)) {
+      if (drawingHidden(run.chartEx)) return;
+      const d = projectChartExRun(run.chartEx, ctx);
       if (d) out.push(d);
     }
     if (isRecord(run.picture) && isRecord(run.picture.floating)) {
@@ -1140,6 +1293,109 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
     wrap,
     ...(zIndex == null ? {} : { zIndex }),
   };
+}
+
+/** Project common inline VML children into the same member channel used by
+ * DrawingML pictures. Inline VML has no independent anchor box, so the
+ * returned extent is the union of its child style rectangles. */
+export function projectVmlInline(
+  pict: Rec,
+): { widthPx: number; heightPx: number; members: LayoutDrawingMember[] } | undefined {
+  if (!Array.isArray(pict.children)) return undefined;
+  if (
+    pict.children.some(
+      (child) =>
+        isRecord(child) &&
+        ("group" in child ||
+          Object.values(child).some((value) => isRecord(value) && "textbox" in value)),
+    )
+  ) {
+    return undefined;
+  }
+  const members: LayoutDrawingMember[] = [];
+  let widthPx = 0;
+  let heightPx = 0;
+  const media = Array.isArray(pict.media)
+    ? pict.media.filter((item): item is Rec => isRecord(item))
+    : [];
+  for (const child of pict.children) {
+    if (!isRecord(child)) continue;
+    const entry = Object.entries(child).find(
+      ([name, value]) => name !== "shapetype" && isRecord(value),
+    );
+    const shapeType = entry?.[0];
+    const leaf = isRecord(entry?.[1]) ? entry[1] : undefined;
+    const style = isRecord(leaf?.style) ? leaf.style : undefined;
+    if (!leaf || !style) continue;
+    const width = cssLength(style.width);
+    const height = cssLength(style.height);
+    if (width == null || height == null || width <= 0 || height <= 0) continue;
+    const x = cssLength(style.left) ?? 0;
+    const y = cssLength(style.top) ?? 0;
+    const common = { x, y, width, height };
+    widthPx = Math.max(widthPx, x + width);
+    heightPx = Math.max(heightPx, y + height);
+    const textBlocks = vmlTextParagraphs(leaf);
+    if (textBlocks.length > 0) {
+      members.push({
+        kind: "textBox",
+        ...common,
+        insets: {
+          left: ptToPx(7.2),
+          top: ptToPx(3.6),
+          right: ptToPx(7.2),
+          bottom: ptToPx(3.6),
+        },
+        blocks: textBlocks,
+      });
+      continue;
+    }
+    if (shapeType === "image") {
+      const imageData = isRecord(leaf.imagedata) ? leaf.imagedata : undefined;
+      const relationship = str(imageData?.relationshipId)?.replace(/^\{|\}$/g, "");
+      const image = media.find((item) => item.fileName === relationship);
+      members.push({
+        kind: "picture",
+        ...common,
+        ...(image ? { src: pictureSrc(image) } : {}),
+      });
+      continue;
+    }
+    const weight = Number(/^([\d.]+)pt$/.exec(str(leaf.strokeweight) ?? "")?.[1] ?? 1);
+    const line =
+      leaf.stroked === false
+        ? undefined
+        : ({
+            px: ptToPx(weight),
+            color: str(leaf.strokecolor)?.replace(/^#/, ""),
+          } satisfies LayoutDrawingLine);
+    const fill =
+      leaf.filled === false || !str(leaf.fillcolor)
+        ? undefined
+        : str(leaf.fillcolor)!.replace(/^#/, "");
+    const preset =
+      shapeType === "oval"
+        ? "ellipse"
+        : shapeType === "roundrect"
+          ? "roundRect"
+          : shapeType === "rect" || shapeType === "shape"
+            ? "rect"
+            : undefined;
+    if (shapeType === "line") {
+      members.push({ kind: "path", ...common, d: linePathData(width, height), line });
+    } else {
+      members.push({
+        kind: "shape",
+        ...common,
+        ...(preset ? { preset } : {}),
+        ...(fill ? { fill } : {}),
+        ...(line ? { line } : {}),
+      });
+    }
+  }
+  return members.length > 0 && widthPx > 0 && heightPx > 0
+    ? { widthPx, heightPx, members }
+    : undefined;
 }
 
 function commaPair(value: unknown): [number, number] | undefined {

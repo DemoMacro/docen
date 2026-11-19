@@ -15,7 +15,14 @@ import {
 
 import { mergeStyleChain } from "../style-cascade";
 import type { MarkupDisplay, ProjectContext } from "./context";
-import { cropOf, outlineOf, pictureAdjustOf } from "./drawing";
+import {
+  cropOf,
+  outlineOf,
+  pictureAdjustOf,
+  projectDrawing,
+  projectVmlInline,
+  smartArtMemberOf,
+} from "./drawing";
 import { isRecord, measureEmu, num, str, unescapeXml, type Rec } from "./guards";
 import { metafileMembers, pictureSrc } from "./media";
 import { romanNumeral } from "./numbering";
@@ -517,6 +524,42 @@ export function projectRuns(
         });
       }
       if (isRecord(child.picture)) pushPicture(child.picture);
+      if (isRecord(child.wordprocessingCanvas) && !isRecord(child.wordprocessingCanvas.floating)) {
+        const canvas = projectDrawing(child.wordprocessingCanvas, ctx);
+        if (canvas) {
+          out.push({
+            kind: "picture",
+            widthPx: canvas.width,
+            heightPx: canvas.height,
+            members: canvas.members,
+            ...(canvas.rotation ? { rotation: canvas.rotation } : {}),
+          });
+        }
+      }
+      if (isRecord(child.smartArt) && !isRecord(child.smartArt.floating)) {
+        const smartArt = child.smartArt;
+        const transformation = isRecord(smartArt.transformation) ? smartArt.transformation : {};
+        const width = measureEmu(transformation.width);
+        const height = measureEmu(transformation.height);
+        if (width != null && height != null && width > 0 && height > 0) {
+          const widthPx = emuToPx(width);
+          const heightPx = emuToPx(height);
+          const member = smartArtMemberOf(smartArt, widthPx, heightPx);
+          if (member) {
+            out.push({
+              kind: "picture",
+              widthPx,
+              heightPx,
+              members: [member],
+              ...(typeof transformation.rotation === "number" && transformation.rotation
+                ? { rotation: transformation.rotation }
+                : {}),
+              ...(transformation.flipHorizontal === true ? { flipH: true } : {}),
+              ...(transformation.flipVertical === true ? { flipV: true } : {}),
+            });
+          }
+        }
+      }
       if (isRecord(child.pict)) {
         const rule = vmlHorizontalRule(child.pict);
         if (rule) {
@@ -527,7 +570,10 @@ export function projectRuns(
             heightPx: rule.heightPx,
             ...(rule.color ? { color: rule.color } : {}),
           });
-        } else if (!Array.isArray(child.pict.children)) {
+        } else if (Array.isArray(child.pict.children)) {
+          const vml = projectVmlInline(child.pict);
+          if (vml) out.push({ kind: "picture", ...vml });
+        } else {
           const texts = vmlTexts(child.pict);
           texts.forEach((text, index) => {
             pushText(text, rPr);
@@ -578,6 +624,36 @@ export function projectRuns(
             ...(typeof tr.rotation === "number" && tr.rotation !== 0
               ? { rotation: tr.rotation }
               : {}),
+          });
+        }
+      }
+      if (isRecord(child.chartEx) && !isRecord(child.chartEx.floating)) {
+        const chartEx = child.chartEx;
+        const transformation = isRecord(chartEx.transformation) ? chartEx.transformation : {};
+        const width = measureEmu(transformation.width);
+        const height = measureEmu(transformation.height);
+        if (width != null && height != null && width > 0 && height > 0) {
+          const widthPx = emuToPx(width);
+          const heightPx = emuToPx(height);
+          out.push({
+            kind: "picture",
+            widthPx,
+            heightPx,
+            members: [
+              {
+                kind: "chartEx",
+                x: 0,
+                y: 0,
+                width: widthPx,
+                height: heightPx,
+                chartEx,
+              },
+            ],
+            ...(typeof transformation.rotation === "number" && transformation.rotation
+              ? { rotation: transformation.rotation }
+              : {}),
+            ...(transformation.flipHorizontal === true ? { flipH: true } : {}),
+            ...(transformation.flipVertical === true ? { flipV: true } : {}),
           });
         }
       }

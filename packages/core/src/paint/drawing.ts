@@ -15,6 +15,7 @@ import { Box, Ellipse, Group, Path as LeaferPath, Rect, type IGroup } from "leaf
 
 import { paintBlock } from "../painter";
 import { paintChartMember } from "./chart";
+import { paintChartExMember } from "./chart-ex";
 import type { DrawingHitBox, PaintColumn, PaintContext } from "./context";
 import { paintFrameTable } from "./frame-table";
 import { addBlendedPictureRun, addCroppedImage, addPlainImage, shadowEffectOf } from "./image";
@@ -414,6 +415,8 @@ export function paintMembers(
             }
           : undefined,
       );
+    } else if (m.kind === "chartEx") {
+      paintChartExMember(tree, { ...m, x: mx, y: my });
     } else if (m.kind === "table") {
       paintFrameTable(tree, { ...m, x: mx, y: my }, mctx);
     } else if (m.kind === "smartArt") {

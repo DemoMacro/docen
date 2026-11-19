@@ -181,6 +181,18 @@ export type LayoutDrawingMember =
       chart: unknown;
     }
   | {
+      kind: "chartEx";
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      childPath?: readonly number[];
+      /** Clockwise spin about the member's center. */
+      rotation?: number;
+      /** The ChartEx model is kept separate from ordinary ChartSpace data. */
+      chartEx: unknown;
+    }
+  | {
       kind: "table";
       x: number;
       y: number;

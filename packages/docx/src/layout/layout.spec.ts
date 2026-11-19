@@ -430,6 +430,174 @@ describe("projectDocument style cascade", () => {
     expect(series?.shapeProperties?.fill?.color).toBe("203864");
   });
 
+  it("projects inline canvas and SmartArt through drawing members", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                wordprocessingCanvas: {
+                  children: [
+                    {
+                      type: "png",
+                      fileName: "canvas.png",
+                      data: new Uint8Array([121, 88]),
+                      transformation: {
+                        offset: { x: 0, y: 0 },
+                        width: 914400,
+                        height: 457200,
+                      },
+                    },
+                  ],
+                  transformation: { width: 914400, height: 457200 },
+                },
+              },
+              {
+                smartArt: {
+                  nodes: [{ text: "Root", children: [{ text: "Child" }] }],
+                  layout: "hierarchy1",
+                  transformation: { width: 914400, height: 457200 },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const pictures = paragraph.inline.filter((item) => item.kind === "picture");
+    expect(pictures).toHaveLength(2);
+    const canvas = pictures[0];
+    const smartArt = pictures[1];
+    if (canvas?.kind !== "picture" || smartArt?.kind !== "picture") {
+      throw new Error("expected inline drawing pictures");
+    }
+    expect(canvas.members).toMatchObject([{ kind: "picture", src: "data:image/png;base64,eVg=" }]);
+    expect(smartArt.members).toMatchObject([
+      {
+        kind: "smartArt",
+        layout: "hierarchy1",
+        nodes: [{ text: "Root", children: [{ text: "Child" }] }],
+      },
+    ]);
+  });
+
+  it("anchors floating canvas and SmartArt without leaking them into inline flow", () => {
+    const floating = {
+      horizontalPosition: { relative: "column", offset: 0 } satisfies HorizontalPositionOptions,
+      verticalPosition: { relative: "paragraph", offset: 0 } satisfies VerticalPositionOptions,
+    };
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                wordprocessingCanvas: {
+                  children: [],
+                  transformation: { width: 914400, height: 457200 },
+                  floating,
+                },
+              },
+              {
+                smartArt: {
+                  nodes: [{ text: "A" }],
+                  transformation: { width: 914400, height: 457200 },
+                  floating,
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.inline).toHaveLength(0);
+    expect(paragraph.drawings).toHaveLength(2);
+    expect(paragraph.drawings?.[0]?.members).toEqual([]);
+    expect(paragraph.drawings?.[1]?.members).toMatchObject([
+      { kind: "smartArt", nodes: [{ text: "A" }] },
+    ]);
+  });
+
+  it("projects common inline VML shapes through picture members", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      rect: {
+                        style: { width: "30pt", height: "12pt" },
+                        filled: true,
+                        fillcolor: "#123456",
+                        stroked: true,
+                        strokecolor: "#ABCDEF",
+                        strokeweight: "1pt",
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(paragraph.drawings ?? []).toHaveLength(0);
+    expect(paragraph.inline).toMatchObject([
+      {
+        kind: "picture",
+        members: [
+          {
+            kind: "shape",
+            preset: "rect",
+            fill: "123456",
+            line: { color: "ABCDEF" },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("projects inline and floating ChartEx without coercing it into ChartSpace", () => {
+    const floating = {
+      horizontalPosition: { relative: "column", offset: 0 } satisfies HorizontalPositionOptions,
+      verticalPosition: { relative: "paragraph", offset: 0 } satisfies VerticalPositionOptions,
+    };
+    const chartEx = { transformation: { width: 914400, height: 457200 } } satisfies Extract<
+      ParagraphChild,
+      { chartEx: unknown }
+    >["chartEx"];
+    const inlineChartEx = { chartEx } satisfies Extract<ParagraphChild, { chartEx: unknown }>;
+    const floatingChartEx = {
+      chartEx: { ...chartEx, floating },
+    } satisfies Extract<ParagraphChild, { chartEx: unknown }>;
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [inlineChartEx, floatingChartEx],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const inline = paragraph.inline.find((item) => item.kind === "picture");
+    if (inline?.kind !== "picture") throw new Error("expected inline ChartEx");
+    expect(inline.members).toMatchObject([{ kind: "chartEx", chartEx }]);
+    expect(paragraph.drawings).toMatchObject([{ members: [{ kind: "chartEx", chartEx }] }]);
+  });
+
   it("direct attrs win and basedOn ancestors fill gaps (Heading1 → Normal)", () => {
     const { blocks } = oneSection(
       doc([
