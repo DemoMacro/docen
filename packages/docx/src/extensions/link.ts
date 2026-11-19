@@ -48,6 +48,10 @@ function resolveHyperlink(
             rel: "noopener noreferrer nofollow",
             class: null,
             title: hyperlink.tooltip ?? null,
+            targetFrame: hyperlink.targetFrame ?? null,
+            docLocation: hyperlink.docLocation ?? null,
+            history: hyperlink.history ?? null,
+            sourceRelationshipId: hyperlink.sourceRelationshipId ?? null,
           },
         },
       ];
@@ -64,6 +68,16 @@ export const parseDocxInline: ParseInlineRule<HyperlinkBranch> = {
 
 export const Link = LinkBase.extend({
   parseDocxInline,
+
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      targetFrame: { default: null },
+      docLocation: { default: null },
+      history: { default: null },
+      sourceRelationshipId: { default: null },
+    };
+  },
 
   addOptions(): LinkOptions {
     // `this.parent?.()` is `LinkOptions | undefined`; spreading widens LinkOptions'

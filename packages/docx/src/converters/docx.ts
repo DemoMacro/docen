@@ -1042,7 +1042,8 @@ export class DocxManager {
   ): ParagraphChild {
     if (rubyMark) return this.compileRubyRun(rubyMark.attrs, text, runOpts);
     if (linkMark) {
-      const href = linkMark.attrs?.href as string;
+      const href = linkMark.attrs?.href;
+      if (!href) return runOpts as RunOptions;
       const { text: _, ...runWithoutText } = runOpts;
       const linkChildren: (RunOptions | string)[] = [];
       if (text) linkChildren.push({ ...runWithoutText, text } as RunOptions);
@@ -1050,7 +1051,11 @@ export class DocxManager {
         hyperlink: {
           url: href.startsWith("#") ? undefined : href,
           anchor: href.startsWith("#") ? href.slice(1) : undefined,
-          tooltip: (linkMark.attrs?.title as string | null | undefined) ?? undefined,
+          tooltip: linkMark.attrs?.title ?? undefined,
+          targetFrame: linkMark.attrs?.targetFrame ?? undefined,
+          docLocation: linkMark.attrs?.docLocation ?? undefined,
+          history: linkMark.attrs?.history ?? undefined,
+          sourceRelationshipId: linkMark.attrs?.sourceRelationshipId ?? undefined,
           children: linkChildren,
         },
       };

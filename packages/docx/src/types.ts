@@ -173,6 +173,10 @@ export interface LinkAttrs {
   rel: string | null;
   class: string | null;
   title: string | null;
+  targetFrame: string | null;
+  docLocation: string | null;
+  history: boolean | null;
+  sourceRelationshipId: string | null;
 }
 
 /**
