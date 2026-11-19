@@ -2369,7 +2369,7 @@ class DocenDocument extends AddinHost<Editor> {
    *  size and offsets, degrees for rotation) — an image sizes in px attrs
    *  while a shape/group payload sizes in EMU; null on any other selection. */
   #drawingStateOf(): DrawingPropertiesState | null {
-    const sel = this.editor?.state.selection;
+    const sel = this.#activeEditor()?.state.selection;
     if (!(sel instanceof NodeSelection)) return null;
     const attrs = sel.node.attrs as Record<string, unknown>;
     // A shape/group carries its payload (floating + transformation) under
@@ -2415,7 +2415,7 @@ class DocenDocument extends AddinHost<Editor> {
   /** The selected node when it's a source-carrying image (crop's target) —
    *  null for shapes and every other selection. */
   #selectedImage(): { src: string } | null {
-    const sel = this.editor?.state.selection;
+    const sel = this.#activeEditor()?.state.selection;
     if (!(sel instanceof NodeSelection) || sel.node.type.name !== "image") return null;
     const src = sel.node.attrs.src;
     return typeof src === "string" && src ? { src } : null;
@@ -2424,7 +2424,7 @@ class DocenDocument extends AddinHost<Editor> {
   /** Whether the selected image actually carries an a:srcRect crop (Reset
    *  Crop's enable — resetting an uncropped picture is a no-op). */
   #selectedImageHasCrop(): boolean {
-    const sel = this.editor?.state.selection;
+    const sel = this.#activeEditor()?.state.selection;
     if (!(sel instanceof NodeSelection) || sel.node.type.name !== "image") return false;
     return sel.node.attrs.crop != null;
   }
@@ -3115,7 +3115,7 @@ class DocenDocument extends AddinHost<Editor> {
     clearTimeout(this.#autosaveTimer);
     this.#autosaveTimer = window.setTimeout(() => {
       try {
-        const json = JSON.stringify(this.editor?.getJSON() ?? null);
+        const json = JSON.stringify(this.getJSON());
         if (json.length <= AUTOSAVE_MAX_CHARS) localStorage.setItem(this.#autosaveKey(), json);
       } catch {
         // Quota exceeded — keep the last good backup, retry on the next change.
@@ -5262,7 +5262,7 @@ class DocenDocument extends AddinHost<Editor> {
     // menu); then re-stamp the menu so its label + checked item follow. A
     // read-only protected document stays protected in Editing mode.
     if (name === "edit-mode") {
-      editor.setEditable(value !== "view" && !this.#docProtected);
+      this.#bridge?.setEditable(value !== "view" && !this.#docProtected);
       this.#syncEditModeMenu();
       return;
     }
