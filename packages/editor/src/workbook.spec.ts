@@ -55,6 +55,14 @@ describe("DocenWorkbook", () => {
     expect(controls).toContain('"type":"layout"');
   });
 
+  it("keeps the recalculate command enabled when its handler is available", () => {
+    const controls = JSON.stringify(workbookRibbonTabs());
+    expect(controls).toContain('"event":"recalculate"');
+    expect(controls).not.toContain(
+      '"event":"recalculate","icon":"repeat","label":"Recalculate","disabled":true',
+    );
+  });
+
   it("applies ribbon formatting commands and undoes them", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

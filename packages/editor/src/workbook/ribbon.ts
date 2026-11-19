@@ -307,7 +307,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             event: "recalculate",
             icon: "repeat",
             label: "Recalculate",
-            disabled: true,
           },
         ],
       },
