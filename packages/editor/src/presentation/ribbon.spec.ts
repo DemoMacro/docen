@@ -89,6 +89,19 @@ describe("pptx ribbon icons", () => {
     }
   });
 
+  it("keeps object-distribution commands disabled until multi-select exists", () => {
+    const arrange = tabs()
+      .flatMap((tab) => tab.groups)
+      .filter((group) => group.id === "table-arrange")
+      .flatMap((group) => controlsOf(group.controls))
+      .find((control) => control.type === "menu" && control.event === "align-objects");
+    expect(arrange?.type).toBe("menu");
+    if (arrange?.type !== "menu") return;
+    expect(
+      arrange.items.filter((item) => item.value === "horizontal" || item.value === "vertical"),
+    ).toMatchObject([{ disabled: true }, { disabled: true }]);
+  });
+
   it("lays out table layout groups like PowerPoint", () => {
     const groups = Object.fromEntries(tableLayoutTab().groups.map((group) => [group.id, group]));
 

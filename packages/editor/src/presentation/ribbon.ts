@@ -484,8 +484,16 @@ export function tableLayoutTab(): RibbonTab {
                 { text: "ppt.ribbon.cmd.align-top", value: "top" },
                 { text: "ppt.ribbon.cmd.align-middle", value: "middle" },
                 { text: "ppt.ribbon.cmd.align-bottom", value: "bottom" },
-                { text: "ppt.ribbon.cmd.distribute-horizontal", value: "horizontal" },
-                { text: "ppt.ribbon.cmd.distribute-vertical", value: "vertical" },
+                {
+                  text: "ppt.ribbon.cmd.distribute-horizontal",
+                  value: "horizontal",
+                  disabled: true,
+                },
+                {
+                  text: "ppt.ribbon.cmd.distribute-vertical",
+                  value: "vertical",
+                  disabled: true,
+                },
               ],
             },
             splitBtn(
