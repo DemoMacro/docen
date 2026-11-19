@@ -840,4 +840,26 @@ describe("DocenWorkbook", () => {
     expect(name!.value).toBe("A3");
     editor.remove();
   });
+
+  it("sizes the cell editor to the full merged range", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          mergeCells: [{ ref: "A1:B2" }],
+          rows: [{ cells: [{ reference: "A1", value: "anchor" }] }],
+        },
+      ],
+    });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+
+    const input = canvas?.querySelector<HTMLInputElement>("input.editor");
+    expect(input?.style.width).toBe("128px");
+    expect(input?.style.height).toBe("40px");
+    editor.remove();
+  });
 });

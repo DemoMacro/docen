@@ -799,10 +799,19 @@ class DocenWorkbook extends FASTElement {
     if (!canvas) return;
     input.style.position = "absolute";
     const metrics = this.#metricsOf(this.activeSheet);
+    const range = this.activeSheet
+      ? this.#mergeContaining(this.activeSheet, this.#selected.row, this.#selected.column)
+      : undefined;
+    const width = range
+      ? metrics.rangeWidth(range.startColumn, range.endColumn)
+      : metrics.columnWidth(this.#selected.column);
+    const height = range
+      ? metrics.rangeHeight(range.startRow, range.endRow)
+      : metrics.rowHeight(this.#selected.row);
     input.style.left = `${metrics.columnX(this.#selected.column)}px`;
     input.style.top = `${metrics.rowY(this.#selected.row)}px`;
-    input.style.width = `${metrics.columnWidth(this.#selected.column)}px`;
-    input.style.height = `${metrics.rowHeight(this.#selected.row)}px`;
+    input.style.width = `${width}px`;
+    input.style.height = `${height}px`;
     canvas.append(input);
     this.#activeEditor = input;
     input.focus();
