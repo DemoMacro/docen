@@ -1,5 +1,5 @@
 import { encodeBase64 } from "@office-open/core";
-import { convertEmuToPixels } from "@office-open/core/util";
+import { convertEmuToPixels, convertToEmu } from "@office-open/core/util";
 import type { ParagraphChild, PictureOptions } from "@office-open/docx";
 import { Node } from "@tiptap/core";
 
@@ -126,6 +126,7 @@ export function renderDocx(node: JSONContent): Record<string, unknown> | null {
     if (src && /^https?:\/\//i.test(src)) imageOpts.sourceUrl = src;
     else return null;
   }
+  if (!imageOpts.type && typeof attrs.type === "string") imageOpts.type = attrs.type;
 
   // transformation: width/height are required by OOXML MediaTransformation —
   // default when absent (editor/prepare step normally supplies real dimensions).
@@ -134,9 +135,10 @@ export function renderDocx(node: JSONContent): Record<string, unknown> | null {
   // UniversalMeasure that corrupts the document). Falls back to the default.
   const width = Number.isFinite(attrs.width as number) ? (attrs.width as number) : 400;
   const height = Number.isFinite(attrs.height as number) ? (attrs.height as number) : 300;
-  // office-open treats a numeric transformation size as EMU;
-  // emit UniversalMeasure so the px value is interpreted correctly on generate.
-  const transformation: Record<string, unknown> = { width: `${width}px`, height: `${height}px` };
+  const transformation: Record<string, unknown> = {
+    width: `${width}px`,
+    height: `${height}px`,
+  };
   const rotation = attrs.rotation as number | undefined;
   if (rotation != null) transformation.rotation = rotation;
   // flip: office-open MediaTransformation carries flat flipHorizontal/flipVertical
@@ -161,7 +163,20 @@ export function renderDocx(node: JSONContent): Record<string, unknown> | null {
   if (attrs.outline) imageOpts.outline = attrs.outline;
   // Fidelity fields (office-open parses + stringifies each verbatim)
   if (attrs.nonVisualProperties) imageOpts.nonVisualProperties = attrs.nonVisualProperties;
-  if (attrs.effectExtent) transformation.effectExtent = attrs.effectExtent;
+  if (attrs.effectExtent) {
+    const extent = attrs.effectExtent as {
+      left: number;
+      top: number;
+      right: number;
+      bottom: number;
+    };
+    transformation.effectExtent = {
+      left: convertToEmu(extent.left),
+      top: convertToEmu(extent.top),
+      right: convertToEmu(extent.right),
+      bottom: convertToEmu(extent.bottom),
+    };
+  }
   if (attrs.graphicFrameLocks) imageOpts.graphicFrameLocks = attrs.graphicFrameLocks;
   if (attrs.blipEffects) imageOpts.blipEffects = attrs.blipEffects;
   if (attrs.useLocalDpi !== null && attrs.useLocalDpi !== undefined)
@@ -184,14 +199,16 @@ export function renderDocx(node: JSONContent): Record<string, unknown> | null {
 export function parseDocx(picture: PictureOptions): Record<string, unknown> {
   const attrs: Record<string, unknown> = {};
 
+  attrs.type = picture.type;
+  if (picture.sourceUrl) attrs.src = picture.sourceUrl;
+
   // transformation → width/height/rotation (structural Tiptap attrs)
   const { transformation } = picture;
   if (transformation) {
-    // office-open parses wp:extent as EMU verbatim; convert to px.
-    if (typeof transformation.width === "number")
-      attrs.width = convertEmuToPixels(transformation.width);
-    if (typeof transformation.height === "number")
-      attrs.height = convertEmuToPixels(transformation.height);
+    if (transformation.width !== undefined)
+      attrs.width = convertEmuToPixels(convertToEmu(transformation.width));
+    if (transformation.height !== undefined)
+      attrs.height = convertEmuToPixels(convertToEmu(transformation.height));
     if (typeof transformation.rotation === "number") attrs.rotation = transformation.rotation;
     // office-open MediaTransformation carries flat flipHorizontal/flipVertical;
     // carry both true and false through per axis (false is meaningful:
@@ -237,6 +254,7 @@ function resolveImage(picture: PictureOptions, ctx: ResolveContext): JSONContent
   const bytes =
     data instanceof Uint8Array ? data : data instanceof ArrayBuffer ? new Uint8Array(data) : null;
   if (bytes && type) {
+    attrs.type = type;
     const dataUrl = `data:image/${type};base64,${encodeBase64(bytes)}`;
     if (bytes.byteLength > MEDIA_INLINE_LIMIT) {
       attrs.src = registerMediaBlob(bytes, type);
@@ -245,6 +263,7 @@ function resolveImage(picture: PictureOptions, ctx: ResolveContext): JSONContent
       attrs.src = dataUrl;
     }
   }
+  if (!bytes && picture.sourceUrl) attrs.src = picture.sourceUrl;
   return { type: "image", attrs };
 }
 
@@ -269,6 +288,11 @@ export const Image = Node.create({
       src: {
         default: null,
         parseHTML: (element: HTMLElement) => element.getAttribute("src"),
+      },
+      type: {
+        default: null,
+        rendered: false,
+        parseHTML: () => null,
       },
       alt: {
         default: null,

@@ -191,13 +191,17 @@ export type TableRowAttrs = AttrNullable<TableRowPropertiesOptionsBase>;
  */
 export type TableCellAttrs = AttrNullable<Omit<TableCellOptions, "children" | "rowSpan">>;
 
+type PictureTransformation = NonNullable<PictureOptions["transformation"]>;
+type PictureEffectExtent = NonNullable<PictureTransformation["effectExtent"]>;
+
 /**
  * Image attrs.
  * src/alt/title kept as Tiptap structural names.
  * width/height are pixel dimensions for editor display.
  */
 export interface ImageAttrs {
-  src: string;
+  src: string | null;
+  type: PictureOptions["type"] | null;
   alt: string | null;
   title: string | null;
   width: number | null;
@@ -209,7 +213,7 @@ export interface ImageAttrs {
   display: string | null;
   // Fidelity fields (office-open native; near-identity passthrough)
   nonVisualProperties: NonNullable<PictureOptions["nonVisualProperties"]> | null; // pic:cNvPr (id/name/descr)
-  effectExtent: { l: number; t: number; r: number; b: number } | null; // wp:effectExtent EMUs
+  effectExtent: PictureEffectExtent | null; // wp:effectExtent EMUs
   graphicFrameLocks: NonNullable<PictureOptions["graphicFrameLocks"]> | null;
   blipEffects: NonNullable<PictureOptions["blipEffects"]> | null;
   useLocalDpi: boolean | null; // a14:useLocalDpi
