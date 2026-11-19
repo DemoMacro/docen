@@ -484,6 +484,110 @@ describe("projectDocument style cascade", () => {
     ]);
   });
 
+  it("projects canvas background and whole formatting around its children", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                wordprocessingCanvas: {
+                  children: [
+                    {
+                      type: "png",
+                      fileName: "canvas.png",
+                      data: new Uint8Array([121, 88]),
+                      transformation: {
+                        offset: { x: 0, y: 0 },
+                        width: 914400,
+                        height: 457200,
+                      },
+                    },
+                  ],
+                  transformation: { width: 914400, height: 457200 },
+                  background: {
+                    fill: { type: "solid", color: "112233" },
+                    effects: {
+                      outerShadow: {
+                        distance: 914400,
+                        direction: 0,
+                        blurRadius: 914400,
+                        color: { value: "000000" },
+                      },
+                    },
+                  },
+                  whole: {
+                    outline: { type: "solidFill", color: { value: "ABCDEF" }, width: 12700 },
+                    effects: {
+                      outerShadow: {
+                        distance: 914400,
+                        direction: 90,
+                        blurRadius: 0,
+                        color: { value: "334455" },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const canvas = paragraph.inline[0];
+    if (canvas?.kind !== "picture") throw new Error("expected canvas picture");
+    expect(canvas.members).toMatchObject([
+      {
+        kind: "shape",
+        fill: "112233",
+        shadow: { x: 96, y: 0, blur: 96, color: "000000" },
+      },
+      { kind: "picture", src: "data:image/png;base64,eVg=" },
+      {
+        kind: "shape",
+        line: { color: "ABCDEF", px: 1.3333333333333333 },
+        shadow: { x: 0, y: 96, color: "334455" },
+      },
+    ]);
+  });
+
+  it("uses a canvas VML fallback when its modern children are absent", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                wordprocessingCanvas: {
+                  children: [],
+                  transformation: { width: 914400, height: 457200 },
+                  vmlFallback:
+                    '<mc:Fallback><w:pict><v:rect style="position:absolute;left:0pt;top:0pt;width:24pt;height:12pt" fillcolor="#FF0000" strokecolor="#000000"/></w:pict></mc:Fallback>',
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const canvas = paragraph.inline[0];
+    if (canvas?.kind !== "picture") throw new Error("expected canvas picture");
+    expect(canvas.members).toMatchObject([
+      {
+        kind: "shape",
+        preset: "rect",
+        width: 32,
+        height: 16,
+        fill: "FF0000",
+        line: { color: "000000" },
+      },
+    ]);
+  });
+
   it("anchors floating canvas and SmartArt without leaking them into inline flow", () => {
     const floating = {
       horizontalPosition: { relative: "column", offset: 0 } satisfies HorizontalPositionOptions,
@@ -565,6 +669,73 @@ describe("projectDocument style cascade", () => {
           },
         ],
       },
+    ]);
+  });
+
+  it("projects VML polyline, curve, and arc as scaled paths with shape effects", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      polyline: {
+                        coordsize: "100,50",
+                        points: "0,0 100,50 0,50",
+                        filled: false,
+                        strokecolor: "#123456",
+                        style: {
+                          left: "0pt",
+                          top: "0pt",
+                          width: "30pt",
+                          height: "15pt",
+                          rotation: 30,
+                        },
+                        shadow: { on: true, color: "#000000", opacity: "0.5", offset: "2pt,3pt" },
+                      },
+                    },
+                    {
+                      curve: {
+                        coordsize: "100,100",
+                        from: "0,0",
+                        control1: "0,100",
+                        control2: "100,0",
+                        to: "100,100",
+                        style: { left: "32pt", top: "0pt", width: "30pt", height: "30pt" },
+                      },
+                    },
+                    {
+                      arc: {
+                        startAngle: 0,
+                        endAngle: 90,
+                        style: { left: "64pt", top: "0pt", width: "30pt", height: "30pt" },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const picture = paragraph.inline.find((item) => item.kind === "picture");
+    if (picture?.kind !== "picture") throw new Error("expected VML drawing picture");
+    expect(picture.members).toMatchObject([
+      {
+        kind: "path",
+        d: "M 0 0 L 40 20 L 0 20",
+        rotation: 30,
+        line: { color: "123456" },
+        shadow: { x: 2.6666666666666665, y: 4, color: "000000", opacity: 0.5 },
+      },
+      { kind: "path", d: "M 0 0 C 0 40 40 0 40 40" },
+      { kind: "path", d: expect.stringMatching(/^M 40 20 C /) },
     ]);
   });
 
@@ -807,6 +978,51 @@ describe("projectDocument style cascade", () => {
       kind: "shape",
       preset: "roundRect",
       fill: "ABCDEF",
+    });
+  });
+
+  it("inherits VML group coordinates for complex child paths", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                pict: {
+                  children: [
+                    {
+                      group: {
+                        coordorigin: "100,200",
+                        coordsize: "400,800",
+                        style: { width: "60pt", height: "80pt" },
+                        children: [
+                          {
+                            polyline: {
+                              points: "0,0 21600,21600",
+                              style: { left: 100, top: 200, width: 200, height: 400 },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const path = paragraph.drawings?.[0]?.members[0];
+    expect(path).toMatchObject({
+      kind: "path",
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 53.33333333333333,
+      d: "M 0 0 L 40 53.33333333333333",
     });
   });
 

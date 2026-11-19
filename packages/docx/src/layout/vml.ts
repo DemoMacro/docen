@@ -4,6 +4,11 @@ import { ptToPx } from "@docen/layout";
 
 import { num, str, unescapeXml, type Rec } from "./guards";
 
+export interface VmlFallbackShape {
+  type: "shape" | "rect" | "roundrect" | "oval" | "line" | "image";
+  shape: Rec;
+}
+
 /** A Word horizontal-rule `v:rect` (`o:hr`). `widthPercent` is integer percent
  * (50 = 50%); its absence means the resolved absolute `widthPx`. */
 export interface VmlHorizontalRule {
@@ -145,6 +150,82 @@ export function vmlTextboxPicture(value: unknown): VmlTextboxPicture | undefined
     ...(width == null ? {} : { widthEmu: width }),
     ...(height == null ? {} : { heightEmu: height }),
   };
+}
+
+/** Parse the small VML surface used by an MCE drawing fallback. The fallback
+ * is intentionally kept as raw XML by office-open, so the layout projection
+ * only extracts paintable shape boxes, textboxes, and image relationships. */
+export function parseVmlFallback(source: unknown): VmlFallbackShape[] {
+  if (typeof source !== "string" || source.length === 0) return [];
+  const shapes: VmlFallbackShape[] = [];
+  const shapePattern =
+    /<(?:(?:[-\w.]+):)?(shape|rect|roundrect|oval|line|image)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:(?:[-\w.]+):)?\1\s*>)/gi;
+  for (const match of source.matchAll(shapePattern)) {
+    const type = match[1] as VmlFallbackShape["type"];
+    const attributes = xmlAttributes(match[2] ?? "");
+    const content = match[3] ?? "";
+    const shape: Rec = {
+      style: styleProperties(attributes.style),
+      ...(vmlBool(attributes.filled) == null ? {} : { filled: vmlBool(attributes.filled) }),
+      ...(vmlBool(attributes.stroked) == null ? {} : { stroked: vmlBool(attributes.stroked) }),
+      ...(attributes.fillcolor ? { fillcolor: attributes.fillcolor } : {}),
+      ...(attributes.strokecolor ? { strokecolor: attributes.strokecolor } : {}),
+      ...(attributes.strokeweight ? { strokeweight: attributes.strokeweight } : {}),
+    };
+    const fill = firstElementAttributes(content, "fill");
+    if (!shape.fillcolor && fill?.color) shape.fillcolor = fill.color;
+    const stroke = firstElementAttributes(content, "stroke");
+    if (!shape.strokecolor && stroke?.color) shape.strokecolor = stroke.color;
+    if (!shape.strokeweight && stroke?.weight) shape.strokeweight = stroke.weight;
+    const textbox = firstElementContent(content, "textbox");
+    if (textbox != null) shape.textbox = { txbxContent: textbox };
+    const imageData = firstElementAttributes(content, "imagedata");
+    const relationship = imageData?.["r:id"] ?? imageData?.["o:relid"] ?? imageData?.src;
+    if (relationship) shape.imagedata = { relationshipId: relationship };
+    shapes.push({ type, shape });
+  }
+  return shapes;
+}
+
+function xmlAttributes(source: string): Rec {
+  const attributes: Rec = {};
+  const pattern = /([:\w.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  for (const match of source.matchAll(pattern)) {
+    const name = match[1];
+    if (name) attributes[name] = unescapeXml(match[2] ?? match[3] ?? "");
+  }
+  return attributes;
+}
+
+function styleProperties(value: unknown): Rec {
+  if (typeof value !== "string") return {};
+  const properties: Rec = {};
+  for (const item of value.split(";")) {
+    const separator = item.indexOf(":");
+    if (separator < 0) continue;
+    const name = item.slice(0, separator).trim().toLowerCase();
+    const property = item.slice(separator + 1).trim();
+    if (name && property) properties[name] = property;
+  }
+  return properties;
+}
+
+function vmlBool(value: unknown): boolean | undefined {
+  if (typeof value !== "string") return undefined;
+  return !["0", "false", "off", "f", "no"].includes(value.toLowerCase());
+}
+
+function firstElementAttributes(source: string, localName: string): Rec | undefined {
+  const tag = new RegExp(`<(?:(?:[-\\w.]+):)?${localName}\\b([^>]*?)(?:\\/>|>)`, "i").exec(source);
+  return tag ? xmlAttributes(tag[1] ?? "") : undefined;
+}
+
+function firstElementContent(source: string, localName: string): string | undefined {
+  const match = new RegExp(
+    `<(?:(?:[-\\w.]+):)?${localName}\\b[^>]*>([\\s\\S]*?)<\\/(?:(?:[-\\w.]+):)?${localName}\\s*>`,
+    "i",
+  ).exec(source);
+  return match?.[1];
 }
 
 function textboxContentOf(value: unknown): string | undefined {

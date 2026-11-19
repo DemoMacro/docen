@@ -36,7 +36,7 @@ import type { ProjectContext } from "./context";
 import { isRecord, measureEmu, num, str, type BodyParagraph, type Rec } from "./guards";
 import { metafileMembers, pictureSrc } from "./media";
 import { projectParagraph } from "./paragraph";
-import { vmlTextBlocks, vmlTextboxPicture } from "./vml";
+import { parseVmlFallback, vmlTextBlocks, vmlTextboxPicture } from "./vml";
 
 // ── floating drawings (wpg group runs) ──
 
@@ -46,7 +46,11 @@ const BODY_INSET_EMU = { left: 91440, right: 91440, top: 45720, bottom: 45720 };
 type GroupDrawingData = {
   children: readonly unknown[];
   transformation: MediaTransformation;
+  background?: unknown;
+  whole?: unknown;
   floating?: unknown;
+  vmlFallback?: unknown;
+  vmlFallbackMedia?: unknown;
   childOffsetX?: number;
   childOffsetY?: number;
   childExtentWidth?: number;
@@ -101,6 +105,151 @@ function isGroupDrawingData(value: unknown): value is GroupDrawingData {
     (typeof transformation.width === "number" || typeof transformation.width === "string") &&
     (typeof transformation.height === "number" || typeof transformation.height === "string")
   );
+}
+
+function canvasBackgroundMemberOf(
+  value: GroupDrawingData,
+  width: number,
+  height: number,
+): LayoutDrawingMember | undefined {
+  if (!isRecord(value.background)) return undefined;
+  const fill = solidFillOf(value.background.fill);
+  const opacity = fillOpacityOf(value.background.fill);
+  const shadow = outerShadowOf(value.background.effects ?? value.background.effectDag);
+  if (!fill && opacity == null && !shadow) return undefined;
+  return {
+    kind: "shape",
+    x: 0,
+    y: 0,
+    width,
+    height,
+    preset: "rect",
+    ...(fill ? { fill } : {}),
+    ...(opacity == null ? {} : { opacity }),
+    ...(shadow ? { shadow } : {}),
+  };
+}
+
+function canvasWholeMemberOf(
+  value: GroupDrawingData,
+  width: number,
+  height: number,
+): LayoutDrawingMember | undefined {
+  if (!isRecord(value.whole)) return undefined;
+  const line = outlineOf(value.whole.outline);
+  const shadow = outerShadowOf(value.whole.effects ?? value.whole.effectDag);
+  if (!line && !shadow) return undefined;
+  return {
+    kind: "shape",
+    x: 0,
+    y: 0,
+    width,
+    height,
+    preset: "rect",
+    ...(line ? { line } : {}),
+    ...(shadow ? { shadow } : {}),
+  };
+}
+
+function vmlFallbackMediaOf(value: GroupDrawingData): Rec[] {
+  return Array.isArray(value.vmlFallbackMedia)
+    ? value.vmlFallbackMedia.filter((item): item is Rec => isRecord(item))
+    : [];
+}
+
+function vmlFallbackMediaItemOf(media: readonly Rec[], relationship: unknown): Rec | undefined {
+  const name = str(relationship)?.replace(/^\{|\}$/g, "");
+  if (!name) return undefined;
+  return media.find((item) => str(item.fileName)?.replace(/^\{|\}$/g, "") === name);
+}
+
+function vmlFallbackMembersOf(value: GroupDrawingData): LayoutDrawingMember[] {
+  const shapes = parseVmlFallback(value.vmlFallback);
+  if (shapes.length === 0) return [];
+  const media = vmlFallbackMediaOf(value);
+  const members: LayoutDrawingMember[] = [];
+  for (const item of shapes) {
+    const shape = item.shape;
+    const style = isRecord(shape.style) ? shape.style : {};
+    const width = cssLength(style.width);
+    const height = cssLength(style.height);
+    if (width == null || height == null || width <= 0 || height <= 0) continue;
+    const x = cssLength(style.left) ?? 0;
+    const y = cssLength(style.top) ?? 0;
+    const common = { x, y, width, height };
+    const imageData = isRecord(shape.imagedata) ? shape.imagedata : undefined;
+    const image = vmlFallbackMediaItemOf(media, imageData?.relationshipId);
+    const imageSource = image ? pictureSrc(image) : undefined;
+    const textBlocks = vmlTextParagraphs(shape);
+    if (textBlocks.length > 0) {
+      members.push({
+        kind: "textBox",
+        ...common,
+        insets: {
+          left: ptToPx(7.2),
+          top: ptToPx(3.6),
+          right: ptToPx(7.2),
+          bottom: ptToPx(3.6),
+        },
+        blocks: [
+          ...(image
+            ? [
+                {
+                  kind: "paragraph" as const,
+                  inline: [
+                    {
+                      kind: "picture" as const,
+                      widthPx: width,
+                      heightPx: height,
+                      ...(imageSource ? { src: imageSource } : {}),
+                    },
+                  ],
+                  align: "center" as const,
+                },
+              ]
+            : []),
+          ...textBlocks,
+        ],
+      });
+      continue;
+    }
+    if (item.type === "image") {
+      members.push({
+        kind: "picture",
+        ...common,
+        ...(imageSource ? { src: imageSource } : {}),
+      });
+      continue;
+    }
+    const line =
+      shape.stroked === false
+        ? undefined
+        : ({
+            px: cssLength(shape.strokeweight) ?? ptToPx(1),
+            color: str(shape.strokecolor)?.replace(/^#/, ""),
+          } satisfies LayoutDrawingLine);
+    const fill = shape.filled === false ? undefined : str(shape.fillcolor)?.replace(/^#/, "");
+    const preset =
+      item.type === "oval"
+        ? "ellipse"
+        : item.type === "roundrect"
+          ? "roundRect"
+          : item.type === "rect" || item.type === "shape"
+            ? "rect"
+            : undefined;
+    if (item.type === "line") {
+      members.push({ kind: "path", ...common, d: linePathData(width, height), line });
+    } else {
+      members.push({
+        kind: "shape",
+        ...common,
+        ...(preset ? { preset } : {}),
+        ...(fill ? { fill } : {}),
+        ...(line ? { line } : {}),
+      });
+    }
+  }
+  return members;
 }
 
 /** A picture's adjustment effects → the renderer description: the percent
@@ -766,6 +915,8 @@ export function projectDrawing(value: unknown, ctx: ProjectContext): LayoutDrawi
         }
       : undefined;
   const members: LayoutDrawingMember[] = [];
+  const background = canvasBackgroundMemberOf(group, width, height);
+  if (background) members.push(background);
   walkGroup(
     group,
     0,
@@ -778,6 +929,12 @@ export function projectDrawing(value: unknown, ctx: ProjectContext): LayoutDrawi
     ctx,
     topMirror ? [topMirror] : undefined,
   );
+  if (members.length === (background ? 1 : 0)) {
+    const fallbackMembers = vmlFallbackMembersOf(group);
+    if (fallbackMembers.length > 0) members.push(...fallbackMembers);
+  }
+  const whole = canvasWholeMemberOf(group, width, height);
+  if (whole) members.push(whole);
   return {
     anchor,
     width,
@@ -1361,37 +1518,8 @@ export function projectVmlInline(
       });
       continue;
     }
-    const weight = Number(/^([\d.]+)pt$/.exec(str(leaf.strokeweight) ?? "")?.[1] ?? 1);
-    const line =
-      leaf.stroked === false
-        ? undefined
-        : ({
-            px: ptToPx(weight),
-            color: str(leaf.strokecolor)?.replace(/^#/, ""),
-          } satisfies LayoutDrawingLine);
-    const fill =
-      leaf.filled === false || !str(leaf.fillcolor)
-        ? undefined
-        : str(leaf.fillcolor)!.replace(/^#/, "");
-    const preset =
-      shapeType === "oval"
-        ? "ellipse"
-        : shapeType === "roundrect"
-          ? "roundRect"
-          : shapeType === "rect" || shapeType === "shape"
-            ? "rect"
-            : undefined;
-    if (shapeType === "line") {
-      members.push({ kind: "path", ...common, d: linePathData(width, height), line });
-    } else {
-      members.push({
-        kind: "shape",
-        ...common,
-        ...(preset ? { preset } : {}),
-        ...(fill ? { fill } : {}),
-        ...(line ? { line } : {}),
-      });
-    }
+    const member = vmlPaint(shapeType, leaf, common);
+    if (member) members.push(member);
   }
   return members.length > 0 && widthPx > 0 && heightPx > 0
     ? { widthPx, heightPx, members }
@@ -1399,9 +1527,211 @@ export function projectVmlInline(
 }
 
 function commaPair(value: unknown): [number, number] | undefined {
-  if (typeof value !== "string") return undefined;
-  const [left, right] = value.split(",").map(Number);
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const [left, right] = String(value)
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
   return Number.isFinite(left) && Number.isFinite(right) ? [left, right] : undefined;
+}
+
+function vmlPoint(value: unknown): [number, number] | undefined {
+  if (typeof value !== "string") return undefined;
+  const pair = value
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  return pair.length === 2 && pair.every(Number.isFinite) ? [pair[0]!, pair[1]!] : undefined;
+}
+
+function vmlCoordinateSize(value: unknown): [number, number] {
+  const pair = commaPair(value);
+  return pair && pair[0] !== 0 && pair[1] !== 0 ? pair : [21600, 21600];
+}
+
+function vmlColor(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const color = value.trim().replace(/^#/, "");
+  return /^[\da-f]{6}$/i.test(color) ? color.toUpperCase() : undefined;
+}
+
+function vmlOpacity(value: unknown): number | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = /^\s*(-?[\d.]+)(%)?\s*$/.exec(value);
+  if (!match) return undefined;
+  const amount = Number(match[1]);
+  return Math.max(0, Math.min(1, match[2] ? amount / 100 : amount));
+}
+
+function vmlShadow(value: unknown): LayoutDrawingShadow | undefined {
+  if (!isRecord(value) || value.on === false || value.on === "false" || value.on === "f") {
+    return undefined;
+  }
+  const offset = typeof value.offset === "string" ? value.offset.split(/[\s,]+/) : [];
+  const x =
+    cssLength(offset[0]) ?? (Number.isFinite(Number(offset[0])) ? ptToPx(Number(offset[0])) : 0);
+  const y =
+    cssLength(offset[1]) ?? (Number.isFinite(Number(offset[1])) ? ptToPx(Number(offset[1])) : 0);
+  const color = vmlColor(value.color);
+  const opacity = vmlOpacity(value.opacity);
+  if (!x && !y && !color) return undefined;
+  return { x, y, blur: 0, ...(color ? { color } : {}), ...(opacity == null ? {} : { opacity }) };
+}
+
+function vmlPath(
+  shapeType: string | undefined,
+  leaf: Rec,
+  width: number,
+  height: number,
+  coordinateSize: [number, number],
+  inheritedCoordinateSize: boolean,
+): string | undefined {
+  const [spaceWidth, spaceHeight] = coordinateSize;
+  const sx = width / spaceWidth;
+  const sy = height / spaceHeight;
+  const pointText = (point: [number, number]): string => `${point[0] * sx} ${point[1] * sy}`;
+  if (shapeType === "polyline" && typeof leaf.points === "string") {
+    const points = leaf.points.match(
+      /[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?\s*,\s*[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:e[-+]?\d+)?/gi,
+    );
+    const parsed = points
+      ?.map(vmlPoint)
+      .filter((point): point is [number, number] => point != null);
+    if (parsed && parsed.length > 1) {
+      // Older Word exporters put the canonical 21600-space points in a VML
+      // child even when the group advertises a smaller coordsize. Preserve
+      // that established projection when the points clearly exceed the
+      // inherited coordinate space; valid in-range children still use the
+      // group's coordsize.
+      const maxX = Math.max(...parsed.map(([x]) => Math.abs(x)));
+      const maxY = Math.max(...parsed.map(([, y]) => Math.abs(y)));
+      const effective =
+        inheritedCoordinateSize && (maxX > spaceWidth || maxY > spaceHeight)
+          ? ([21600, 21600] as [number, number])
+          : coordinateSize;
+      const scaled = (point: [number, number]): string =>
+        `${(point[0] / effective[0]) * width} ${(point[1] / effective[1]) * height}`;
+      return `M ${parsed.map(scaled).join(" L ")}`;
+    }
+  }
+  if (shapeType === "curve") {
+    const from = vmlPoint(leaf.from);
+    const control1 = vmlPoint(leaf.control1);
+    const control2 = vmlPoint(leaf.control2);
+    const to = vmlPoint(leaf.to);
+    if (from && control1 && control2 && to) {
+      return `M ${pointText(from)} C ${pointText(control1)} ${pointText(control2)} ${pointText(to)}`;
+    }
+  }
+  if (shapeType === "arc") {
+    const startAngle = num(leaf.startAngle);
+    const endAngle = num(leaf.endAngle);
+    if (startAngle != null && endAngle != null) {
+      const start = (startAngle * Math.PI) / 180;
+      let sweep = ((endAngle - startAngle) * Math.PI) / 180;
+      if (sweep > Math.PI * 2) sweep = Math.PI * 2;
+      if (sweep < -Math.PI * 2) sweep = -Math.PI * 2;
+      const rx = spaceWidth / 2;
+      const ry = spaceHeight / 2;
+      const x = rx + rx * Math.cos(start);
+      const y = ry + ry * Math.sin(start);
+      const segments = arcToSegments(x, y, rx, ry, start, sweep);
+      return `M ${x * sx} ${y * sy}${segments
+        .map(
+          (segment) =>
+            ` C ${segment.c1x * sx} ${segment.c1y * sy} ${segment.c2x * sx} ${segment.c2y * sy} ${segment.x * sx} ${segment.y * sy}`,
+        )
+        .join("")}`;
+    }
+  }
+  return undefined;
+}
+
+function vmlPaint(
+  shapeType: string | undefined,
+  leaf: Rec,
+  common: { x: number; y: number; width: number; height: number },
+  inheritedCoordinateSize?: [number, number],
+): LayoutDrawingMember | undefined {
+  const fillNode = isRecord(leaf.fill) ? leaf.fill : undefined;
+  const strokeNode = isRecord(leaf.stroke) ? leaf.stroke : undefined;
+  const fill =
+    leaf.filled === false ||
+    leaf.filled === "false" ||
+    leaf.filled === "f" ||
+    fillNode?.on === false ||
+    fillNode?.on === "f"
+      ? undefined
+      : vmlColor(fillNode?.color ?? leaf.fillcolor);
+  const fillOpacity = vmlOpacity(fillNode?.opacity ?? leaf.opacity);
+  const strokeWeight = str(strokeNode?.weight ?? leaf.strokeweight);
+  const strokeMatch = /^\s*([\d.]+)(pt|px|in|cm|mm)?\s*$/.exec(strokeWeight ?? "1pt");
+  const strokeValue = Number(strokeMatch?.[1] ?? 1);
+  const strokePx =
+    strokeMatch?.[2] === "px"
+      ? strokeValue
+      : (cssLength(`${strokeValue}${strokeMatch?.[2] ?? "pt"}`) ?? ptToPx(strokeValue));
+  const strokeColor = vmlColor(strokeNode?.color ?? leaf.strokecolor);
+  const line =
+    leaf.stroked === false ||
+    leaf.stroked === "false" ||
+    leaf.stroked === "f" ||
+    strokeNode?.on === false ||
+    strokeNode?.on === "f"
+      ? undefined
+      : ({
+          px: strokePx,
+          ...(strokeColor ? { color: strokeColor } : {}),
+        } satisfies LayoutDrawingLine);
+  const rotation = isRecord(leaf.style) ? num(leaf.style.rotation) : undefined;
+  const shadow = vmlShadow(leaf.shadow);
+  const preset =
+    shapeType === "oval"
+      ? "ellipse"
+      : shapeType === "roundrect"
+        ? "roundRect"
+        : shapeType === "rect" || shapeType === "shape"
+          ? "rect"
+          : undefined;
+  const d = vmlPath(
+    shapeType,
+    leaf,
+    common.width,
+    common.height,
+    leaf.coordsize == null
+      ? (inheritedCoordinateSize ?? [21600, 21600])
+      : vmlCoordinateSize(leaf.coordsize),
+    leaf.coordsize == null && inheritedCoordinateSize != null,
+  );
+  if (d) {
+    return {
+      kind: "path",
+      ...common,
+      d,
+      ...(fill ? { fill, ...(fillOpacity == null ? {} : { opacity: fillOpacity }) } : {}),
+      ...(line ? { line } : {}),
+      ...(shadow ? { shadow } : {}),
+      ...(rotation ? { rotation } : {}),
+    };
+  }
+  if (shapeType === "line") {
+    return {
+      kind: "path",
+      ...common,
+      d: linePathData(common.width, common.height),
+      ...(line ? { line } : {}),
+    };
+  }
+  if (!preset) return undefined;
+  return {
+    kind: "shape",
+    ...common,
+    preset,
+    ...(fill ? { fill, ...(fillOpacity == null ? {} : { opacity: fillOpacity }) } : {}),
+    ...(line ? { line } : {}),
+    ...(shadow ? { shadow } : {}),
+    ...(rotation ? { rotation } : {}),
+  };
 }
 
 /** `v:pict > v:group` → one floating drawing. The group's CSS extent is the
@@ -1473,33 +1803,8 @@ function projectVmlGroup(pict: Rec): LayoutDrawing | undefined {
       });
       continue;
     }
-    const weight = Number(/^([\d.]+)pt$/.exec(str(leaf.strokeweight) ?? "")?.[1] ?? 1);
-    const line =
-      leaf.stroked === false
-        ? undefined
-        : ({
-            px: ptToPx(weight),
-            color: str(leaf.strokecolor)?.replace(/^#/, ""),
-          } satisfies LayoutDrawingLine);
-    const preset =
-      shapeType === "oval"
-        ? "ellipse"
-        : shapeType === "roundrect"
-          ? "roundRect"
-          : shapeType === "rect"
-            ? "rect"
-            : undefined;
-    const fill =
-      leaf.filled === false || !str(leaf.fillcolor)
-        ? undefined
-        : str(leaf.fillcolor)!.replace(/^#/, "");
-    members.push({
-      kind: "shape",
-      ...common,
-      ...(preset ? { preset } : {}),
-      ...(fill ? { fill } : {}),
-      ...(line ? { line } : {}),
-    });
+    const member = vmlPaint(shapeType, leaf, common, vmlCoordinateSize(group.coordsize));
+    if (member) members.push(member);
   }
   if (members.length === 0) return undefined;
   return {

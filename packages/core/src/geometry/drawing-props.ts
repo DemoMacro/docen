@@ -296,8 +296,10 @@ function shadowOf(v: Rec): LayoutDrawingShadow | undefined {
   const dist = num(v.distance);
   const dir = num(v.direction) ?? 0;
   const blur = num(v.blurRadius);
-  const x = dist != null ? Math.cos((dir * Math.PI) / 180) * emuToPx(dist) : 0;
-  const y = dist != null ? Math.sin((dir * Math.PI) / 180) * emuToPx(dist) : 0;
+  const rawX = dist != null ? Math.cos((dir * Math.PI) / 180) * emuToPx(dist) : 0;
+  const rawY = dist != null ? Math.sin((dir * Math.PI) / 180) * emuToPx(dist) : 0;
+  const x = Math.abs(rawX) < 1e-9 ? 0 : rawX;
+  const y = Math.abs(rawY) < 1e-9 ? 0 : rawY;
   const color = colorOf(v.color);
   const alpha = isRecord(v.color) ? num((v.color.transforms as Rec | undefined)?.alpha) : undefined;
   if (!x && !y && !blur && !color) return undefined;
