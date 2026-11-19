@@ -420,6 +420,20 @@ export function writeSlideNotes(slide: SlideOptions, text: string): void {
   else delete slide.notes;
 }
 
+export function slideNotesChangeOf(
+  slide: SlideOptions,
+  text: string,
+): { before: string; after: string } | null {
+  const before = slideNotesOf(slide);
+  return before === text ? null : { before, after: text };
+}
+
+export function nextSlideSizeOf(size: PresentationOptions["size"]): PresentationOptions["size"] {
+  if (size === "16:9") return "4:3";
+  if (size === "4:3" || size === undefined) return "16:9";
+  return size;
+}
+
 const emu = (px: number): number => Math.round(px * EMU_PER_PX);
 
 /** A centered text-box shape for a slide of the given size — white fill and

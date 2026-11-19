@@ -112,11 +112,13 @@ import {
   setRunFont,
   setRunSize,
   slideNotesOf,
+  slideNotesChangeOf,
   toggleBullet,
   toggleNumbering,
   toggleRunFlag,
   toggleRunStyle,
   writeSlideNotes,
+  nextSlideSizeOf,
   THEME_PRESETS,
   variantSchemesOf,
   resetSlidePlaceholders,
@@ -135,8 +137,9 @@ import {
 import { MediaPlayer, type MediaPlayback } from "./media-player";
 import { TABLE_STYLE_IDS, tableDesignTab, tableLayoutTab } from "./ribbon";
 import { ANIMATION_PRESETS, presentationRibbonTabs, TRANSITION_PRESETS } from "./ribbon";
+import { findShowAnimationSource } from "./show-animation";
 import { hasVisibleSlideAfter, visibleSlideAt } from "./show-navigation";
-import { changedSlides } from "./slide-diff";
+import { changedSlides, memberBatches } from "./slide-diff";
 import {
   paintSlideDeck,
   SLIDE_GAP_PX,
@@ -784,6 +787,7 @@ class DocenPresentation extends AddinHost {
   /** DocenHost surface: the editable deck is plain, structured JSON. A copy
    *  keeps host-side mutation from bypassing the editor's history/rendering. */
   getContent(): PresentationOptions | null {
+    this.#commitNotes();
     return this.#presJson ? structuredClone(this.#presJson) : null;
   }
 
@@ -796,6 +800,7 @@ class DocenPresentation extends AddinHost {
   /** Generate the current model for a host that owns persistence. */
   async savePresentation(): Promise<Uint8Array> {
     if (!this.#presJson) throw new Error("No presentation is open");
+    this.#commitNotes();
     this.#exitTextEditing(true);
     return generatePresentation(this.#presJson, { type: "uint8array" });
   }
@@ -3599,8 +3604,9 @@ class DocenPresentation extends AddinHost {
   #toggleSlideSize(): void {
     const presJson = this.#presJson;
     if (!presJson) return;
-    const before = presJson.size ?? "16:9";
-    const after = before === "16:9" ? "4:3" : "16:9";
+    const before = presJson.size;
+    const after = nextSlideSizeOf(before);
+    if (after === before) return;
     presJson.size = after;
     this.#pushEdit({
       undo: () => {
@@ -3821,19 +3827,19 @@ class DocenPresentation extends AddinHost {
    *  one reversible edit. */
   #commitNotes(): void {
     const slide = this.#presJson?.slides?.[this.#notesSlideIndex];
+    const pane = this.notesPane;
     const editor = this.notesEditor;
-    if (!slide || !editor) return;
-    const before = slideNotesOf(slide);
-    const after = editor.value;
-    if (after === before) return;
-    writeSlideNotes(slide, after);
+    if (!slide || !pane || pane.hidden || !editor) return;
+    const change = slideNotesChangeOf(slide, editor.value);
+    if (!change) return;
+    writeSlideNotes(slide, change.after);
     this.#pushEdit({
       undo: () => {
-        writeSlideNotes(slide, before);
+        writeSlideNotes(slide, change.before);
         this.#syncNotesPane(this.#notesSlideIndex);
       },
       redo: () => {
-        writeSlideNotes(slide, after);
+        writeSlideNotes(slide, change.after);
         this.#syncNotesPane(this.#notesSlideIndex);
       },
     });
@@ -4491,29 +4497,53 @@ class DocenPresentation extends AddinHost {
     )
       return;
     const hits = slideHits(this.#selectableSlide(index) ?? {});
-    const inBox = (box: Box, x: number, y: number): boolean =>
-      x >= box.x - 1 && x <= box.x + box.width + 1 && y >= box.y - 1 && y <= box.y + box.height + 1;
+    const batches = memberBatches(this.#pres?.slides[index]?.members ?? []);
     const targetsFor = (entry: SlideAnimation): ShowAnimationTarget | null => {
-      const child = entry.shapeId
-        ? slide.children?.find((item) => {
-            const surface = nonVisualOf(item);
-            return surface !== null && "id" in surface && surface.id === entry.shapeId;
-          })
-        : undefined;
-      const hit = child
-        ? hits.find((candidate) => slide.children?.[candidate.child] === child)
-        : entry.shapeName
-          ? hits.find((candidate) => {
-              const source = slide.children?.[candidate.child];
-              return source !== undefined && nonVisualOf(source)?.name === entry.shapeName;
-            })
-          : undefined;
-      if (!hit) return null;
-      const elements = slideGroup.children.filter(
-        // An unpainted element carries no position — NaN fails the box test.
-        (member, position) => position > 0 && inBox(hit.box, member.x ?? NaN, member.y ?? NaN),
+      const source = findShowAnimationSource(slide.children ?? [], entry);
+      if (!source) return null;
+      const root = slide.children?.[source.rootIndex];
+      if (!root) return null;
+      let box: Box;
+      if (source.path.length) {
+        const hit = memberByPath(root, source.path);
+        if (!hit) return null;
+        box = { x: hit.x, y: hit.y, width: hit.width, height: hit.height };
+      } else {
+        const hit = hits.find((candidate) => candidate.child === source.rootIndex);
+        if (!hit) return null;
+        box = hit.box;
+      }
+      const batchIndex = batches.findIndex((batch) =>
+        batch.some((member) => member.sourceChildIndex === source.rootIndex),
       );
-      return { entry, box: hit.box, elements };
+      const batchGroup =
+        batchIndex >= 0 ? (slideGroup.children[batchIndex + 1] as IGroup) : undefined;
+      if (!batchGroup) return null;
+      const isGroup = "group" in source.child;
+      const targetPrefix = `show-animation:${source.path.join(".")}`;
+      const elements = batchGroup.children.filter((member) => {
+        const name = (member as IGroup).name;
+        return (
+          typeof name === "string" &&
+          (isGroup
+            ? name === targetPrefix || name.startsWith(`${targetPrefix}.`)
+            : name === targetPrefix)
+        );
+      });
+      if (elements.length > 0) return { entry, box, elements };
+      const contained = batchGroup.children.filter((member) => {
+        const x = member.x ?? NaN;
+        const y = member.y ?? NaN;
+        const width = (member as ILeaf).width ?? NaN;
+        const height = (member as ILeaf).height ?? NaN;
+        return (
+          x >= box.x - 1 &&
+          y >= box.y - 1 &&
+          x + width <= box.x + box.width + 1 &&
+          y + height <= box.y + box.height + 1
+        );
+      });
+      return { entry, box, elements: contained };
     };
     const isChained = (entry: SlideAnimation): boolean =>
       entry.trigger === "withPrevious" || entry.trigger === "afterPrevious";

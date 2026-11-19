@@ -39,7 +39,7 @@ function paintMemberBatch(
 ): void {
   const group = new Group();
   slideGroup.addAt(group, at ?? slideGroup.children.length);
-  paintMembers(group, batch, 0, 0, {
+  const context = {
     metrics: browserFontMetrics,
     flow: {
       pageWidthPx: pres.widthPx,
@@ -53,7 +53,29 @@ function paintMemberBatch(
     pageCount: pres.slides.length,
     layer: "body",
     rerender,
-  });
+  } as const;
+  for (let index = 0; index < batch.length;) {
+    const member = batch[index]!;
+    if (!member.childPath) {
+      let end = index + 1;
+      while (end < batch.length && !batch[end]!.childPath) end++;
+      paintMembers(group, batch.slice(index, end), 0, 0, context);
+      index = end;
+      continue;
+    }
+    const path = member.childPath;
+    let end = index + 1;
+    while (
+      end < batch.length &&
+      batch[end]!.childPath?.length === path.length &&
+      batch[end]!.childPath?.every((part, pathIndex) => part === path[pathIndex])
+    )
+      end++;
+    const target = new Group({ name: `show-animation:${path.join(".")}` });
+    group.add(target);
+    paintMembers(target, batch.slice(index, end), 0, 0, context);
+    index = end;
+  }
 }
 
 /** The slide's background → the Leafer fill: solid hex, a linear/radial

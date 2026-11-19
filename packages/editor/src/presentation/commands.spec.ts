@@ -39,6 +39,7 @@ import {
   setRunSize,
   shapeTextOf,
   slideNotesOf,
+  slideNotesChangeOf,
   toggleBullet,
   toggleNumbering,
   toggleRunFlag,
@@ -828,5 +829,11 @@ describe("slide notes", () => {
     expect(slideNotesOf(structured)).toBe("new");
     writeSlideNotes(structured, "");
     expect(slideNotesOf(structured)).toBe("");
+  });
+
+  it("only reports a history change when the editor value differs", () => {
+    const slide: SlideOptions = { notes: "before" };
+    expect(slideNotesChangeOf(slide, "before")).toBeNull();
+    expect(slideNotesChangeOf(slide, "after")).toEqual({ before: "before", after: "after" });
   });
 });
