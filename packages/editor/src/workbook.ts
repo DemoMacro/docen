@@ -1738,7 +1738,7 @@ class DocenWorkbook extends FASTElement {
     if (index === undefined) return undefined;
     const xf = this.#workbook?.cellXfs?.[index];
     if (!xf) return undefined;
-    return {
+    return this.#mergeStyles(this.#styleFromStyleXf(xf.xfId), {
       font: xf.fontId === undefined ? undefined : this.#workbook?.fonts?.[xf.fontId],
       fill: xf.fillId === undefined ? undefined : this.#workbook?.fills?.[xf.fillId],
       border: xf.borderId === undefined ? undefined : this.#workbook?.borders?.[xf.borderId],
@@ -1748,7 +1748,26 @@ class DocenWorkbook extends FASTElement {
       pivotButton: xf.pivotButton,
       applyProtection: xf.applyProtection,
       protection: xf.protection,
-    };
+    });
+  }
+
+  #styleFromStyleXf(index: number | undefined, visited = new Set<number>()): CellStyle | undefined {
+    if (index === undefined || visited.has(index)) return undefined;
+    const xf = this.#workbook?.cellStyleXfs?.[index];
+    if (!xf) return undefined;
+    visited.add(index);
+    return this.#mergeStyles(this.#styleFromStyleXf(xf.xfId, visited), {
+      font:
+        xf.font ?? (xf.fontIdRaw === undefined ? undefined : this.#workbook?.fonts?.[xf.fontIdRaw]),
+      fill: xf.fill,
+      border: xf.border,
+      numFmt: xf.numFmt ?? this.#numberFormatOf(xf.numFmtId),
+      alignment: xf.alignment,
+      quotePrefix: xf.quotePrefix,
+      pivotButton: xf.pivotButton,
+      applyProtection: xf.applyProtection,
+      protection: xf.protection,
+    });
   }
 
   #styleValue(value: CellOptions["style"] | ColumnOptions["style"]): CellStyle | undefined {

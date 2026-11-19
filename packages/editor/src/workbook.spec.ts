@@ -216,6 +216,29 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("inherits cell styles through cell xf references", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      fonts: [],
+      cellStyleXfs: [{ font: { bold: true } }],
+      cellXfs: [{ xfId: 0, numFmtId: 0 }],
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", style: 0 }] }] }],
+    });
+
+    editor.shadowRoot?.querySelector("docen-ribbon")?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "bold" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.style).toMatchObject({
+      font: { bold: false },
+    });
+    editor.remove();
+  });
+
   it("round-trips values and formulas through office-open", async () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
