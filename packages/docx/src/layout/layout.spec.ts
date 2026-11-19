@@ -574,7 +574,9 @@ describe("projectDocument style cascade", () => {
                             shape: {
                               style: { left: 100, top: 200, width: 200, height: 400 },
                               textbox: {
-                                txbxContent: "<w:p><w:r><w:t>first</w:t></w:r></w:p>",
+                                txbxContent:
+                                  "<w:p><w:r><w:t>first</w:t></w:r></w:p>" +
+                                  "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>second</w:t></w:r></w:p>",
                               },
                             },
                           },
@@ -614,11 +616,16 @@ describe("projectDocument style cascade", () => {
     const [textBox, shape, roundRect] = drawing.members;
     expect(textBox).toMatchObject({
       kind: "textBox",
-      nowrap: true,
       x: 0,
       y: 0,
       width: 40,
       height: 53.33333333333333,
+    });
+    if (textBox?.kind !== "textBox") throw new Error("expected textbox member");
+    expect(textBox.blocks).toHaveLength(2);
+    expect(textBox.blocks[1]?.kind === "paragraph" && textBox.blocks[1].inline[0]).toMatchObject({
+      text: "second",
+      style: { bold: true },
     });
     expect(shape).toMatchObject({
       kind: "shape",

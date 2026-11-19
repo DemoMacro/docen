@@ -35,7 +35,7 @@ import type { ProjectContext } from "./context";
 import { isRecord, measureEmu, num, str, type BodyParagraph, type Rec } from "./guards";
 import { metafileMembers, pictureSrc } from "./media";
 import { projectParagraph } from "./paragraph";
-import { vmlTextboxPicture, vmlTexts } from "./vml";
+import { vmlTextBlocks, vmlTextboxPicture } from "./vml";
 
 // ── floating drawings (wpg group runs) ──
 
@@ -1024,6 +1024,25 @@ function cssLength(value: unknown): number | undefined {
   return ptToPx(points);
 }
 
+function vmlTextParagraphs(value: unknown): LayoutParagraph[] {
+  return vmlTextBlocks(value).map(({ runs }) => ({
+    kind: "paragraph",
+    inline: runs.map((run) => ({
+      kind: "text",
+      text: run.text,
+      style: {
+        family: {},
+        sizePx: run.sizePx ?? ptToPx(11),
+        ...(run.bold ? { bold: true } : {}),
+        ...(run.italic ? { italic: true } : {}),
+        ...(run.underline ? { underline: true } : {}),
+        ...(run.color ? { color: run.color } : {}),
+      },
+    })),
+    align: "left",
+  }));
+}
+
 /** The VML shape behind a standalone text container, if one is present. */
 function vmlTextboxShape(value: unknown): Rec | undefined {
   if (!isRecord(value)) return undefined;
@@ -1047,7 +1066,7 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
   const style = isRecord(shape.style) ? shape.style : {};
   const width = cssLength(style.width);
   const height = cssLength(style.height);
-  const texts = vmlTexts(shape);
+  const textBlocks = vmlTextParagraphs(shape);
   const image = vmlTextboxPicture(shape);
   const media = Array.isArray(pict.media)
     ? pict.media.filter((item): item is Rec => isRecord(item))
@@ -1057,7 +1076,7 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
         media.find((item) => item.fileName === image.relationship.replace(/^\{|\}$/g, "")) ?? {},
       )
     : undefined;
-  if (width == null || height == null || (texts.length === 0 && !image)) return undefined;
+  if (width == null || height == null || (textBlocks.length === 0 && !image)) return undefined;
   const preset = isRecord(leaf.oval) ? "ellipse" : isRecord(leaf.roundrect) ? "roundRect" : "rect";
   const member: LayoutDrawingMember = {
     kind: "textBox",
@@ -1100,11 +1119,7 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
             },
           ]
         : []),
-      ...texts.map((text) => ({
-        kind: "paragraph" as const,
-        inline: [{ kind: "text" as const, text, style: { family: {}, sizePx: ptToPx(11) } }],
-        align: "left" as const,
-      })),
+      ...textBlocks,
     ],
   };
   const zIndex = num(style.zIndex);
@@ -1113,7 +1128,7 @@ function projectVmlFloating(pict: Rec): LayoutDrawing | undefined {
   if (wrapType === "square" || wrapType === "through") wrap = "square";
   else if (wrapType === "tight") wrap = "tight";
   else if (wrapType === "topAndBottom") wrap = "topAndBottom";
-  else if (image != null && texts.length === 0) wrap = "topAndBottom";
+  else if (image != null && textBlocks.length === 0) wrap = "topAndBottom";
   return {
     anchor: {
       horizontal: { relative: "column", offsetPx: cssLength(style.marginLeft) ?? 0 },
@@ -1152,7 +1167,6 @@ function projectVmlGroup(pict: Rec): LayoutDrawing | undefined {
   const [extentWidth, extentHeight] = extent;
 
   const members: LayoutDrawingMember[] = [];
-  const textStyle = { family: {}, sizePx: ptToPx(11) };
   for (const child of Array.isArray(group.children) ? group.children : []) {
     if (!isRecord(child)) continue;
     const entry = Object.entries(child).find(
@@ -1188,23 +1202,18 @@ function projectVmlGroup(pict: Rec): LayoutDrawing | undefined {
       width: (childWidth / extentWidth) * width,
       height: (childHeight / extentHeight) * height,
     };
-    const texts = vmlTexts(leaf);
-    if (texts.length > 0) {
+    const textBlocks = vmlTextParagraphs(leaf);
+    if (textBlocks.length > 0) {
       members.push({
         kind: "textBox",
         ...common,
-        nowrap: true,
         insets: {
           left: ptToPx(7.2),
           top: ptToPx(3.6),
           right: ptToPx(7.2),
           bottom: ptToPx(3.6),
         },
-        blocks: texts.map((text) => ({
-          kind: "paragraph" as const,
-          inline: [{ kind: "text" as const, text, style: textStyle }],
-          align: "left" as const,
-        })),
+        blocks: textBlocks,
       });
       continue;
     }
