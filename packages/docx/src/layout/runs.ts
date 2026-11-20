@@ -145,8 +145,54 @@ function evenSplit(text: string): [string, string] {
 
 /** A legacy OLE preview's CSS point size (`9.75pt`) in px. */
 function previewSizePx(value: unknown): number | undefined {
-  const match = /^([\d.]+)pt$/.exec(typeof value === "string" ? value : "");
-  return match ? ptToPx(Number(match[1])) : undefined;
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : undefined;
+  if (typeof value !== "string") return undefined;
+  const match = /^([\d.]+)(px|pt|pc|pi|in|cm|mm)$/.exec(value);
+  if (!match) return undefined;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return undefined;
+  switch (match[2]) {
+    case "px":
+      return amount;
+    case "pt":
+      return ptToPx(amount);
+    case "pc":
+    case "pi":
+      return ptToPx(amount * 12);
+    case "in":
+      return amount * 96;
+    case "cm":
+      return (amount * 96) / 2.54;
+    case "mm":
+      return (amount * 96) / 25.4;
+  }
+}
+
+function previewTypeOf(type: unknown, data: unknown): string {
+  const explicit = str(type)?.toLowerCase();
+  if (explicit) return explicit;
+  if (typeof data === "string" && data.startsWith("data:")) {
+    const comma = data.indexOf(",");
+    const mime = data
+      .slice(5, comma < 0 ? undefined : comma)
+      .split(";")[0]
+      ?.toLowerCase();
+    switch (mime) {
+      case "image/jpeg":
+        return "jpg";
+      case "image/png":
+        return "png";
+      case "image/gif":
+        return "gif";
+      case "image/bmp":
+        return "bmp";
+      case "image/tiff":
+        return "tif";
+      case "image/svg+xml":
+        return "svg";
+    }
+  }
+  return "wmf";
 }
 
 /** Inline content: text runs (rPr resolved over the paragraph default), hard
@@ -562,20 +608,25 @@ export function projectRuns(
       }
       if (isRecord(child.object)) {
         const object = child.object;
-        const data = isRecord(object.iconImage) ? object.iconImage.data : undefined;
+        const iconImage = isRecord(object.iconImage) ? object.iconImage : undefined;
+        const data = iconImage?.data;
+        const type = previewTypeOf(iconImage?.type, data);
         const width = previewSizePx(
           object.width ?? (isRecord(object.style) ? object.style.width : undefined),
         );
         const height = previewSizePx(
           object.height ?? (isRecord(object.style) ? object.style.height : undefined),
         );
-        if (data instanceof Uint8Array && width != null && height != null) {
+        if (
+          (data instanceof Uint8Array || typeof data === "string") &&
+          width != null &&
+          height != null
+        )
           pushPicture({
-            type: "wmf",
+            type,
             data,
             transformation: { width: width * 9525, height: height * 9525 },
           });
-        }
       }
       if (isRecord(child.chart)) {
         // An inline chart paints through the picture box's member replay

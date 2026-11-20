@@ -1311,7 +1311,7 @@ describe("projectDocument style cascade", () => {
     ]);
   });
 
-  it("projects an OLE object's preview image", () => {
+  it("projects an OLE object's raster preview", () => {
     const { blocks } = oneSection(
       doc([
         {
@@ -1321,7 +1321,7 @@ describe("projectDocument style cascade", () => {
                 object: {
                   width: "9.75pt",
                   height: "9pt",
-                  iconImage: { type: "wmf", data: new Uint8Array([1, 2, 3]) },
+                  iconImage: { type: "png", data: new Uint8Array([1, 2, 3]) },
                 },
               },
             ],
@@ -1336,7 +1336,35 @@ describe("projectDocument style cascade", () => {
       kind: "picture",
       widthPx: 13,
       heightPx: 12,
-      src: undefined,
+      src: "data:image/png;base64,AQID",
+    });
+  });
+
+  it("projects string OLE previews with numeric dimensions and a default type", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                object: {
+                  width: 16,
+                  height: 10,
+                  iconImage: { data: "data:image/png;base64,AQID", type: "" },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline[0]).toMatchObject({
+      kind: "picture",
+      widthPx: 16,
+      heightPx: 10,
+      src: "data:image/png;base64,AQID",
     });
   });
 
