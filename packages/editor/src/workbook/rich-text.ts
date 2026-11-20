@@ -77,16 +77,21 @@ function styleOf(
   ) => string,
 ): RichTextStyle {
   const properties = run.properties;
-  const underline = properties?.underline;
-  const strike = properties?.strike;
-  const textDecoration =
-    underline && underline !== "none"
-      ? strike
-        ? "under-delete"
-        : "under"
-      : strike
-        ? "delete"
-        : undefined;
+  const underline =
+    properties?.underline === undefined
+      ? base.textDecoration === "under" || base.textDecoration === "under-delete"
+      : properties.underline !== "none";
+  const strike =
+    properties?.strike ??
+    (base.textDecoration === "delete" || base.textDecoration === "under-delete");
+  const verticalAlign = properties?.vertAlign ?? base.verticalAlign;
+  const textDecoration = underline
+    ? strike
+      ? "under-delete"
+      : "under"
+    : strike
+      ? "delete"
+      : undefined;
   return {
     fontSize: properties?.size === undefined ? base.fontSize : (properties.size * 4) / 3,
     fontFamily: properties?.font ?? base.fontFamily,
@@ -96,9 +101,7 @@ function styleOf(
       properties?.italic === undefined ? base.fontStyle : properties.italic ? "italic" : "normal",
     fill: properties?.color ? colorOf(properties.color, base.fill) : base.fill,
     ...(textDecoration ? { textDecoration } : {}),
-    ...(properties?.vertAlign === "superscript" || properties?.vertAlign === "subscript"
-      ? { verticalAlign: properties.vertAlign }
-      : {}),
+    ...(verticalAlign === "superscript" || verticalAlign === "subscript" ? { verticalAlign } : {}),
   };
 }
 

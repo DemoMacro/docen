@@ -65,4 +65,25 @@ describe("richTextLinesOf", () => {
       textDecoration: "delete",
     });
   });
+
+  it("inherits cell decorations but respects an explicit run reset", () => {
+    const lines = richTextLinesOf(
+      [{ text: "inherited" }, { text: " reset", properties: { underline: "none", strike: false } }],
+      { ...base, textDecoration: "under-delete", verticalAlign: "subscript" },
+      200,
+      false,
+      (_color, fallback) => fallback,
+      (text, style) => text.length * style.fontSize,
+    );
+
+    expect(lines[0]?.segments).toEqual([
+      expect.objectContaining({
+        text: "inherited",
+        textDecoration: "under-delete",
+        verticalAlign: "subscript",
+      }),
+      expect.objectContaining({ text: " reset", verticalAlign: "subscript" }),
+    ]);
+    expect(lines[0]?.segments[1]).not.toHaveProperty("textDecoration");
+  });
 });

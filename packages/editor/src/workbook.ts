@@ -1618,7 +1618,20 @@ class DocenWorkbook extends FASTElement {
             fontWeight: style?.font?.bold ? "bold" : "normal",
             fontStyle: style?.font?.italic ? "italic" : "normal",
             fill: cell.formula ? "#215e9b" : (hyperlinkColor ?? this.#textColorOf(style)),
-            ...(hyperlink && !style?.font?.underline ? { textDecoration: "under" as const } : {}),
+            ...(style?.font?.underline || style?.font?.strike
+              ? {
+                  textDecoration: style.font.underline
+                    ? style.font.strike
+                      ? "under-delete"
+                      : "under"
+                    : "delete",
+                }
+              : hyperlink && !style?.font?.underline
+                ? { textDecoration: "under" as const }
+                : {}),
+            ...(style?.font?.vertAlign === "superscript" || style?.font?.vertAlign === "subscript"
+              ? { verticalAlign: style.font.vertAlign }
+              : {}),
           };
           const lines = richTextLinesOf(
             richText.runs,
