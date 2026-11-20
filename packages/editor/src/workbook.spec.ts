@@ -459,6 +459,65 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("inserts a chart from the selected range and preserves its data", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Month" },
+                { reference: "B1", value: "Sales" },
+              ],
+            },
+            {
+              rowNumber: 2,
+              cells: [
+                { reference: "A2", value: "Jan" },
+                { reference: "B2", value: 10 },
+              ],
+            },
+            {
+              rowNumber: 3,
+              cells: [
+                { reference: "A3", value: "Feb" },
+                { reference: "B3", value: 20 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1:B3";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    editor.shadowRoot?.querySelector("docen-ribbon")?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "insert-chart" },
+      }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.charts?.[0]).toMatchObject({
+      type: "column",
+      categories: ["Jan", "Feb"],
+      series: [{ name: "Sales", values: [10, 20] }],
+    });
+    const reopened = await parseWorkbook(await generateWorkbook(editor.getContent()!));
+    expect(reopened.worksheets?.[0]?.charts?.[0]).toMatchObject({
+      type: "column",
+      categories: ["Jan", "Feb"],
+      series: [{ name: "Sales", values: [10, 20] }],
+    });
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.charts).toBeUndefined();
+    editor.remove();
+  });
+
   it("inserts functions into the cell editor", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

@@ -940,6 +940,9 @@ class DocenWorkbook extends FASTElement {
       case "insert-shape":
         if (detail.value === "rect" || detail.value === "ellipse") this.#insertShape(detail.value);
         break;
+      case "insert-chart":
+        this.#insertChart();
+        break;
       case "insert-function":
         if (detail.value) this.#insertFunction(detail.value);
         break;
@@ -1613,6 +1616,57 @@ class DocenWorkbook extends FASTElement {
         outline: { width: "1pt", color: "808080" },
       },
       name: geometry === "rect" ? "Rectangle" : "Oval",
+    });
+    const after = structuredClone(sheet);
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: position,
+      nextSelected: position,
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #insertChart(): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const range = this.#selectionRange();
+    const hasCategoryColumn = range.endColumn > range.startColumn;
+    const firstSeriesColumn = hasCategoryColumn ? range.startColumn + 1 : range.startColumn;
+    const categories = hasCategoryColumn
+      ? Array.from({ length: range.endRow - range.startRow }, (_, index) =>
+          this.#displayOf(this.#cellOf(sheet, range.startRow + index + 1, range.startColumn)),
+        )
+      : undefined;
+    const series: Array<{ name: string; values: Array<number | null> }> = [];
+    for (let column = firstSeriesColumn; column <= range.endColumn; column++) {
+      const values = Array.from({ length: range.endRow - range.startRow }, (_, index) => {
+        const cell = this.#cellOf(sheet, range.startRow + index + 1, column);
+        return typeof cell.value === "number" ? cell.value : null;
+      });
+      if (values.every((value) => value === null)) continue;
+      series.push({
+        name: this.#displayOf(this.#cellOf(sheet, range.startRow, column)),
+        values,
+      });
+    }
+    if (series.length === 0) return;
+    const position = { ...this.#selected };
+    const before = structuredClone(sheet);
+    (sheet.charts ??= []).push({
+      type: "column",
+      col: position.column,
+      row: position.row,
+      toCol: Math.min(MAX_COLUMNS, position.column + 6),
+      toRow: Math.min(MAX_ROWS, position.row + 14),
+      ...(categories ? { categories } : {}),
+      series,
+      title: "Chart",
+      showLegend: series.length > 1,
     });
     const after = structuredClone(sheet);
     this.#history.push({

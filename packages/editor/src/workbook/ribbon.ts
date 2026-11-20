@@ -250,7 +250,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
               event: "insert-chart",
               icon: "chart",
               label: "Chart",
-              disabled: true,
             },
           ]),
         ],
