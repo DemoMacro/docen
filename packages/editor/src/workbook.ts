@@ -956,6 +956,9 @@ class DocenWorkbook extends FASTElement {
       case "filter":
         if (detail.value) this.#applyFilterCommand(detail.value);
         break;
+      case "remove-duplicates":
+        this.#removeDuplicates();
+        break;
       case "copy":
         this.#copyCells(false);
         break;
@@ -2552,6 +2555,86 @@ class DocenWorkbook extends FASTElement {
     else sheet.sortState = sortState;
     const after = structuredClone(sheet);
     if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#recalculate(true);
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #removeDuplicates(): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const selection = this.#selectionRange();
+    const selected =
+      selection.startRow === selection.endRow && selection.startColumn === selection.endColumn
+        ? (this.#usedRangeContaining(sheet, this.#selected) ?? selection)
+        : selection;
+    if (selected.startRow >= selected.endRow) return;
+    const reference = `${this.#referenceOf(selected.startRow, selected.startColumn)}:${this.#referenceOf(selected.endRow, selected.endColumn)}`;
+    const table = (sheet.tables ?? []).find((item) => item.ref === reference);
+    const hasHeader = table ? table.headerRowCount !== 0 : selected.startRow === 1;
+    const dataStart = hasHeader ? selected.startRow + 1 : selected.startRow;
+    if (dataStart > selected.endRow) return;
+
+    const sourceRows = Array.from({ length: selected.endRow - dataStart + 1 }, (_, index) => {
+      const rowNumber = dataStart + index;
+      return {
+        rowNumber,
+        cells: Array.from(
+          { length: selected.endColumn - selected.startColumn + 1 },
+          (_, columnIndex) => {
+            const column = selected.startColumn + columnIndex;
+            const cell = this.#findCell(sheet, rowNumber, column);
+            return cell
+              ? structuredClone(cell)
+              : { reference: this.#referenceOf(rowNumber, column) };
+          },
+        ),
+      };
+    });
+    const seen = new Set<string>();
+    const uniqueRows = sourceRows.filter((row) => {
+      const key = row.cells
+        .map((cell) => this.#displayOf(cell).trim().toLocaleLowerCase())
+        .join("\u001f");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (uniqueRows.length === sourceRows.length) return;
+
+    const before = structuredClone(sheet);
+    for (let index = 0; index < sourceRows.length; index += 1) {
+      const targetRow = dataStart + index;
+      const source = uniqueRows[index];
+      for (let columnIndex = 0; columnIndex < sourceRows[index]!.cells.length; columnIndex += 1) {
+        const column = selected.startColumn + columnIndex;
+        const target = this.#findCell(sheet, targetRow, column);
+        const cell = source
+          ? structuredClone(source.cells[columnIndex]!)
+          : { reference: this.#referenceOf(targetRow, column) };
+        if (source) {
+          cell.reference = this.#referenceOf(targetRow, column);
+          if (cell.formula !== undefined)
+            cell.formula = shiftFormula(cell.formula, targetRow - source.rowNumber, 0);
+        }
+        if (target) this.#restoreCell(target, cell);
+        else if (source && this.#entryOf(cell).trim() !== "") {
+          const created = this.#cellAt(sheet, targetRow, column);
+          this.#restoreCell(created, cell);
+        }
+      }
+    }
+    const after = structuredClone(sheet);
     this.#history.push({
       kind: "worksheet",
       sheet,

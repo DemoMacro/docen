@@ -397,7 +397,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             event: "remove-duplicates",
             icon: "table-delete",
             label: "Remove duplicates",
-            disabled: true,
           },
         ],
       },

@@ -189,6 +189,64 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("removes duplicate worksheet rows and shifts relative formulas", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Name" },
+                { reference: "B1", value: "Total" },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A2", value: "Alice" },
+                { reference: "B2", formula: "SUM(1,2)", value: 3 },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A3", value: "Alice" },
+                { reference: "B3", formula: "SUM(1,2)", value: 3 },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A4", value: "Bob" },
+                { reference: "B4", formula: "B3+1", value: 4 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "A1";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    root.dispatchEvent(new CustomEvent("command", { detail: { event: "remove-duplicates" } }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells).toEqual([
+      { reference: "A2", value: "Alice" },
+      { reference: "B2", formula: "SUM(1,2)", value: 3 },
+    ]);
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[2]?.cells).toEqual([
+      { reference: "A3", value: "Bob" },
+      { reference: "B3", formula: "B2+1", value: 4 },
+    ]);
+
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows).toHaveLength(4);
+    root.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[2]?.cells?.[0]?.value).toBe("Bob");
+    editor.remove();
+  });
+
   it("writes worksheet page layout settings and includes them in history", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
