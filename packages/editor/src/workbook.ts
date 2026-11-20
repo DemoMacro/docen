@@ -3381,7 +3381,7 @@ class DocenWorkbook extends FASTElement {
               : selected
                 ? "#7db7e8"
                 : this.#gridlines
-                  ? this.#borderColorOf(style)
+                  ? this.#borderColorOf()
                   : "#ffffff",
             strokeWidth: active ? 2 : selected ? 1 : this.#gridlines ? 1 : 0,
           }),
@@ -4335,8 +4335,8 @@ class DocenWorkbook extends FASTElement {
     return hasBackgroundImage ? "transparent" : "#ffffff";
   }
 
-  #borderColorOf(style: CellStyle | undefined): string {
-    return this.#colorOf(style?.border?.bottom?.color, "#e2e5e9");
+  #borderColorOf(): string {
+    return "#e2e5e9";
   }
 
   #textColorOf(style: CellStyle | undefined): string {
