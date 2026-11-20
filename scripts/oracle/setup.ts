@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import sourceManifest from "./sources.json";
+import { sparseCheckoutPattern } from "./sparse";
 
 interface CorpusSource {
   id: string;
@@ -60,7 +61,11 @@ function officeFiles(destination: string, treeish: string): string[] {
 function materializeSparseCorpus(destination: string, treeish: string): void {
   if (!isSparseCheckout(destination)) return;
   const files = officeFiles(destination, treeish);
-  git(["sparse-checkout", "set", "--no-cone", "--stdin"], destination, files.join("\n"));
+  git(
+    ["sparse-checkout", "set", "--no-cone", "--stdin"],
+    destination,
+    files.map(sparseCheckoutPattern).join("\n"),
+  );
   const missing = files.filter((file) => !fs.existsSync(path.join(destination, file)));
   if (missing.length > 0) {
     throw new Error(`corpus checkout is incomplete: ${missing.length} office files missing`);
