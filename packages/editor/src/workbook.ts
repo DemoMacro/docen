@@ -473,6 +473,7 @@ class DocenWorkbook extends FASTElement {
   #smartArtMember: typeof import("@docen/pptx").smartArtMember | null = null;
   #leaferLoading: Promise<void> | null = null;
   #canvasUnavailable = false;
+  #scrollFrame: number | null = null;
   #activeEditor: HTMLInputElement | null = null;
   #gridlines = true;
   #headings = true;
@@ -521,6 +522,9 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="grid"]')
       ?.removeEventListener("scroll", this.#onGridScroll);
+    if (this.#scrollFrame !== null && typeof cancelAnimationFrame === "function")
+      cancelAnimationFrame(this.#scrollFrame);
+    this.#scrollFrame = null;
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.removeEventListener("pointerdown", this.#onCanvasPointerDown);
@@ -827,7 +831,15 @@ class DocenWorkbook extends FASTElement {
   };
 
   #onGridScroll = (): void => {
-    if (this.activeSheet) this.#renderGrid(this.activeSheet);
+    if (this.#scrollFrame !== null) return;
+    if (typeof requestAnimationFrame !== "function") {
+      if (this.activeSheet) this.#renderGrid(this.activeSheet);
+      return;
+    }
+    this.#scrollFrame = requestAnimationFrame(() => {
+      this.#scrollFrame = null;
+      if (this.activeSheet) this.#renderGrid(this.activeSheet);
+    });
   };
 
   #onKeyDown = (event: Event): void => {

@@ -1,11 +1,33 @@
 import { parseWorkbook } from "@office-open/xlsx";
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import DocenWorkbook from "./workbook";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 
 describe("DocenWorkbook", () => {
+  it("coalesces worksheet scroll rendering to one frame", () => {
+    const callbacks: FrameRequestCallback[] = [];
+    const requestFrame = vi.fn((callback: FrameRequestCallback) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+    vi.stubGlobal("requestAnimationFrame", requestFrame);
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+      grid?.dispatchEvent(new Event("scroll"));
+      grid?.dispatchEvent(new Event("scroll"));
+
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+      callbacks[0]?.(0);
+    } finally {
+      editor.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the sparse workbook model unchanged while painting blank cells", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
