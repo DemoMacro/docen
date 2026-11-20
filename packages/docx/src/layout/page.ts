@@ -63,8 +63,9 @@ import { projectTable } from "./table";
 
 // ── section-child dispatch ──
 
-/** One body child → layout block. Unprojectable shapes become placeholder
- *  boxes; zero-height markers (bookmarks) vanish — both OOXML-faithful. */
+/** One body child → layout block. Unsupported shapes become placeholder
+ *  boxes; plain-text alternative chunks become normal flow paragraphs; zero-height
+ *  markers (bookmarks) vanish — both OOXML-faithful. */
 export function projectChild(
   child: SectionChild,
   ctx: ProjectContext,
@@ -74,11 +75,26 @@ export function projectChild(
   if ("toc" in child) return projectToc(child.toc, ctx);
   if ("sdt" in child) return projectSdt(child.sdt, ctx);
   if ("textbox" in child) return projectTextbox(child.textbox, ctx);
+  if ("altChunk" in child) return projectPlainTextAltChunk(child.altChunk, ctx);
   if ("customXml" in child) return projectChildStream(child.customXml, "customXml", ctx);
   if ("bookmarkStart" in child || "bookmarkEnd" in child) return null;
-  // altChunk and rawXml → a labeled box.
+  // Unsupported altChunk formats and rawXml → a labeled box.
   const label = Object.keys(child)[0];
   return { kind: "placeholder", heightPx: PLACEHOLDER_PX, label };
+}
+
+function projectPlainTextAltChunk(
+  chunk: Extract<SectionChild, { altChunk: unknown }>["altChunk"],
+  ctx: ProjectContext,
+): LayoutBlock[] | LayoutBlock {
+  if (chunk.contentType !== "text/plain")
+    return { kind: "placeholder", heightPx: PLACEHOLDER_PX, label: "altChunk" };
+  const text =
+    typeof chunk.data === "string" ? chunk.data : new TextDecoder("utf-8").decode(chunk.data);
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => projectParagraph(line, ctx));
 }
 
 /** Children of a transparent container → plain blocks (recursed through the

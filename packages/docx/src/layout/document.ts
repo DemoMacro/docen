@@ -2,8 +2,10 @@
 // @docen/layout's LayoutDoc. The PERSISTENCE model is the projection source
 // (not the editor's Tiptap JSON subset): every body shape office-open can
 // round-trip reaches the layout engine, and shapes the adapter cannot lay out
-// yet (toc, sdt, textbox, altChunk, customXml, rawXml) become placeholder
-// boxes instead of silently vanishing. Callers chain
+// yet (toc without cached entries, altChunk formats other than plain text,
+// rawXml) become placeholder boxes instead of silently vanishing. Transparent
+// containers and plain-text alternative chunks remain in normal flow. Callers
+// chain
 // Tiptap JSON --compileDocument--> DocumentOptions --this--> LayoutDoc.
 //
 // Zero-DOM discipline is inherited from @docen/layout — this module is

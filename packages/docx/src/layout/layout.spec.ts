@@ -68,6 +68,33 @@ const doc = (
 const oneSection = (doc: DocumentOptions) => projectDocument(doc).sections[0]!;
 
 describe("projectDocument style cascade", () => {
+  it("projects plain-text altChunks as normal flow paragraphs", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          altChunk: {
+            data: new TextEncoder().encode("first\r\nsecond"),
+            contentType: "text/plain",
+            extension: "txt",
+          },
+        },
+      ]),
+    );
+
+    expect(blocks).toHaveLength(2);
+    expect(blocks.every((block) => block.kind === "paragraph")).toBe(true);
+    expect(
+      blocks
+        .filter((block) => block.kind === "paragraph")
+        .map((block) =>
+          block.inline
+            .filter((item) => item.kind === "text")
+            .map((item) => item.text)
+            .join(""),
+        ),
+    ).toEqual(["first", "second"]);
+  });
+
   it("projects transparent inline containers as their visible runs", () => {
     const { blocks } = oneSection(
       doc([
