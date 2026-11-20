@@ -127,12 +127,10 @@ import {
 import { DeckHistory } from "./deck-history";
 import {
   canRotateChild,
-  captureGeometry,
   hitSlide,
   offsetChild,
   rotationOf,
   resizeChild,
-  restoreGeometry,
   rotateChild,
   slideHits,
 } from "./hit-test";
@@ -1385,7 +1383,7 @@ class DocenPresentation extends AddinHost {
         rotation: m.rotation,
       };
     }
-    const hits = slideHits({ children: this.#presJson?.slides?.[sel.slide]?.children ?? [] });
+    const hits = slideHits(this.#selectableSlide(sel.slide) ?? {});
     if (this.#multiSelection && this.#multiSelection.length > 1) {
       const selected = this.#multiSelection
         .map((child) => hits.find((hit) => hit.child === child))
@@ -1427,6 +1425,17 @@ class DocenPresentation extends AddinHost {
     return child ? this.#childAt(child, sel?.member) : undefined;
   }
 
+  /** Materialize inherited placeholder geometry before a source edit. The
+   *  projection supplies the effective position; the source keeps only fields
+   *  that were explicit on the slide until a gesture makes them editable. */
+  #materializeGeometry(child: SlideChild, projected: SlideChild | undefined): void {
+    if (!projected || !("shape" in child) || !("shape" in projected)) return;
+    for (const field of ["x", "y", "width", "height"] as const) {
+      if (child.shape[field] === undefined && projected.shape[field] !== undefined)
+        child.shape[field] = projected.shape[field];
+    }
+  }
+
   /** Select a slide object (or clear). The frame shows the strip-space box. */
   #select(
     sel: { slide: number; child: number; member?: number[] } | null,
@@ -1451,9 +1460,7 @@ class DocenPresentation extends AddinHost {
     anchor: number | null = active,
   ): void {
     const selectable = new Set(
-      slideHits({ children: this.#presJson?.slides?.[slide]?.children ?? [] }).map(
-        (hit) => hit.child,
-      ),
+      slideHits(this.#selectableSlide(slide) ?? {}).map((hit) => hit.child),
     );
     const ordered = [...new Set(children)]
       .filter((child) => selectable.has(child))
@@ -1484,9 +1491,9 @@ class DocenPresentation extends AddinHost {
       const frames =
         this.#multiSelection
           ?.map((child) => {
-            const selected = slideHits({
-              children: this.#presJson?.slides?.[this.#selection!.slide]?.children ?? [],
-            }).find((entry) => entry.child === child);
+            const selected = slideHits(this.#selectableSlide(this.#selection!.slide) ?? {}).find(
+              (entry) => entry.child === child,
+            );
             return selected
               ? {
                   box: {
@@ -2533,18 +2540,18 @@ class DocenPresentation extends AddinHost {
     const sel = this.#selection;
     const child = this.#selectedChild();
     if (!sel || !child) return;
-    const before = captureGeometry(child);
+    const before = structuredClone(child);
+    if (!sel.member)
+      this.#materializeGeometry(child, this.#pres?.slides[sel.slide]?.children?.[sel.child]);
     edit(child);
-    const after = captureGeometry(child);
+    const after = structuredClone(child);
+    const apply = (snapshot: SlideChild): void => {
+      restoreObject(child, snapshot);
+      this.#reproject(sel.slide);
+    };
     this.#pushEdit({
-      undo: () => {
-        restoreGeometry(child, before);
-        this.#reproject(sel.slide);
-      },
-      redo: () => {
-        restoreGeometry(child, after);
-        this.#reproject(sel.slide);
-      },
+      undo: () => apply(before),
+      redo: () => apply(after),
     });
     this.#reproject(sel.slide);
     // Re-frame the overlay on the committed geometry: a member drag displays
@@ -2556,7 +2563,7 @@ class DocenPresentation extends AddinHost {
   #selectionHits(): ReturnType<typeof slideHits> {
     const selection = this.#selection;
     if (!selection || selection.member) return [];
-    const hits = slideHits({ children: this.#presJson?.slides?.[selection.slide]?.children ?? [] });
+    const hits = slideHits(this.#selectableSlide(selection.slide) ?? {});
     return (this.#multiSelection ?? [selection.child])
       .map((child) => hits.find((hit) => hit.child === child))
       .filter((hit): hit is NonNullable<typeof hit> => Boolean(hit));
@@ -2578,7 +2585,11 @@ class DocenPresentation extends AddinHost {
     const hits = this.#selectionHits();
     if (!selected || hits.length !== selected.indexes.length) return;
     const before = selected.indexes.map((index) => structuredClone(selected.children[index]!));
-    for (const hit of hits) edit(selected.children[hit.child]!, hit);
+    for (const hit of hits) {
+      const child = selected.children[hit.child]!;
+      this.#materializeGeometry(child, this.#pres?.slides[selected.slide]?.children?.[hit.child]);
+      edit(child, hit);
+    }
     const after = selected.indexes.map((index) => structuredClone(selected.children[index]!));
     const apply = (snapshot: SlideChild[]): void => {
       selected.indexes.forEach((index, position) =>
