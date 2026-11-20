@@ -2928,6 +2928,10 @@ class DocenWorkbook extends FASTElement {
     const orderedRows = [...renderRows].sort(
       (left, right) => Number(left <= frozenRows) - Number(right <= frozenRows) || left - right,
     );
+    const tableRanges = (sheet.tables ?? []).flatMap((table) => {
+      const range = this.#parseRange(table.ref);
+      return range ? [{ table, range }] : [];
+    });
     const selectedRange = this.#selectionRange();
     const columnHeaderSelected = (column: number): boolean =>
       [selectedRange, ...this.#additionalSelections].some(
@@ -2976,13 +2980,30 @@ class DocenWorkbook extends FASTElement {
           cell,
           this.#styleOf(cell, sheet, row, column),
         );
+        const styledTable = tableRanges.find(({ range: tableRange }) =>
+          this.#mergeContains(tableRange, row, column),
+        );
+        const headerRows = styledTable?.table.headerRowCount ?? 1;
+        const tableHeader =
+          styledTable !== undefined && row < styledTable.range.startRow + headerRows;
+        const tableStripe =
+          styledTable !== undefined &&
+          !tableHeader &&
+          styledTable.table.style?.showRowStripes !== false &&
+          (row - styledTable.range.startRow - headerRows) % 2 === 0;
+        const tableFill = tableHeader ? "#5b9bd5" : tableStripe ? "#deebf7" : undefined;
         tree.add(
           new Rect({
             x,
             y,
             width: cellWidth,
             height: cellHeight,
-            fill: selected ? "#eef6ff" : this.#fillOf(style, backgroundSource !== undefined),
+            fill:
+              selected || style?.fill !== undefined
+                ? selected
+                  ? "#eef6ff"
+                  : this.#fillOf(style, backgroundSource !== undefined)
+                : (tableFill ?? this.#fillOf(style, backgroundSource !== undefined)),
             stroke: active
               ? "#0f6cbd"
               : selected
@@ -3076,7 +3097,10 @@ class DocenWorkbook extends FASTElement {
             fontFamily: style?.font?.font,
             fontWeight: style?.font?.bold ? "bold" : "normal",
             fontStyle: style?.font?.italic ? "italic" : "normal",
-            fill: cell.formula ? "#215e9b" : (hyperlinkColor ?? this.#textColorOf(style)),
+            fill: cell.formula
+              ? "#215e9b"
+              : (hyperlinkColor ??
+                (tableHeader && !style?.font?.color ? "#ffffff" : this.#textColorOf(style))),
             ...(style?.font?.underline || style?.font?.strike
               ? {
                   textDecoration: style.font.underline
@@ -3154,7 +3178,10 @@ class DocenWorkbook extends FASTElement {
                     ? y + Math.max(2, cellHeight - ptToPx(style?.font?.size ?? 11) - 3)
                     : y + 5,
               text,
-              fill: cell.formula ? "#215e9b" : (hyperlinkColor ?? this.#textColorOf(style)),
+              fill: cell.formula
+                ? "#215e9b"
+                : (hyperlinkColor ??
+                  (tableHeader && !style?.font?.color ? "#ffffff" : this.#textColorOf(style))),
               fontSize: ptToPx(style?.font?.size ?? 11),
               fontFamily: style?.font?.font,
               fontWeight: style?.font?.bold ? "bold" : "normal",
