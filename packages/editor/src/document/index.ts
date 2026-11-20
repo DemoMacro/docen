@@ -6575,14 +6575,18 @@ class DocenDocument extends AddinHost<Editor> {
   async #saveAsPdf(): Promise<void> {
     const json = this.getJSON();
     const mode = this.#viewMode();
-    if (mode !== "print") {
-      this.#stage?.setViewMode("print");
-      this.#renderDoc(json);
-    }
-    const shots = (await this.#stage?.printSnapshots()) ?? [];
-    if (mode !== "print") {
-      this.#stage?.setViewMode(mode);
-      this.#renderDoc(this.getJSON());
+    let shots: { width: number; height: number; url: string }[] = [];
+    try {
+      if (mode !== "print") {
+        this.#stage?.setViewMode("print");
+        this.#renderDoc(json);
+      }
+      shots = (await this.#stage?.printSnapshots()) ?? [];
+    } finally {
+      if (mode !== "print") {
+        this.#stage?.setViewMode(mode);
+        this.#renderDoc(this.getJSON());
+      }
     }
     if (shots.length === 0) return;
     const blob = await pagesToPdf(shots);
