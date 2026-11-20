@@ -2082,8 +2082,17 @@ class DocenWorkbook extends FASTElement {
       compact ? columns : undefined,
     );
     this.#clipboard = { range, cells, text, sheet, cut };
-    if (text && typeof navigator !== "undefined" && navigator.clipboard)
-      void navigator.clipboard.writeText(text).catch(() => undefined);
+    const writeText =
+      typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function"
+        ? navigator.clipboard.writeText.bind(navigator.clipboard)
+        : undefined;
+    if (text && writeText) {
+      try {
+        void writeText(text).catch(() => undefined);
+      } catch {
+        // The browser can deny clipboard access before returning a promise.
+      }
+    }
     if (cut) this.#clearSelectedContents();
   }
 
