@@ -12,12 +12,15 @@ import { toLayoutMembers } from "./metafile-members";
 
 const MIME_BY_TYPE: Record<string, string> = {
   jpg: "image/jpeg",
+  jpeg: "image/jpeg",
   png: "image/png",
   gif: "image/gif",
   bmp: "image/bmp",
   tif: "image/tiff",
+  tiff: "image/tiff",
   ico: "image/x-icon",
   svg: "image/svg+xml",
+  webp: "image/webp",
 };
 
 /** WPS-authored svgBlip art names its gradients with NCName-invalid ids
@@ -78,11 +81,12 @@ function encodedDataUrl(mime: string, data: Uint8Array): string {
  *  rasterizer) fall back to the embedded DIB (see wmf-dib.ts). */
 export function pictureSrc(pic: { type?: unknown; data?: unknown }): string | undefined {
   if (typeof pic.type !== "string") return undefined;
-  const mime = MIME_BY_TYPE[pic.type];
+  const type = pic.type.toLowerCase().replace(/^\./, "");
+  const mime = MIME_BY_TYPE[type];
   const { data } = pic;
   if (!mime) {
     if (typeof data === "string" || data instanceof Uint8Array) {
-      return metafileFallback(pic.type, data);
+      return metafileFallback(type, data);
     }
     return undefined;
   }
@@ -166,7 +170,9 @@ export function metafileMembers(
   boxH: number,
   crop?: SourceCrop,
 ): LayoutDrawingMember[] | undefined {
-  if (typeof pic.type !== "string" || MIME_BY_TYPE[pic.type]) return undefined;
+  if (typeof pic.type !== "string") return undefined;
+  const type = pic.type.toLowerCase().replace(/^\./, "");
+  if (MIME_BY_TYPE[type]) return undefined;
   const { data } = pic;
   if (typeof data !== "string" && !(data instanceof Uint8Array)) return undefined;
   const boxKey = `${Math.round(boxW)}x${Math.round(boxH)}${
@@ -179,14 +185,14 @@ export function metafileMembers(
       wmfMembersByIdentity.set(data, byBox);
     }
     if (byBox.has(boxKey)) return byBox.get(boxKey);
-    const value = replayMetafile(pic.type as string, data, boxW, boxH, crop);
+    const value = replayMetafile(type, data, boxW, boxH, crop);
     byBox.set(boxKey, value);
     return value;
   }
-  const key = `${pic.type}:${data.length}:${fingerprintHead(data)}:${boxKey}`;
+  const key = `${type}:${data.length}:${fingerprintHead(data)}:${boxKey}`;
   return wmfMembersOfString(key, () => {
     const bytes = base64ToBytes(data);
-    return bytes ? replayMetafile(pic.type as string, bytes, boxW, boxH, crop) : undefined;
+    return bytes ? replayMetafile(type, bytes, boxW, boxH, crop) : undefined;
   });
 }
 

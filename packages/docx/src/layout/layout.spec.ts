@@ -1368,6 +1368,34 @@ describe("projectDocument style cascade", () => {
     });
   });
 
+  it("accepts Office image extensions when projecting an OLE preview", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                object: {
+                  width: "1in",
+                  height: "0.5in",
+                  iconImage: { data: "AQID", type: "jpeg" },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const para = blocks[0];
+    if (para?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(para.inline[0]).toMatchObject({
+      kind: "picture",
+      widthPx: 96,
+      heightPx: 48,
+      src: "data:image/jpeg;base64,AQID",
+    });
+  });
+
   it("projects an image-only legacy VML textbox without default paint", () => {
     const { blocks } = oneSection(
       doc([
