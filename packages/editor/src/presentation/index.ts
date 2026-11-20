@@ -6,8 +6,8 @@
  * drawing members, and paint them with the shared core painter on a Leafer
  * stage. The title bar drives file I/O (open) and language switching, ribbon
  * commands route through the host, and unwired commands grey out honestly —
- * the same contract as `<docen-document>`. Editing (selection, gestures,
- * engine transactions) rides on this base in later batches.
+ * the same contract as `<docen-document>`. Selection, gestures, text editing,
+ * and reversible deck edits write through the live model before repainting.
  */
 
 import { measureEmu } from "@docen/core/geometry";
@@ -82,7 +82,6 @@ import type { LinkValues } from "../ui/components/workspace/link-dialog";
 import { escapeHtml, presentationStyles, presentationTemplate } from "./chrome";
 import {
   bodyParagraphsOf,
-  childRunEntriesOf,
   cellParagraphsOf,
   cellTextOf,
   mergedCellParagraphsOf,
@@ -125,6 +124,11 @@ import {
   resetSlidePlaceholders,
 } from "./commands";
 import { DeckHistory } from "./deck-history";
+import {
+  replacePresentationText,
+  scanPresentationText,
+  type PresentationTextHit,
+} from "./find-replace";
 import {
   canRotateChild,
   hitSlide,
@@ -355,16 +359,6 @@ function isPresentationOptions(value: unknown): value is PresentationOptions {
   return slides === undefined || Array.isArray(slides);
 }
 
-/** One findable occurrence: the run carrying it, where it sits in the run's
- *  text, and the slide/child the reveal selects. */
-interface FindHit {
-  slide: number;
-  child: number;
-  member?: number[];
-  run: TextRunOptions;
-  start: number;
-}
-
 /** The projected table member's payload as the editor reads it (the layout
  *  type carries `table` as unknown; this is the pptx projection's shape —
  *  see tableMember in @docen/pptx). */
@@ -552,7 +546,7 @@ class DocenPresentation extends AddinHost {
    *  in it — the dialog-level highlight PowerPoint's find keeps. */
   #findQuery = "";
   #findCase = false;
-  #findHits: FindHit[] = [];
+  #findHits: ReturnType<typeof scanPresentationText> = [];
   #findAt = -1;
   /** The slide the notes textarea currently carries (the commit target —
    *  the viewport may move while the session is open). */
@@ -3991,36 +3985,11 @@ class DocenPresentation extends AddinHost {
     return this.shadowRoot?.querySelector("docen-find-replace-dialog") ?? null;
   }
 
-  /** Every occurrence of the query in the deck's live text — shapes' text
-   *  bodies and table cells (the two writable text homes). Matching stays
-   *  within one run; a stretch split across runs is a later batch. */
-  #scanFind(query: string, caseSensitive: boolean): FindHit[] {
-    const needle = caseSensitive ? query : query.toLowerCase();
-    const hits: FindHit[] = [];
-    if (!needle) return hits;
-    this.#presJson?.slides?.forEach((slide, slideIndex) => {
-      (slide.children ?? []).forEach((child, childIndex) => {
-        for (const entry of childRunEntriesOf(child)) {
-          const { run } = entry;
-          const text = run.text ?? "";
-          const hay = caseSensitive ? text : text.toLowerCase();
-          for (
-            let at = hay.indexOf(needle);
-            at >= 0;
-            at = hay.indexOf(needle, at + needle.length)
-          ) {
-            hits.push({
-              slide: slideIndex,
-              child: childIndex,
-              ...(entry.member ? { member: entry.member } : {}),
-              run,
-              start: at,
-            });
-          }
-        }
-      });
-    });
-    return hits;
+  /** Every occurrence of the query in the deck's live text. A paragraph or
+   *  table-cell run group is one searchable text stream; matches never cross
+   *  paragraph or cell boundaries. */
+  #scanFind(query: string, caseSensitive: boolean): PresentationTextHit[] {
+    return scanPresentationText(this.#presJson, query, caseSensitive);
   }
 
   readonly #onFindReplace = (event: Event): void => {
@@ -4068,16 +4037,21 @@ class DocenPresentation extends AddinHost {
     // may have been edited since the scan).
     const needle = caseSensitive ? query : query.toLowerCase();
     const live = this.#findHits[this.#findAt];
-    const text = live?.run.text ?? "";
-    const hay = caseSensitive ? text : text.toLowerCase();
-    if (!live || hay.slice(live.start, live.start + needle.length) !== needle) this.#findAt = 0;
+    const liveText = live
+      ? live.segments
+          .map(({ run, start, length }) => (run.text ?? "").slice(start, start + length))
+          .join("")
+      : "";
+    const liveHay = caseSensitive ? liveText : liveText.toLowerCase();
+    if (!live || liveHay !== needle) this.#findAt = 0;
     const hit = this.#findHits[Math.min(this.#findAt, this.#findHits.length - 1)]!;
     const anchor = { slide: hit.slide, child: hit.child };
-    this.#replaceHits([hit], query, replacement);
+    this.#replaceHits([hit], replacement);
     this.#findHits = this.#scanFind(query, caseSensitive);
     // The cursor continues after the replacement — a query contained in its
     // own replacement must not re-catch the stretch just written.
-    this.#seekFind(anchor, { run: hit.run, until: hit.start + replacement.length });
+    const first = hit.segments[0];
+    if (first) this.#seekFind(anchor, { run: first.run, until: first.start + replacement.length });
   }
 
   /** Replace every occurrence in one undo step. */
@@ -4086,27 +4060,19 @@ class DocenPresentation extends AddinHost {
     if (hits.length === 0) return;
     this.#findQuery = query;
     this.#findCase = caseSensitive;
-    this.#replaceHits(hits, query, replacement);
+    this.#replaceHits(hits, replacement);
     this.#findHits = [];
     this.#findAt = -1;
   }
 
-  /** Write the replacement at each hit (back-to-front, so later starts in the
-   *  same run stay valid) as one reversible edit and repaint the touched
-   *  slides. Only the touched runs are snapshotted — the deck holds media. */
-  #replaceHits(hits: FindHit[], query: string, replacement: string): void {
-    const touched = new Map<TextRunOptions, { before: string; after: string }>();
-    for (const hit of [...hits].reverse()) {
-      const text = hit.run.text ?? "";
-      hit.run.text = text.slice(0, hit.start) + replacement + text.slice(hit.start + query.length);
-      // The first touch of a run records its original text; later touches in
-      // the same run only refresh the result.
-      touched.set(hit.run, { before: touched.get(hit.run)?.before ?? text, after: hit.run.text });
-    }
+  /** Write replacements back-to-front so offsets in a shared run remain valid.
+   *  A cross-run match keeps the first run's formatting for the replacement and
+   *  removes the matched span from the remaining runs. */
+  #replaceHits(hits: PresentationTextHit[], replacement: string): void {
+    const edits = replacePresentationText(hits, replacement);
     const slides = new Set(hits.map((hit) => hit.slide));
-    const edits = [...touched];
     const apply = (side: "before" | "after"): void => {
-      for (const [run, touch] of edits) run.text = touch[side];
+      for (const edit of edits) edit.run.text = edit[side];
       for (const slide of slides) this.#reproject(slide);
     };
     this.#pushEdit({ undo: () => apply("before"), redo: () => apply("after") });
@@ -4123,7 +4089,8 @@ class DocenPresentation extends AddinHost {
     this.#findAt = this.#findHits.findIndex((hit) => {
       if (hit.slide < anchor.slide) return false;
       if (hit.slide === anchor.slide && hit.child < anchor.child) return false;
-      if (except && hit.run === except.run && hit.start < except.until) return false;
+      const first = hit.segments[0];
+      if (except && first?.run === except.run && first.start < except.until) return false;
       return true;
     });
     if (this.#findAt < 0) this.#findAt = this.#findHits.length - 1;
@@ -4131,7 +4098,7 @@ class DocenPresentation extends AddinHost {
     if (hit) this.#revealHit(hit);
   }
 
-  #revealHit(hit: FindHit): void {
+  #revealHit(hit: PresentationTextHit): void {
     this.#select({
       slide: hit.slide,
       child: hit.child,
@@ -6178,8 +6145,7 @@ class DocenPresentation extends AddinHost {
     return body ? runsIn(bodyParagraphsOf(body)) : null;
   }
 
-  /** The selected shape's text body, or null (groups' members are a later
-   *  batch — same rule as the format commands). */
+  /** The selected shape's text body, including a group member selected by path. */
   #selectedShapeBody(): TextBodyOptions | null {
     const child = this.#selectedChild();
     if (!child || !("shape" in child) || !child.shape.textBody) return null;

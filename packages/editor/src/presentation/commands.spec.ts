@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   cellTextOf,
+  childRunGroupsOf,
   childRunEntriesOf,
   mergedCellParagraphsOf,
   deleteTableColumns,
@@ -357,6 +358,42 @@ describe("childRunEntriesOf", () => {
     } as unknown as SlideChild;
 
     expect(childRunEntriesOf(child)).toEqual([{ run, member: [0, 0] }]);
+  });
+});
+
+describe("childRunGroupsOf", () => {
+  it("keeps paragraphs separate while allowing a match to span runs", () => {
+    const first = { text: "cross", bold: true };
+    const second = { text: "run" };
+    const otherParagraph = { text: "crossrun" };
+    const child = {
+      shape: {
+        textBody: {
+          paragraphs: [{ children: [first, second] }, { children: [otherParagraph] }],
+        },
+      },
+    } as unknown as SlideChild;
+
+    expect(childRunGroupsOf(child)).toEqual([
+      [{ run: first }, { run: second }],
+      [{ run: otherParagraph }],
+    ]);
+  });
+
+  it("keeps table cells separate", () => {
+    const first = { text: "left" };
+    const second = { text: "right" };
+    const child = {
+      table: {
+        rows: [
+          {
+            cells: [{ children: [{ children: [first] }] }, { children: [{ children: [second] }] }],
+          },
+        ],
+      },
+    } as unknown as SlideChild;
+
+    expect(childRunGroupsOf(child)).toEqual([[{ run: first }], [{ run: second }]]);
   });
 });
 

@@ -97,12 +97,30 @@ export interface ChildRunEntry {
   member?: number[];
 }
 
-export function childRunEntriesOf(child: SlideChild, member: number[] = []): ChildRunEntry[] {
+export function childRunGroupsOf(child: SlideChild, member: number[] = []): ChildRunEntry[][] {
   if ("group" in child)
     return (child.group.children ?? []).flatMap((nested, index) =>
-      childRunEntriesOf(nested, [...member, index]),
+      childRunGroupsOf(nested, [...member, index]),
     );
-  return childRunsOf(child).map((run) => ({ run, ...(member.length ? { member } : {}) }));
+  if ("shape" in child && child.shape.textBody) {
+    return bodyParagraphsOf(child.shape.textBody).map((paragraph) =>
+      runsOf(paragraph).map((run) => ({ run, ...(member.length ? { member } : {}) })),
+    );
+  }
+  if ("table" in child) {
+    return (child.table.rows ?? []).flatMap((row) =>
+      (row.cells ?? []).flatMap((cell) =>
+        cellParagraphsOf(cell).map((paragraph) =>
+          runsOf(paragraph).map((run) => ({ run, ...(member.length ? { member } : {}) })),
+        ),
+      ),
+    );
+  }
+  return [];
+}
+
+export function childRunEntriesOf(child: SlideChild, member: number[] = []): ChildRunEntry[] {
+  return childRunGroupsOf(child, member).flat();
 }
 
 /** The child's cNvPr surface (name/hidden), including graphic frames. */
