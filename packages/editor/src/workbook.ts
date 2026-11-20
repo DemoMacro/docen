@@ -52,6 +52,26 @@ import { richTextLinesOf, type RichTextStyle } from "./workbook/rich-text";
 import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
 
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
+
+const PICTURE_TYPES = new Map<string, PictureOptions["type"]>([
+  ["image/png", "png"],
+  ["image/jpeg", "jpg"],
+  ["image/gif", "gif"],
+  ["image/webp", "webp"],
+]);
+
+function readFileAsDataURL(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("Unable to read the selected picture"));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Unable to read the selected picture"));
+    reader.readAsDataURL(file);
+  });
+}
+
 const ROW_HEIGHT = 20;
 const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
@@ -626,6 +646,12 @@ const template = html<DocenWorkbook>`
     <docen-status-bar slot="status" message="Open an XLSX workbook" zoom="100"></docen-status-bar>
   </docen-workspace>
   <input data-role="file" type="file" accept=".xlsx" hidden />
+  <input
+    data-role="image-file"
+    type="file"
+    accept="image/png,image/jpeg,image/gif,image/webp"
+    hidden
+  />
 `;
 
 /** `<docen-workbook>` — a workbook editor backed by `WorkbookOptions`. */
@@ -907,6 +933,9 @@ class DocenWorkbook extends FASTElement {
         break;
       case "insert-link":
         this.#openLinkDialog();
+        break;
+      case "insert-picture":
+        this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="image-file"]')?.click();
         break;
       case "insert-function":
         if (detail.value) this.#insertFunction(detail.value);
@@ -1522,10 +1551,48 @@ class DocenWorkbook extends FASTElement {
       }
       return;
     }
+    if (target.dataset.role === "image-file") {
+      const file = target.files?.[0];
+      target.value = "";
+      if (file)
+        void this.#insertPictureFile(file).catch((error: unknown) => this.#showError(error));
+      return;
+    }
     if (target.dataset.role !== "file" || !target.files?.[0]) return;
     void this.openXLSX(target.files[0]).catch((error: unknown) => this.#showError(error));
     target.value = "";
   };
+
+  async #insertPictureFile(file: File): Promise<void> {
+    const sheet = this.activeSheet;
+    const type = PICTURE_TYPES.get(file.type);
+    if (!sheet || !type) return;
+    const position = { ...this.#selected };
+    const data = await readFileAsDataURL(file);
+    const before = structuredClone(sheet);
+    const pictures = (sheet.images ??= []);
+    pictures.push({
+      col: position.column,
+      row: position.row,
+      toCol: Math.min(MAX_COLUMNS, position.column + 3),
+      toRow: Math.min(MAX_ROWS, position.row + 7),
+      data,
+      type,
+      name: file.name || `Picture ${pictures.length + 1}`,
+    });
+    const after = structuredClone(sheet);
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: position,
+      nextSelected: position,
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
+  }
 
   #onFormulaChange = (event: Event): void => {
     const target = event.target;

@@ -234,7 +234,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
               event: "insert-picture",
               icon: "insert-picture",
               label: "Picture",
-              disabled: true,
             },
             {
               type: "menu",

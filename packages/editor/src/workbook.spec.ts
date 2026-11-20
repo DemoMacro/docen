@@ -385,6 +385,46 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("inserts a selected picture and preserves it through XLSX round-trip", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const root = editor.shadowRoot!;
+    const input = root.querySelector<HTMLInputElement>('[data-role="image-file"]')!;
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "logo.png", {
+      type: "image/png",
+    });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await vi.waitFor(() => {
+      expect(editor.getContent()?.worksheets?.[0]?.images).toHaveLength(1);
+    });
+    expect(editor.getContent()?.worksheets?.[0]?.images?.[0]).toMatchObject({
+      col: 1,
+      row: 1,
+      toCol: 4,
+      toRow: 8,
+      name: "logo.png",
+      type: "png",
+    });
+
+    const output = await generateWorkbook(editor.getContent()!);
+    const reopened = await parseWorkbook(output);
+    expect(reopened.worksheets?.[0]?.images?.[0]).toMatchObject({
+      col: 1,
+      row: 1,
+      toCol: 4,
+      toRow: 8,
+      type: "png",
+    });
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.images).toBeUndefined();
+    root.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.images).toHaveLength(1);
+    editor.remove();
+  });
+
   it("inserts functions into the cell editor", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
