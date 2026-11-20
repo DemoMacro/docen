@@ -482,6 +482,22 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("moves PageDown by the visible page at the current zoom", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    Object.defineProperty(grid!, "clientHeight", { configurable: true, value: 400 });
+    editor.setZoom(200);
+
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
+
+    expect(name?.value).toBe("A10");
+    editor.remove();
+  });
+
   it("keeps the recalculate command enabled when its handler is available", () => {
     const controls = JSON.stringify(workbookRibbonTabs());
     expect(controls).toContain('"event":"recalculate"');

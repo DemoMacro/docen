@@ -995,11 +995,22 @@ class DocenWorkbook extends FASTElement {
     } else if (event.key === "PageDown" || event.key === "PageUp") {
       event.preventDefault();
       const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-      const pageRows = Math.max(
-        1,
-        Math.floor((grid?.clientHeight ?? ROW_HEIGHT * 20) / ROW_HEIGHT),
-      );
-      this.#moveSelection(event.key === "PageDown" ? pageRows : -pageRows, 0, event.shiftKey);
+      const sheet = this.activeSheet;
+      if (!grid || !sheet) return;
+      const metrics = this.#metricsOf(sheet);
+      const bounds = this.#boundsOf(sheet);
+      const direction = event.key === "PageDown" ? 1 : -1;
+      const viewport = (grid.clientHeight || ROW_HEIGHT * 20) / (this.#zoom / 100);
+      const offset =
+        metrics.rowY(this.#selected.row) +
+        direction *
+          Math.max(metrics.rowHeight(this.#selected.row), viewport - metrics.headerHeight);
+      const row = this.#indexAtOffset(offset, metrics.rowY, metrics.rowHeight, bounds.rows);
+      if (row === undefined) return;
+      this.#selected = this.#selectionOf({ row, column: this.#selected.column });
+      if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
+      this.#additionalSelections = [];
+      this.#updateSelection();
     } else if (event.key === "F2" || event.key === "Enter") {
       event.preventDefault();
       this.#startCellEdit();
