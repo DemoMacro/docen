@@ -2000,9 +2000,14 @@ class DocenWorkbook extends FASTElement {
       startColumn: Math.min(bounds.startColumn, current.startColumn),
       endColumn: Math.max(bounds.endColumn, current.endColumn),
     }));
-    const rows = this.#selectionAxis(ranges, "row");
-    const columns = this.#selectionAxis(ranges, "column");
-    const compact = this.#completeSelection(ranges, rows, columns);
+    const compactable = ranges.every(
+      (range) =>
+        range.endRow - range.startRow + 1 <= 10_000 &&
+        range.endColumn - range.startColumn + 1 <= 10_000,
+    );
+    const rows = compactable ? this.#selectionAxis(ranges, "row") : [];
+    const columns = compactable ? this.#selectionAxis(ranges, "column") : [];
+    const compact = compactable && this.#completeSelection(ranges, rows, columns);
     const range = compact
       ? { startRow: 1, endRow: rows.length, startColumn: 1, endColumn: columns.length }
       : bounds;
@@ -2823,6 +2828,12 @@ class DocenWorkbook extends FASTElement {
       startColumn: Math.min(bounds.startColumn, current.startColumn),
       endColumn: Math.max(bounds.endColumn, current.endColumn),
     }));
+    if (
+      selectedRows === undefined &&
+      selectedColumns === undefined &&
+      (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1) > 10_000
+    )
+      return "";
     const rows =
       selectedRows ??
       Array.from(
