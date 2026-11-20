@@ -90,7 +90,7 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
-  it("follows worksheet hyperlinks on double-click", () => {
+  it("opens a hyperlink cell for editing on double-click", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -118,6 +118,51 @@ describe("DocenWorkbook", () => {
     });
 
     canvas?.dispatchEvent(new MouseEvent("dblclick", { clientX: 74, clientY: 30 }));
+
+    expect(open).not.toHaveBeenCalled();
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor")?.value).toBe(
+      "Open link",
+    );
+    open.mockRestore();
+    editor.remove();
+  });
+
+  it("follows worksheet hyperlinks with Ctrl+click", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [{ cells: [{ reference: "A1", value: "Open link" }] }],
+          hyperlinks: [{ cell: "A1", url: "https://example.com" }],
+        },
+      ],
+    });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 74,
+        clientY: 30,
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
 
     expect(open).toHaveBeenCalledWith("https://example.com/", "_blank", "noopener,noreferrer");
     open.mockRestore();
@@ -151,7 +196,15 @@ describe("DocenWorkbook", () => {
       toJSON: () => ({}),
     });
 
-    canvas?.dispatchEvent(new MouseEvent("dblclick", { clientX: 74, clientY: 30 }));
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 74,
+        clientY: 30,
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
 
     expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
       "B3",

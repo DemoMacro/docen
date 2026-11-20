@@ -1866,11 +1866,6 @@ class DocenWorkbook extends FASTElement {
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
     this.#headerSelection = null;
-    const hyperlink = this.#hyperlinkOf(cell);
-    if (hyperlink) {
-      this.#followHyperlink(hyperlink);
-      return;
-    }
     this.#selected = this.#selectionOf(cell);
     this.#selectionAnchor = { ...this.#selected };
     this.#additionalSelections = [];
