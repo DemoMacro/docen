@@ -709,6 +709,9 @@ class DocenWorkbook extends FASTElement {
       case "clear-cell":
         this.#writeCell("");
         break;
+      case "auto-sum":
+        this.#autoSum();
+        break;
       case "bold":
         this.#updateSelectedStyle((style) => {
           style.font = { ...style.font, bold: detail.pressed ?? !style.font?.bold };
@@ -1126,6 +1129,30 @@ class DocenWorkbook extends FASTElement {
     this.#discardCellEdit();
     this.#render();
     this.#dispatch("docen:change");
+  }
+
+  #autoSum(): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const { row, column } = this.#selected;
+    const hasEntry = (targetRow: number, targetColumn: number): boolean =>
+      this.#entryOf(this.#cellOf(sheet, targetRow, targetColumn)).trim() !== "";
+
+    let firstRow = row - 1;
+    while (firstRow >= 1 && hasEntry(firstRow, column)) firstRow -= 1;
+    if (firstRow < row - 1) {
+      this.#writeCell(
+        `=SUM(${this.#referenceOf(firstRow + 1, column)}:${this.#referenceOf(row - 1, column)})`,
+      );
+      return;
+    }
+
+    let firstColumn = column - 1;
+    while (firstColumn >= 1 && hasEntry(row, firstColumn)) firstColumn -= 1;
+    if (firstColumn < column - 1)
+      this.#writeCell(
+        `=SUM(${this.#referenceOf(row, firstColumn + 1)}:${this.#referenceOf(row, column - 1)})`,
+      );
   }
 
   #updateSelectedStyle(mutator: (style: CellStyle) => void): void {

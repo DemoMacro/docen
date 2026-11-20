@@ -462,6 +462,77 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("inserts an AutoSum formula for the contiguous values above", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            { cells: [{ reference: "A1", value: 2 }] },
+            { cells: [{ reference: "A2", value: 3 }] },
+          ],
+        },
+      ],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A3";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    editor.shadowRoot?.dispatchEvent(new CustomEvent("command", { detail: { event: "auto-sum" } }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[2]?.cells?.[0]).toMatchObject({
+      reference: "A3",
+      formula: "SUM(A1:A2)",
+      value: 5,
+    });
+    editor.remove();
+  });
+
+  it("uses the contiguous values to the left when there is no data above", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: 2 },
+                { reference: "B1", value: 3 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "C1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    editor.shadowRoot?.dispatchEvent(new CustomEvent("command", { detail: { event: "auto-sum" } }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[2]).toMatchObject({
+      reference: "C1",
+      formula: "SUM(A1:B1)",
+      value: 5,
+    });
+    editor.remove();
+  });
+
+  it("leaves the active cell unchanged when AutoSum has no adjacent entries", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+
+    editor.shadowRoot?.dispatchEvent(new CustomEvent("command", { detail: { event: "auto-sum" } }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows).toBeUndefined();
+    editor.remove();
+  });
+
   it("recalculates dependent cells after editing and undoing a precedent", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

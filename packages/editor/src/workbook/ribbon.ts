@@ -295,7 +295,7 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             label: "Insert function",
             disabled: true,
           },
-          { type: "button", event: "auto-sum", icon: "equation", label: "AutoSum", disabled: true },
+          { type: "button", event: "auto-sum", icon: "equation", label: "AutoSum" },
         ],
       },
       {
