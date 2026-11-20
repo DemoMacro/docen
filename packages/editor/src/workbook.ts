@@ -1749,7 +1749,7 @@ class DocenWorkbook extends FASTElement {
     } else {
       this.#additionalSelections = [];
     }
-    this.#draggingSelection = event.button === 0 && !event.ctrlKey && !event.metaKey;
+    this.#draggingSelection = event.button === 0;
     if (this.#draggingSelection) {
       const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
       if (canvas?.setPointerCapture && event.pointerId !== undefined) {

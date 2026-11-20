@@ -1033,6 +1033,55 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("adds a dragged rectangular range with Ctrl without replacing the first area", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, clientX: 74, clientY: 30, bubbles: true }),
+    );
+    canvas?.dispatchEvent(new MouseEvent("pointerup", { button: 0, bubbles: true }));
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 138,
+        clientY: 50,
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
+    canvas?.dispatchEvent(
+      new MouseEvent("pointermove", {
+        button: 0,
+        buttons: 1,
+        clientX: 202,
+        clientY: 70,
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
+    canvas?.dispatchEvent(new MouseEvent("pointerup", { button: 0, bubbles: true }));
+
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "B2:C3,A1",
+    );
+    editor.remove();
+  });
+
   it("scrolls the worksheet while dragging a selection at a viewport edge", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
