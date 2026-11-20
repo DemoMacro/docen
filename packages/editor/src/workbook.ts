@@ -2007,7 +2007,10 @@ class DocenWorkbook extends FASTElement {
     );
     const rows = compactable ? this.#selectionAxis(ranges, "row") : [];
     const columns = compactable ? this.#selectionAxis(ranges, "column") : [];
-    const compact = compactable && this.#completeSelection(ranges, rows, columns);
+    const compact =
+      compactable &&
+      rows.length * columns.length <= 10_000 &&
+      this.#completeSelection(ranges, rows, columns);
     const range = compact
       ? { startRow: 1, endRow: rows.length, startColumn: 1, endColumn: columns.length }
       : bounds;

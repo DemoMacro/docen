@@ -1717,6 +1717,25 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("skips compact-selection checks when the selected area exceeds the clipboard limit", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "keep" }] }] }],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1:ALL1000";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(() =>
+      canvas?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+      ),
+    ).not.toThrow();
+    editor.remove();
+  });
+
   it("recalculates formula caches through office-open", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
