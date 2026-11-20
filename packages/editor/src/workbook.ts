@@ -2880,10 +2880,15 @@ class DocenWorkbook extends FASTElement {
     const columns = [
       ...new Set([...occupied.values()].flatMap((values) => [...values.keys()])),
     ].sort((left, right) => left - right);
-    if (rows.length * columns.length <= 10_000)
-      return rows
-        .map((row) => columns.map((column) => occupied.get(row)?.get(column) ?? "").join("\t"))
-        .join("\n");
+    const occupiedArea = (rows.at(-1)! - rows[0]! + 1) * (columns.at(-1)! - columns[0]! + 1);
+    if (occupiedArea <= 10_000)
+      return Array.from({ length: rows.at(-1)! - rows[0]! + 1 }, (_, rowIndex) => {
+        const row = rows[0]! + rowIndex;
+        return Array.from(
+          { length: columns.at(-1)! - columns[0]! + 1 },
+          (_, columnIndex) => occupied.get(row)?.get(columns[0]! + columnIndex) ?? "",
+        ).join("\t");
+      }).join("\n");
     return rows
       .map((row) =>
         [...occupied.get(row)!.entries()]

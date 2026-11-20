@@ -1800,6 +1800,44 @@ describe("DocenWorkbook", () => {
     }
   });
 
+  it("preserves empty row and column offsets in sparse full-sheet copies", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Sheet1",
+            rows: [
+              { rowNumber: 1, cells: [{ reference: "A1", value: "first" }] },
+              { rowNumber: 3, cells: [{ reference: "C3", value: "third" }] },
+            ],
+          },
+        ],
+      });
+      const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+      const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+      name!.value = "A1:XFD1048576";
+      name!.dispatchEvent(new Event("change", { bubbles: true }));
+
+      canvas?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+      );
+
+      expect(writeText).toHaveBeenCalledWith("first\t\t\n\t\t\n\t\tthird");
+    } finally {
+      editor.remove();
+      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("copies a full worksheet without expanding every empty coordinate", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
