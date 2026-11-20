@@ -1,4 +1,15 @@
 type JsonObject = Record<string, unknown>;
+export type MathTextPath = Array<string | number>;
+
+export interface MathTextCursor {
+  path: MathTextPath;
+  offset: number;
+}
+
+export interface MathTextEdit {
+  data: string;
+  cursor: MathTextCursor;
+}
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -35,22 +46,37 @@ export function insertMathSymbol(data: string, symbol: string): string | null {
   return JSON.stringify(payload);
 }
 
-function appendToTextSlot(value: unknown, text: string): boolean {
+function textPaths(
+  value: unknown,
+  path: MathTextPath = [],
+  result: MathTextPath[] = [],
+): MathTextPath[] {
   if (Array.isArray(value)) {
-    for (const child of value) if (appendToTextSlot(child, text)) return true;
-    return false;
+    value.forEach((child, index) => textPaths(child, [...path, index], result));
+    return result;
   }
-  if (!isObject(value)) return false;
+  if (!isObject(value)) return result;
   if (typeof value.text === "string") {
-    value.text += text;
-    return true;
+    result.push([...path, "text"]);
+    return result;
   }
-  for (const child of Object.values(value)) if (appendToTextSlot(child, text)) return true;
-  return false;
+  Object.entries(value).forEach(([key, child]) => textPaths(child, [...path, key], result));
+  return result;
 }
 
-/** Inserts keyboard text into the first editable math run without replacing the atom. */
-export function insertMathText(data: string, text: string): string | null {
+function valueAtPath(value: unknown, path: readonly (string | number)[]): unknown {
+  let current = value;
+  for (const segment of path) {
+    if (Array.isArray(current) && typeof segment === "number") current = current[segment];
+    else if (isObject(current) && typeof segment === "string") current = current[segment];
+    else return undefined;
+  }
+  return current;
+}
+
+function mathEquation(
+  data: string,
+): { payload: JsonObject; math: JsonObject; equation: unknown[] } | null {
   let payload: unknown;
   try {
     payload = JSON.parse(data);
@@ -61,8 +87,71 @@ export function insertMathText(data: string, text: string): string | null {
   const math = payload.math;
   const equations = Array.isArray(math.equations) ? math.equations : [[]];
   const equation = Array.isArray(equations[0]) ? equations[0] : [];
-  if (!appendToTextSlot(equation, text)) equation.push({ text });
   equations[0] = equation;
   math.equations = equations;
-  return JSON.stringify(payload);
+  return { payload, math, equation };
+}
+
+function cursorFor(
+  equation: unknown[],
+  cursor: MathTextCursor | undefined,
+): { path: MathTextPath; text: string; offset: number } | null {
+  const paths = textPaths(equation);
+  const path =
+    cursor && typeof valueAtPath(equation, cursor.path) === "string" ? cursor.path : paths[0];
+  if (!path) return null;
+  const text = valueAtPath(equation, path);
+  if (typeof text !== "string") return null;
+  return {
+    path: [...path],
+    text,
+    offset: Math.max(0, Math.min(cursor?.offset ?? text.length, text.length)),
+  };
+}
+
+/** Inserts keyboard text at a tracked MathInput text run without replacing the atom. */
+export function insertMathTextAt(
+  data: string,
+  text: string,
+  cursor?: MathTextCursor,
+): MathTextEdit | null {
+  const parsed = mathEquation(data);
+  if (!parsed) return null;
+  let target = cursorFor(parsed.equation, cursor);
+  if (!target) {
+    parsed.equation.push({ text: "" });
+    target = cursorFor(parsed.equation, undefined);
+  }
+  if (!target) return null;
+  const nextText = target.text.slice(0, target.offset) + text + target.text.slice(target.offset);
+  const parent = valueAtPath(parsed.equation, target.path.slice(0, -1));
+  if (!isObject(parent)) return null;
+  parent.text = nextText;
+  return {
+    data: JSON.stringify(parsed.payload),
+    cursor: { path: target.path, offset: target.offset + text.length },
+  };
+}
+
+/** Deletes the previous code point from a tracked MathInput text run. */
+export function deleteMathTextAt(data: string, cursor?: MathTextCursor): MathTextEdit | null {
+  const parsed = mathEquation(data);
+  if (!parsed) return null;
+  const target = cursorFor(parsed.equation, cursor);
+  if (!target || target.offset === 0) return null;
+  const prefix = Array.from(target.text.slice(0, target.offset));
+  const removed = prefix.pop();
+  if (!removed) return null;
+  const parent = valueAtPath(parsed.equation, target.path.slice(0, -1));
+  if (!isObject(parent)) return null;
+  parent.text = prefix.join("") + target.text.slice(target.offset);
+  return {
+    data: JSON.stringify(parsed.payload),
+    cursor: { path: target.path, offset: target.offset - removed.length },
+  };
+}
+
+/** Inserts keyboard text into the first editable math run. */
+export function insertMathText(data: string, text: string): string | null {
+  return insertMathTextAt(data, text)?.data ?? null;
 }

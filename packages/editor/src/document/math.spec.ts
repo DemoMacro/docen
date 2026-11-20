@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { insertMathSymbol, insertMathText } from "./math";
+import { deleteMathTextAt, insertMathSymbol, insertMathText, insertMathTextAt } from "./math";
 
 describe("equation symbol insertion", () => {
   it("fills empty OMML structure slots in document order", () => {
@@ -51,6 +51,16 @@ describe("equation text insertion", () => {
       insertMathText(JSON.stringify({ math: { equations: [[{ text: "" }]] } }), "x")!,
     );
     expect(result.math.equations).toEqual([[{ text: "x" }]]);
+  });
+
+  it("keeps a cursor in the same run across edits", () => {
+    const first = insertMathTextAt(JSON.stringify({ math: { equations: [[{ text: "" }]] } }), "x");
+    const second = insertMathTextAt(first!.data, "y", first!.cursor);
+    const deleted = deleteMathTextAt(second!.data, second!.cursor);
+
+    expect(JSON.parse(second!.data).math.equations).toEqual([[{ text: "xy" }]]);
+    expect(JSON.parse(deleted!.data).math.equations).toEqual([[{ text: "x" }]]);
+    expect(deleted!.cursor.offset).toBe(1);
   });
 
   it("does not rewrite non-math passthrough data", () => {
