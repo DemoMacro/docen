@@ -2457,6 +2457,22 @@ class DocenPresentation extends AddinHost {
     this.#select(sel);
   }
 
+  #nudgeSelected(direction: "left" | "right" | "up" | "down", step: number): void {
+    const selection = this.#selection;
+    if (!selection || this.#tableSelection) return;
+    const group = selection.member
+      ? this.#presJson?.slides?.[selection.slide]?.children?.[selection.child]
+      : undefined;
+    if (selection.member && (!group || !("group" in group))) return;
+    const dx = direction === "left" ? -step : direction === "right" ? step : 0;
+    const dy = direction === "up" ? -step : direction === "down" ? step : 0;
+    this.#applyGesture((child) => {
+      if (selection.member && group && "group" in group)
+        offsetMemberByPath(group, selection.member, dx, dy);
+      else offsetChild(child, dx, dy);
+    });
+  }
+
   /** The editable array behind the current selection: the slide for a top-level
    *  child, or the nearest group container for a member path. */
   #selectedChildren(): { children: SlideChild[]; index: number } | null {
@@ -6224,6 +6240,18 @@ class DocenPresentation extends AddinHost {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
       return void this.#saveAs("save");
+    }
+    if (
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key) &&
+      this.#selection
+    ) {
+      event.preventDefault();
+      const direction = event.key.slice(5).toLowerCase() as "left" | "right" | "up" | "down";
+      this.#nudgeSelected(direction, event.shiftKey ? 10 : 1);
+      return;
     }
     if ((event.key === "Delete" || event.key === "Backspace") && this.#selection) {
       event.preventDefault();
