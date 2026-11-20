@@ -227,19 +227,15 @@ export function tableMember(
   const declaredHeights = table.rows.map((row) => t.sy * emuOf(row.height));
   const measurer = context.metrics ? new TextMeasurer(context.metrics) : undefined;
   const rowNeed = table.rows.map(() => 0);
-  if (measurer) {
-    for (const origin of origins) {
-      const rules = regionRulesAt(style, origin.row, origin.col, nRows, nCols);
-      const innerWidth = Math.max(
-        1,
-        widths.slice(origin.col, origin.col + origin.spanW).reduce((sum, w) => sum + w, 0) -
-          emuToPx(measureEmu(origin.cell.margins?.left) ?? CELL_INSET_EMU.left) -
-          emuToPx(measureEmu(origin.cell.margins?.right) ?? CELL_INSET_EMU.right),
-      );
-      const blocks = textBlocks(
-        { paragraphs: origin.cell.children, text: origin.cell.text },
-        context,
-      );
+  const blocksByCell = new Map<TableCellOptions, ReturnType<typeof textBlocks>>();
+  const blocksOf = (
+    cell: TableCellOptions,
+    rules: ReturnType<typeof regionRulesAt>,
+  ): ReturnType<typeof textBlocks> => {
+    const cached = blocksByCell.get(cell);
+    if (cached) return cached;
+    const blocks = textBlocks({ paragraphs: cell.children, text: cell.text }, context);
+    if (rules.bold || rules.textColor) {
       for (const block of blocks) {
         if (block.kind !== "paragraph") continue;
         for (const inline of block.inline) {
@@ -249,6 +245,20 @@ export function tableMember(
             inline.style.color = rules.textColor;
         }
       }
+    }
+    blocksByCell.set(cell, blocks);
+    return blocks;
+  };
+  if (measurer) {
+    for (const origin of origins) {
+      const rules = regionRulesAt(style, origin.row, origin.col, nRows, nCols);
+      const innerWidth = Math.max(
+        1,
+        widths.slice(origin.col, origin.col + origin.spanW).reduce((sum, w) => sum + w, 0) -
+          emuToPx(measureEmu(origin.cell.margins?.left) ?? CELL_INSET_EMU.left) -
+          emuToPx(measureEmu(origin.cell.margins?.right) ?? CELL_INSET_EMU.right),
+      );
+      const blocks = blocksOf(origin.cell, rules);
       const need =
         t.sy *
         (stackBlocks(
@@ -353,20 +363,7 @@ export function tableMember(
             right: m(cell.margins?.right, CELL_INSET_EMU.right),
             bottom: m(cell.margins?.bottom, CELL_INSET_EMU.bottom),
           },
-          blocks: (() => {
-            const blocks = textBlocks({ paragraphs: cell.children, text: cell.text }, context);
-            if (!rules.bold && !rules.textColor) return blocks;
-            for (const block of blocks) {
-              if (block.kind !== "paragraph") continue;
-              for (const inline of block.inline) {
-                if (inline.kind !== "text") continue;
-                if (rules.bold && inline.style.bold === undefined) inline.style.bold = true;
-                if (rules.textColor && inline.style.color === undefined)
-                  inline.style.color = rules.textColor;
-              }
-            }
-            return blocks;
-          })(),
+          blocks: blocksOf(cell, rules),
         };
       }),
   }));
