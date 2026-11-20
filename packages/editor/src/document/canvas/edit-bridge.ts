@@ -44,7 +44,13 @@ import { DrawingGestures, type DrawingHit } from "../../drawing";
 import { t } from "../../ui/i18n/localize";
 import { collectListReferences, listLevelStepPatch } from "../extensions/commands";
 import { KEYBOARD_SHORTCUTS } from "../extensions/keymap";
-import { deleteMathTextAt, insertMathTextAt, type MathTextCursor } from "../math";
+import {
+  deleteMathTextAt,
+  deleteMathTextForwardAt,
+  insertMathTextAt,
+  moveMathTextCursor,
+  type MathTextCursor,
+} from "../math";
 import { autocorrectOf } from "./autocorrect";
 import { CaretMap, type TableZone } from "./caret-map";
 import { CellSelection, cellAt, inSameTable } from "./cell-selection";
@@ -2158,6 +2164,23 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
   const deleteForward = (word = false): void => {
     active().editor.commands.command(({ state, dispatch }) => {
       const { selection } = state;
+      if (selection instanceof NodeSelection && selection.node.type.name === "inlinePassthrough") {
+        const edit = deleteMathTextForwardAt(
+          String(selection.node.attrs.data ?? "{}"),
+          mathCursor?.pos === selection.from ? mathCursor.cursor : undefined,
+        );
+        if (edit) {
+          const tr = state.tr.setNodeMarkup(selection.from, undefined, {
+            ...selection.node.attrs,
+            data: edit.data,
+          });
+          tr.setSelection(NodeSelection.create(tr.doc, selection.from) as never);
+          mathCursor = { pos: selection.from, cursor: edit.cursor };
+          dispatch?.(tr.scrollIntoView());
+          return true;
+        }
+        mathCursor = null;
+      }
       if (!selection.empty) {
         dispatch?.(state.tr.deleteSelection());
         return true;
@@ -2718,6 +2741,23 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
     switch (event.key) {
       case "ArrowLeft":
         event.preventDefault();
+        {
+          const selection = active().editor.state.selection;
+          if (
+            selection instanceof NodeSelection &&
+            selection.node.type.name === "inlinePassthrough"
+          ) {
+            const cursor = moveMathTextCursor(
+              String(selection.node.attrs.data ?? "{}"),
+              mathCursor?.pos === selection.from ? mathCursor.cursor : undefined,
+              -1,
+            );
+            if (cursor) {
+              mathCursor = { pos: selection.from, cursor };
+              return;
+            }
+          }
+        }
         if (draw.selected != null) {
           draw.clear();
           draw.place();
@@ -2726,6 +2766,23 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
         break;
       case "ArrowRight":
         event.preventDefault();
+        {
+          const selection = active().editor.state.selection;
+          if (
+            selection instanceof NodeSelection &&
+            selection.node.type.name === "inlinePassthrough"
+          ) {
+            const cursor = moveMathTextCursor(
+              String(selection.node.attrs.data ?? "{}"),
+              mathCursor?.pos === selection.from ? mathCursor.cursor : undefined,
+              1,
+            );
+            if (cursor) {
+              mathCursor = { pos: selection.from, cursor };
+              return;
+            }
+          }
+        }
         if (draw.selected != null) {
           draw.clear();
           draw.place();
@@ -2836,6 +2893,22 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
       case "Tab": {
         event.preventDefault();
         const { from, to, $from } = active().editor.state.selection;
+        const mathSelection = active().editor.state.selection;
+        if (
+          mathSelection instanceof NodeSelection &&
+          mathSelection.node.type.name === "inlinePassthrough"
+        ) {
+          const cursor = moveMathTextCursor(
+            String(mathSelection.node.attrs.data ?? "{}"),
+            mathCursor?.pos === mathSelection.from ? mathCursor.cursor : undefined,
+            event.shiftKey ? -1 : 1,
+            true,
+          );
+          if (cursor) {
+            mathCursor = { pos: mathSelection.from, cursor };
+            break;
+          }
+        }
         // 1. Table navigation: Tab moves to next cell; in the last cell, it inserts a new row below.
         const $cell = cellAt($from);
         if ($cell) {

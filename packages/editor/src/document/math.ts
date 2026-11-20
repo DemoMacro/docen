@@ -151,6 +151,77 @@ export function deleteMathTextAt(data: string, cursor?: MathTextCursor): MathTex
   };
 }
 
+/** Moves through text runs in document order without changing the math tree. */
+export function moveMathTextCursor(
+  data: string,
+  cursor: MathTextCursor | undefined,
+  direction: -1 | 1,
+  skipCurrent = false,
+): MathTextCursor | null {
+  const parsed = mathEquation(data);
+  if (!parsed) return null;
+  const target = cursorFor(parsed.equation, cursor);
+  if (!target) return null;
+  const paths = textPaths(parsed.equation);
+  const pathIndex = paths.findIndex(
+    (path) =>
+      path.length === target.path.length &&
+      path.every((segment, index) => segment === target.path[index]),
+  );
+  if (pathIndex < 0) return null;
+  if (!cursor && skipCurrent) {
+    const adjacentPath = paths[pathIndex + direction];
+    if (!adjacentPath) return null;
+    const adjacentText = valueAtPath(parsed.equation, adjacentPath);
+    if (typeof adjacentText !== "string") return null;
+    return {
+      path: [...adjacentPath],
+      offset: direction > 0 ? 0 : adjacentText.length,
+    };
+  }
+  if (!cursor && direction < 0) target.offset = 0;
+  if (!cursor && direction > 0) target.offset = target.text.length;
+  if (direction < 0 && target.offset > 0) {
+    const prefix = Array.from(target.text.slice(0, target.offset));
+    target.offset -= prefix.at(-1)?.length ?? 0;
+    return { path: target.path, offset: target.offset };
+  }
+  if (direction > 0 && target.offset < target.text.length) {
+    target.offset += Array.from(target.text.slice(target.offset))[0]?.length ?? 0;
+    return { path: target.path, offset: target.offset };
+  }
+  const nextIndex = pathIndex + direction;
+  const nextPath = paths[nextIndex];
+  if (!nextPath) return cursor ? null : { path: target.path, offset: target.offset };
+  const nextText = valueAtPath(parsed.equation, nextPath);
+  if (typeof nextText !== "string") return null;
+  return {
+    path: [...nextPath],
+    offset: direction > 0 ? 0 : nextText.length,
+  };
+}
+
+/** Deletes the next code point from a tracked MathInput text run. */
+export function deleteMathTextForwardAt(
+  data: string,
+  cursor?: MathTextCursor,
+): MathTextEdit | null {
+  const parsed = mathEquation(data);
+  if (!parsed) return null;
+  const target = cursorFor(parsed.equation, cursor);
+  if (!target || target.offset >= target.text.length) return null;
+  const removed = Array.from(target.text.slice(target.offset))[0];
+  if (!removed) return null;
+  const parent = valueAtPath(parsed.equation, target.path.slice(0, -1));
+  if (!isObject(parent)) return null;
+  parent.text =
+    target.text.slice(0, target.offset) + target.text.slice(target.offset + removed.length);
+  return {
+    data: JSON.stringify(parsed.payload),
+    cursor: { path: target.path, offset: target.offset },
+  };
+}
+
 /** Inserts keyboard text into the first editable math run. */
 export function insertMathText(data: string, text: string): string | null {
   return insertMathTextAt(data, text)?.data ?? null;

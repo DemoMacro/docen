@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { deleteMathTextAt, insertMathSymbol, insertMathText, insertMathTextAt } from "./math";
+import {
+  deleteMathTextAt,
+  deleteMathTextForwardAt,
+  insertMathSymbol,
+  insertMathText,
+  insertMathTextAt,
+  moveMathTextCursor,
+} from "./math";
 
 describe("equation symbol insertion", () => {
   it("fills empty OMML structure slots in document order", () => {
@@ -61,6 +68,22 @@ describe("equation text insertion", () => {
     expect(JSON.parse(second!.data).math.equations).toEqual([[{ text: "xy" }]]);
     expect(JSON.parse(deleted!.data).math.equations).toEqual([[{ text: "x" }]]);
     expect(deleted!.cursor.offset).toBe(1);
+  });
+
+  it("moves between equation runs and deletes forward", () => {
+    const data = JSON.stringify({
+      math: { equations: [[{ text: "x" }, { text: "y" }]] },
+    });
+    const atStart = moveMathTextCursor(data, undefined, -1)!;
+    const atEnd = moveMathTextCursor(data, atStart, 1)!;
+    const atNext = moveMathTextCursor(data, atEnd, 1)!;
+    const deleted = deleteMathTextForwardAt(data, atNext)!;
+
+    expect(atStart.offset).toBe(0);
+    expect(atNext.path).toEqual([1, "text"]);
+    expect(atNext.offset).toBe(0);
+    expect(JSON.parse(deleted.data).math.equations).toEqual([[{ text: "x" }, { text: "" }]]);
+    expect(moveMathTextCursor(data, undefined, 1, true)?.path).toEqual([1, "text"]);
   });
 
   it("does not rewrite non-math passthrough data", () => {
