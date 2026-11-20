@@ -79,6 +79,7 @@ function readFileAsDataURL(file: File): Promise<string> {
 }
 
 type TextToColumnsDelimiter = "comma" | "tab" | "semicolon" | "space";
+type CellEditor = HTMLInputElement | HTMLTextAreaElement;
 
 function splitTextColumn(value: string, delimiter: TextToColumnsDelimiter): string[] {
   if (delimiter === "space") return value.trim() === "" ? [""] : value.trim().split(/\s+/);
@@ -525,6 +526,8 @@ const styles = css`
     color: inherit;
     font: inherit;
     z-index: 2;
+    resize: none;
+    white-space: pre-wrap;
   }
 `;
 
@@ -533,10 +536,32 @@ const template = html<DocenWorkbook>`
     <docen-title-bar slot="header">
       <div slot="start" class="header-controls">
         <strong>Excel</strong>
-        <button type="button" data-action="open">Open</button>
-        <button type="button" data-action="save">Save</button>
-        <button type="button" data-action="undo" disabled>Undo</button>
-        <button type="button" data-action="redo" disabled>Redo</button>
+        <docen-ribbon-button
+          data-action="open"
+          icon="open"
+          label="Open"
+          icon-only
+        ></docen-ribbon-button>
+        <docen-ribbon-button
+          data-action="save"
+          icon="save"
+          label="Save"
+          icon-only
+        ></docen-ribbon-button>
+        <docen-ribbon-button
+          data-action="undo"
+          icon="undo"
+          label="Undo"
+          icon-only
+          disabled
+        ></docen-ribbon-button>
+        <docen-ribbon-button
+          data-action="redo"
+          icon="redo"
+          label="Redo"
+          icon-only
+          disabled
+        ></docen-ribbon-button>
         <span class="filename">Workbook</span>
       </div>
     </docen-title-bar>
@@ -605,7 +630,7 @@ class DocenWorkbook extends FASTElement {
   #canvasUnavailable = false;
   #scrollFrame: number | null = null;
   #gridResizeObserver: ResizeObserver | null = null;
-  #activeEditor: HTMLInputElement | null = null;
+  #activeEditor: CellEditor | null = null;
   #clipboard: WorkbookClipboard | null = null;
   #axisResize: AxisResize | null = null;
   #gridlines = true;
@@ -723,10 +748,10 @@ class DocenWorkbook extends FASTElement {
     titleBar.innerHTML = `
       <div slot="start" class="header-controls">
         <strong>Excel</strong>
-        <button type="button" data-action="open">Open</button>
-        <button type="button" data-action="save"${this.#workbook ? "" : " disabled"}>Save</button>
-        <button type="button" data-action="undo"${this.#history.length > 0 ? "" : " disabled"}>Undo</button>
-        <button type="button" data-action="redo"${this.#redo.length > 0 ? "" : " disabled"}>Redo</button>
+        <docen-ribbon-button data-action="open" icon="open" label="Open" icon-only></docen-ribbon-button>
+        <docen-ribbon-button data-action="save" icon="save" label="Save" icon-only${this.#workbook ? "" : " disabled"}></docen-ribbon-button>
+        <docen-ribbon-button data-action="undo" icon="undo" label="Undo" icon-only${this.#history.length > 0 ? "" : " disabled"}></docen-ribbon-button>
+        <docen-ribbon-button data-action="redo" icon="redo" label="Redo" icon-only${this.#redo.length > 0 ? "" : " disabled"}></docen-ribbon-button>
         <span class="filename">${this.#escapeHtml(filename)}</span>
       </div>
       <docen-command-search slot="search"></docen-command-search>
@@ -829,13 +854,15 @@ class DocenWorkbook extends FASTElement {
     if (!(target instanceof HTMLElement)) return;
     if (this.#activeEditor && target !== this.#activeEditor)
       this.#commitCellEdit(this.#activeEditor);
-    const action = event
+    const actionElement = event
       .composedPath()
       .find(
         (node): node is HTMLElement =>
           node instanceof HTMLElement && node.hasAttribute("data-action"),
-      )
-      ?.getAttribute("data-action");
+      );
+    const action = actionElement?.getAttribute("data-action");
+    if (actionElement?.localName === "docen-ribbon-button" && event.target !== actionElement)
+      return;
     if (action === "open")
       this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="file"]')?.click();
     else if (action === "save")
@@ -1398,11 +1425,15 @@ class DocenWorkbook extends FASTElement {
     const target = event.target;
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     if (!canvas || !(target instanceof Node) || !canvas.contains(target)) return;
-    if (target instanceof HTMLInputElement && target.classList.contains("editor")) {
+    if (
+      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
+      target.classList.contains("editor")
+    ) {
+      if (event.key === "Enter" && event.altKey && target instanceof HTMLTextAreaElement) return;
       if (event.key === "Enter") {
         event.preventDefault();
         this.#commitCellEdit(target);
-        this.#moveSelection(1, 0);
+        this.#moveSelection(event.shiftKey ? -1 : 1, 0);
         this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       } else if (event.key === "Tab") {
         event.preventDefault();
@@ -1994,9 +2025,14 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     const cell = this.#cellOf(sheet, this.#selected.row, this.#selected.column);
-    const input = document.createElement("input");
+    const value = initialValue ?? this.#entryOf(cell);
+    const input =
+      value.includes("\n") ||
+      this.#styleOf(cell, sheet, this.#selected.row, this.#selected.column)?.alignment?.wrapText
+        ? document.createElement("textarea")
+        : document.createElement("input");
     input.className = "editor";
-    input.value = initialValue ?? this.#entryOf(cell);
+    input.value = value;
     input.dataset.reference = this.#selectedReference();
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     if (!canvas) return;
@@ -2009,14 +2045,14 @@ class DocenWorkbook extends FASTElement {
     else input.setSelectionRange(input.value.length, input.value.length);
   }
 
-  #positionCellEditor(input: HTMLInputElement): void {
+  #positionCellEditor(input: CellEditor): void {
     if (this.#activeEditor !== input) return;
     const sheet = this.activeSheet;
     if (!sheet) return;
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const pane = sheet.freezePanes;
     const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
     const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
     const frozenX = metrics.columnX(frozenColumns + 1);
@@ -2042,7 +2078,7 @@ class DocenWorkbook extends FASTElement {
     input.style.height = `${height}px`;
   }
 
-  #commitCellEdit(input: HTMLInputElement): void {
+  #commitCellEdit(input: CellEditor): void {
     if (this.#activeEditor !== input) return;
     this.#writeCell(input.value);
   }
@@ -3675,7 +3711,7 @@ class DocenWorkbook extends FASTElement {
     }
     const bounds = this.#boundsOf(sheet);
     const metrics = this.#metricsOf(sheet);
-    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const pane = sheet.freezePanes;
     const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
     const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
     const frozenX = metrics.columnX(frozenColumns + 1);
@@ -4891,7 +4927,7 @@ class DocenWorkbook extends FASTElement {
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const pane = sheet.freezePanes;
     const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
     const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
     const frozenX = metrics.columnX(frozenColumns + 1);
@@ -4938,7 +4974,7 @@ class DocenWorkbook extends FASTElement {
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const pane = sheet.freezePanes;
     const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
     const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
     const frozenX = metrics.columnX(frozenColumns + 1);
@@ -4982,7 +5018,7 @@ class DocenWorkbook extends FASTElement {
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const pane = sheet.freezePanes;
     const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
     const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
     const frozenX = metrics.columnX(frozenColumns + 1);
@@ -5572,8 +5608,7 @@ class DocenWorkbook extends FASTElement {
     if (grid && this.activeSheet) {
       const metrics = this.#metricsOf(this.activeSheet);
       const bounds = this.#boundsOf(this.activeSheet);
-      const pane =
-        this.activeSheet.freezePanes?.state === "split" ? undefined : this.activeSheet.freezePanes;
+      const pane = this.activeSheet.freezePanes;
       const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
       const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
       const scale = this.#zoom / 100;
@@ -5638,12 +5673,12 @@ class DocenWorkbook extends FASTElement {
   }
 
   #updateHistoryButtons(): void {
-    const save = this.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="save"]');
-    const undo = this.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]');
-    const redo = this.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="redo"]');
-    if (save) save.disabled = !this.#workbook;
-    if (undo) undo.disabled = this.#history.length === 0;
-    if (redo) redo.disabled = this.#redo.length === 0;
+    const save = this.shadowRoot?.querySelector<HTMLElement>('[data-action="save"]');
+    const undo = this.shadowRoot?.querySelector<HTMLElement>('[data-action="undo"]');
+    const redo = this.shadowRoot?.querySelector<HTMLElement>('[data-action="redo"]');
+    save?.toggleAttribute("disabled", !this.#workbook);
+    undo?.toggleAttribute("disabled", this.#history.length === 0);
+    redo?.toggleAttribute("disabled", this.#redo.length === 0);
   }
 }
 

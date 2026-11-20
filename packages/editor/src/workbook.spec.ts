@@ -2461,6 +2461,45 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("uses a multiline editor for wrapped cell text and preserves line breaks", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [
+                {
+                  reference: "A1",
+                  value: "first\nsecond",
+                  style: { alignment: { wrapText: true } },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const input = editor.shadowRoot?.querySelector<HTMLTextAreaElement>(".editor");
+    expect(input?.value).toBe("first\nsecond");
+    input!.value = "updated\ntext";
+    input!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }),
+    );
+    expect(editor.shadowRoot?.querySelector(".editor")).toBe(input);
+    input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe(
+      "updated\ntext",
+    );
+    editor.remove();
+  });
+
   it("commits with Tab and moves across columns", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
