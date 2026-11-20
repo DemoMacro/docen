@@ -967,6 +967,12 @@ class DocenWorkbook extends FASTElement {
   #onCanvasPointerDown = (event: PointerEvent): void => {
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
+    const hyperlink = this.#hyperlinkOf(cell);
+    if (hyperlink && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      this.#followHyperlink(hyperlink);
+      return;
+    }
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     this.#selected = this.#selectionOf(cell);
     this.#updateSelection();
@@ -976,6 +982,11 @@ class DocenWorkbook extends FASTElement {
   #onCanvasDoubleClick = (event: MouseEvent): void => {
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
+    const hyperlink = this.#hyperlinkOf(cell);
+    if (hyperlink) {
+      this.#followHyperlink(hyperlink);
+      return;
+    }
     this.#selected = this.#selectionOf(cell);
     this.#updateSelection();
     this.#startCellEdit();
@@ -1500,6 +1511,8 @@ class DocenWorkbook extends FASTElement {
           : columnWidth;
         const cellHeight = range ? metrics.rangeHeight(range.startRow, range.endRow) : rowHeight;
         const cell = this.#cellOf(sheet, row, column);
+        const hyperlink = this.#hyperlinkOf({ row, column });
+        const hyperlinkColor = hyperlink ? "#0563c1" : undefined;
         const selected =
           this.#mergeContains(range, this.#selected.row, this.#selected.column) ||
           (this.#selected.row === row && this.#selected.column === column);
@@ -1604,7 +1617,8 @@ class DocenWorkbook extends FASTElement {
             fontFamily: style?.font?.font,
             fontWeight: style?.font?.bold ? "bold" : "normal",
             fontStyle: style?.font?.italic ? "italic" : "normal",
-            fill: cell.formula ? "#215e9b" : this.#textColorOf(style),
+            fill: cell.formula ? "#215e9b" : (hyperlinkColor ?? this.#textColorOf(style)),
+            ...(hyperlink && !style?.font?.underline ? { textDecoration: "under" as const } : {}),
           };
           const lines = richTextLinesOf(
             richText.runs,
@@ -1668,11 +1682,12 @@ class DocenWorkbook extends FASTElement {
                     ? y + Math.max(2, cellHeight - ptToPx(style?.font?.size ?? 11) - 3)
                     : y + 5,
               text,
-              fill: cell.formula ? "#215e9b" : this.#textColorOf(style),
+              fill: cell.formula ? "#215e9b" : (hyperlinkColor ?? this.#textColorOf(style)),
               fontSize: ptToPx(style?.font?.size ?? 11),
               fontFamily: style?.font?.font,
               fontWeight: style?.font?.bold ? "bold" : "normal",
               fontStyle: style?.font?.italic ? "italic" : "normal",
+              ...(hyperlink && !style?.font?.underline ? { textDecoration: "under" } : {}),
               textAlign:
                 style?.alignment?.horizontal === "center"
                   ? "center"
@@ -2526,6 +2541,46 @@ class DocenWorkbook extends FASTElement {
       column <= bounds.columns
       ? { row, column }
       : null;
+  }
+
+  #hyperlinkOf(cell: {
+    row: number;
+    column: number;
+  }): NonNullable<WorksheetOptions["hyperlinks"]>[number] | undefined {
+    const reference = this.#referenceOf(cell.row, cell.column);
+    return this.activeSheet?.hyperlinks?.find((hyperlink) => hyperlink.cell === reference);
+  }
+
+  #followHyperlink(hyperlink: NonNullable<WorksheetOptions["hyperlinks"]>[number]): void {
+    if (hyperlink.location) {
+      const separator = hyperlink.location.lastIndexOf("!");
+      const sheetName =
+        separator < 0
+          ? undefined
+          : hyperlink.location.slice(0, separator).replace(/^'|'$/g, "").replace(/''/g, "'");
+      const address = separator < 0 ? hyperlink.location : hyperlink.location.slice(separator + 1);
+      const targetSheetIndex = sheetName
+        ? this.#workbook?.worksheets?.findIndex(
+            (sheet) => sheet.name?.toLocaleLowerCase() === sheetName.toLocaleLowerCase(),
+          )
+        : this.#sheetIndex;
+      const target = parseA1Cell(address);
+      if (target && targetSheetIndex !== undefined && targetSheetIndex >= 0) {
+        if (targetSheetIndex !== this.#sheetIndex) this.#selectSheet(targetSheetIndex);
+        this.#selected = this.#selectionOf({ row: target.row, column: target.col });
+        this.#updateSelection();
+        return;
+      }
+    }
+    if (!hyperlink.url) return;
+    let url: URL;
+    try {
+      url = new URL(hyperlink.url, document.baseURI);
+    } catch {
+      return;
+    }
+    if (["http:", "https:", "mailto:"].includes(url.protocol))
+      window.open(url.href, "_blank", "noopener,noreferrer");
   }
 
   #indexAtOffset(

@@ -51,6 +51,76 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("follows worksheet hyperlinks on double-click", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [{ cells: [{ reference: "A1", value: "Open link" }] }],
+          hyperlinks: [{ cell: "A1", url: "https://example.com" }],
+        },
+      ],
+    });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(new MouseEvent("dblclick", { clientX: 74, clientY: 30 }));
+
+    expect(open).toHaveBeenCalledWith("https://example.com/", "_blank", "noopener,noreferrer");
+    open.mockRestore();
+    editor.remove();
+  });
+
+  it("navigates to internal worksheet hyperlink locations", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [{ cells: [{ reference: "A1", value: "Go to cell" }] }],
+          hyperlinks: [{ cell: "A1", location: "'Sheet 2'!B3" }],
+        },
+        { name: "Sheet 2", rows: [{ cells: [{ reference: "B3", value: "Target" }] }] },
+      ],
+    });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(new MouseEvent("dblclick", { clientX: 74, clientY: 30 }));
+
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "B3",
+    );
+    expect(editor.getContent()?.worksheets?.[1]?.name).toBe("Sheet 2");
+    editor.remove();
+  });
+
   it("keeps the drawing viewport bounded for cells at the sheet limits", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
