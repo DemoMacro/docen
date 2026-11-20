@@ -44,6 +44,7 @@ import { DrawingGestures, type DrawingHit } from "../../drawing";
 import { t } from "../../ui/i18n/localize";
 import { collectListReferences, listLevelStepPatch } from "../extensions/commands";
 import { KEYBOARD_SHORTCUTS } from "../extensions/keymap";
+import { insertMathText } from "../math";
 import { autocorrectOf } from "./autocorrect";
 import { CaretMap, type TableZone } from "./caret-map";
 import { CellSelection, cellAt, inSameTable } from "./cell-selection";
@@ -2032,6 +2033,19 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
     }
     repeatInsert = text;
     active().editor.commands.command(({ state, dispatch }) => {
+      const { selection } = state;
+      if (selection instanceof NodeSelection && selection.node.type.name === "inlinePassthrough") {
+        const data = insertMathText(String(selection.node.attrs.data ?? "{}"), text);
+        if (data) {
+          const tr = state.tr.setNodeMarkup(selection.from, undefined, {
+            ...selection.node.attrs,
+            data,
+          });
+          tr.setSelection(NodeSelection.create(tr.doc, selection.from) as never);
+          dispatch?.(tr.scrollIntoView());
+          return true;
+        }
+      }
       const { from, to } = state.selection;
       dispatch?.(state.tr.insertText(text, from, to));
       return true;

@@ -32,3 +32,33 @@ export function insertMathSymbol(data: string, symbol: string): string | null {
   math.children = children;
   return JSON.stringify(payload);
 }
+
+function appendToTextSlot(value: unknown, text: string): boolean {
+  if (Array.isArray(value)) {
+    for (const child of value) if (appendToTextSlot(child, text)) return true;
+    return false;
+  }
+  if (!isObject(value)) return false;
+  if (typeof value.text === "string") {
+    value.text += text;
+    return true;
+  }
+  for (const child of Object.values(value)) if (appendToTextSlot(child, text)) return true;
+  return false;
+}
+
+/** Inserts keyboard text into the first editable math run without replacing the atom. */
+export function insertMathText(data: string, text: string): string | null {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (!isObject(payload) || !isObject(payload.math)) return null;
+  const math = payload.math;
+  const children = Array.isArray(math.children) ? math.children : [];
+  if (!appendToTextSlot(children, text)) children.push({ text });
+  math.children = children;
+  return JSON.stringify(payload);
+}

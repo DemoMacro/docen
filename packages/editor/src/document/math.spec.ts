@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { insertMathSymbol } from "./math";
+import { insertMathSymbol, insertMathText } from "./math";
 
 describe("equation symbol insertion", () => {
   it("fills empty OMML structure slots in document order", () => {
@@ -27,5 +27,31 @@ describe("equation symbol insertion", () => {
   it("does not rewrite non-math passthrough data", () => {
     expect(insertMathSymbol(JSON.stringify({ bookmarkStart: { id: 1 } }), "x")).toBeNull();
     expect(insertMathSymbol("invalid", "x")).toBeNull();
+  });
+});
+
+describe("equation text insertion", () => {
+  it("appends keyboard text to the first math run", () => {
+    const data = JSON.stringify({
+      math: {
+        children: [{ fraction: { numerator: [{ text: "a" }], denominator: [{ text: "" }] } }],
+      },
+    });
+
+    const result = JSON.parse(insertMathText(data, "b")!);
+    expect(result.math.children[0].fraction.numerator).toEqual([{ text: "ab" }]);
+    expect(result.math.children[0].fraction.denominator).toEqual([{ text: "" }]);
+  });
+
+  it("appends to a blank equation run", () => {
+    const result = JSON.parse(
+      insertMathText(JSON.stringify({ math: { children: [{ text: "" }] } }), "x")!,
+    );
+    expect(result.math.children).toEqual([{ text: "x" }]);
+  });
+
+  it("does not rewrite non-math passthrough data", () => {
+    expect(insertMathText(JSON.stringify({ bookmarkStart: { id: 1 } }), "x")).toBeNull();
+    expect(insertMathText("invalid", "x")).toBeNull();
   });
 });
