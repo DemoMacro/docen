@@ -1770,7 +1770,7 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
-  it("does not clear the system clipboard when a copied range exceeds the text limit", () => {
+  it("copies populated cells when a selected range exceeds the text limit", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {
@@ -1792,7 +1792,7 @@ describe("DocenWorkbook", () => {
         new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
       );
 
-      expect(writeText).not.toHaveBeenCalled();
+      expect(writeText).toHaveBeenCalledWith("keep");
     } finally {
       editor.remove();
       if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);

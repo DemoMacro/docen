@@ -206,9 +206,9 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "editing",
         label: "Editing",
         controls: [
-          row([
+          column([
+            { type: "button", event: "find", icon: "search", label: "Find", size: "large" },
             { type: "button", event: "clear-cell", icon: "eraser", label: "Clear", iconOnly: true },
-            { type: "button", event: "find", icon: "search", label: "Find", iconOnly: true },
           ]),
         ],
       },
@@ -222,50 +222,57 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "tables",
         label: "Tables",
         controls: [
-          {
-            type: "button",
-            event: "add-sheet",
-            icon: "table-add",
-            label: "New sheet",
-            size: "large",
-          },
-          { type: "button", event: "insert-table", icon: "table", label: "Table", size: "large" },
+          column([
+            {
+              type: "button",
+              event: "add-sheet",
+              icon: "table-add",
+              label: "New sheet",
+              size: "large",
+            },
+            { type: "button", event: "insert-table", icon: "table", label: "Table", size: "large" },
+          ]),
         ],
       },
       {
         id: "illustrations",
         label: "Illustrations",
         controls: [
-          row([
+          column([
             {
               type: "button",
               event: "insert-picture",
               icon: "insert-picture",
               label: "Picture",
+              size: "large",
             },
-            {
-              type: "menu",
-              event: "insert-shape",
-              icon: "shapes",
-              label: "Shapes",
-              items: [
-                { text: "Rectangle", value: "rect" },
-                { text: "Ellipse", value: "ellipse" },
-              ],
-            },
-            {
-              type: "button",
-              event: "insert-chart",
-              icon: "chart",
-              label: "Chart",
-            },
+            row([
+              {
+                type: "menu",
+                event: "insert-shape",
+                icon: "shapes",
+                label: "Shapes",
+                items: [
+                  { text: "Rectangle", value: "rect" },
+                  { text: "Ellipse", value: "ellipse" },
+                ],
+              },
+              {
+                type: "button",
+                event: "insert-chart",
+                icon: "chart",
+                label: "Chart",
+              },
+            ]),
           ]),
         ],
       },
       {
         id: "links",
         label: "Links",
-        controls: [{ type: "button", event: "insert-link", icon: "link", label: "Link" }],
+        controls: [
+          { type: "button", event: "insert-link", icon: "link", label: "Link", size: "large" },
+        ],
       },
     ],
   },
@@ -285,36 +292,41 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "page-setup",
         label: "Page setup",
         controls: [
-          {
-            type: "menu",
-            event: "page-margins",
-            icon: "margins",
-            label: "Margins",
-            items: [
-              { text: "Normal", value: "normal" },
-              { text: "Narrow", value: "narrow" },
-            ],
-          },
-          {
-            type: "menu",
-            event: "page-orientation",
-            icon: "orientation",
-            label: "Orientation",
-            items: [
-              { text: "Portrait", value: "portrait" },
-              { text: "Landscape", value: "landscape" },
-            ],
-          },
-          {
-            type: "menu",
-            event: "page-size",
-            icon: "page-size",
-            label: "Size",
-            items: [
-              { text: "Letter", value: "letter" },
-              { text: "A4", value: "a4" },
-            ],
-          },
+          column([
+            {
+              type: "menu",
+              event: "page-margins",
+              icon: "margins",
+              label: "Margins",
+              size: "large",
+              items: [
+                { text: "Normal", value: "normal" },
+                { text: "Narrow", value: "narrow" },
+              ],
+            },
+            row([
+              {
+                type: "menu",
+                event: "page-orientation",
+                icon: "orientation",
+                label: "Orientation",
+                items: [
+                  { text: "Portrait", value: "portrait" },
+                  { text: "Landscape", value: "landscape" },
+                ],
+              },
+              {
+                type: "menu",
+                event: "page-size",
+                icon: "page-size",
+                label: "Size",
+                items: [
+                  { text: "Letter", value: "letter" },
+                  { text: "A4", value: "a4" },
+                ],
+              },
+            ]),
+          ]),
         ],
       },
     ],
@@ -327,20 +339,29 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "function-library",
         label: "Function library",
         controls: [
-          {
-            type: "menu",
-            event: "insert-function",
-            icon: "equation",
-            label: "Insert function",
-            items: [
-              { text: "SUM", value: "SUM" },
-              { text: "AVERAGE", value: "AVERAGE" },
-              { text: "COUNT", value: "COUNT" },
-              { text: "MIN", value: "MIN" },
-              { text: "MAX", value: "MAX" },
-            ],
-          },
-          { type: "button", event: "auto-sum", icon: "equation", label: "AutoSum", size: "large" },
+          column([
+            {
+              type: "menu",
+              event: "insert-function",
+              icon: "equation",
+              label: "Insert function",
+              size: "large",
+              items: [
+                { text: "SUM", value: "SUM" },
+                { text: "AVERAGE", value: "AVERAGE" },
+                { text: "COUNT", value: "COUNT" },
+                { text: "MIN", value: "MIN" },
+                { text: "MAX", value: "MAX" },
+              ],
+            },
+            {
+              type: "button",
+              event: "auto-sum",
+              icon: "equation",
+              label: "AutoSum",
+              size: "large",
+            },
+          ]),
         ],
       },
       {
@@ -365,28 +386,30 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "sort-filter",
         label: "Sort & Filter",
         controls: [
-          {
-            type: "menu",
-            event: "filter",
-            icon: "filter",
-            label: "Filter",
-            size: "large",
-            items: [
-              { text: "Turn on filter", value: "toggle" },
-              { text: "Clear filters", value: "clear" },
-            ],
-          },
-          {
-            type: "menu",
-            event: "sort",
-            icon: "sort",
-            label: "Sort",
-            size: "large",
-            items: [
-              { text: "Sort ascending", value: "ascending" },
-              { text: "Sort descending", value: "descending" },
-            ],
-          },
+          column([
+            {
+              type: "menu",
+              event: "filter",
+              icon: "filter",
+              label: "Filter",
+              size: "large",
+              items: [
+                { text: "Turn on filter", value: "toggle" },
+                { text: "Clear filters", value: "clear" },
+              ],
+            },
+            {
+              type: "menu",
+              event: "sort",
+              icon: "sort",
+              label: "Sort",
+              size: "large",
+              items: [
+                { text: "Sort ascending", value: "ascending" },
+                { text: "Sort descending", value: "descending" },
+              ],
+            },
+          ]),
         ],
       },
       {

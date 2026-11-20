@@ -2826,34 +2826,69 @@ class DocenWorkbook extends FASTElement {
       startColumn: Math.min(bounds.startColumn, current.startColumn),
       endColumn: Math.max(bounds.endColumn, current.endColumn),
     }));
-    if (
-      selectedRows === undefined &&
-      selectedColumns === undefined &&
-      (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1) > 10_000
-    )
-      return "";
-    const rows =
-      selectedRows ??
-      Array.from(
-        { length: range.endRow - range.startRow + 1 },
-        (_, index) => range.startRow + index,
-      );
-    const columns =
-      selectedColumns ??
-      Array.from(
-        { length: range.endColumn - range.startColumn + 1 },
-        (_, index) => range.startColumn + index,
-      );
-    const area = rows.length * columns.length;
-    if (area > 10_000) return "";
+    const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
+    if (selectedRows !== undefined || selectedColumns !== undefined || area <= 10_000) {
+      const rows =
+        selectedRows ??
+        Array.from(
+          { length: range.endRow - range.startRow + 1 },
+          (_, index) => range.startRow + index,
+        );
+      const columns =
+        selectedColumns ??
+        Array.from(
+          { length: range.endColumn - range.startColumn + 1 },
+          (_, index) => range.startColumn + index,
+        );
+      return rows
+        .map((row) =>
+          columns
+            .map((column) =>
+              ranges.some((selected) => this.#contains(selected, row, column))
+                ? this.#displayOf(this.#cellOf(sheet, row, column))
+                : "",
+            )
+            .join("\t"),
+        )
+        .join("\n");
+    }
+
+    // A complete row, column, or sheet selection can cover millions of cells.
+    // Export only populated coordinates so the browser clipboard stays useful
+    // without allocating a full worksheet-sized TSV string.
+    const occupied = new Map<number, Map<number, string>>();
+    for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
+      const rowNumber = row.rowNumber ?? rowIndex + 1;
+      if (rowNumber < range.startRow || rowNumber > range.endRow) continue;
+      for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
+        const reference = cell.reference ?? this.#referenceOf(rowNumber, cellIndex + 1);
+        const position = parseA1Cell(reference);
+        if (
+          !position ||
+          !ranges.some((selected) => this.#contains(selected, position.row, position.col))
+        )
+          continue;
+        const value = this.#displayOf(cell);
+        if (value === "" && cell.formula === undefined && cell.value === undefined) continue;
+        const values = occupied.get(position.row) ?? new Map<number, string>();
+        values.set(position.col, value);
+        occupied.set(position.row, values);
+      }
+    }
+    if (occupied.size === 0) return "";
+    const rows = [...occupied.keys()].sort((left, right) => left - right);
+    const columns = [
+      ...new Set([...occupied.values()].flatMap((values) => [...values.keys()])),
+    ].sort((left, right) => left - right);
+    if (rows.length * columns.length <= 10_000)
+      return rows
+        .map((row) => columns.map((column) => occupied.get(row)?.get(column) ?? "").join("\t"))
+        .join("\n");
     return rows
       .map((row) =>
-        columns
-          .map((column) =>
-            ranges.some((selected) => this.#contains(selected, row, column))
-              ? this.#displayOf(this.#cellOf(sheet, row, column))
-              : "",
-          )
+        [...occupied.get(row)!.entries()]
+          .sort(([left], [right]) => left - right)
+          .map(([, value]) => value)
           .join("\t"),
       )
       .join("\n");
