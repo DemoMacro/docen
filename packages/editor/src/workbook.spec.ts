@@ -2684,6 +2684,83 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("starts F2 editing at the end of the existing cell value", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "value" }] }] }],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+
+    const input = editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor");
+    expect(input?.selectionStart).toBe("value".length);
+    expect(input?.selectionEnd).toBe("value".length);
+    editor.remove();
+  });
+
+  it("starts multiline editing with Alt+Enter in an empty cell", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const input = editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor");
+    input?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }),
+    );
+
+    expect(editor.shadowRoot?.querySelector<HTMLTextAreaElement>("textarea.editor")?.value).toBe(
+      "\n",
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows).toBeUndefined();
+    editor.remove();
+  });
+
+  it("keeps the active cell when committing an in-cell edit with Ctrl+Enter", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }));
+    const input = editor.shadowRoot?.querySelector<HTMLInputElement>(".editor");
+    input?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      value: 4,
+    });
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "A1",
+    );
+    editor.remove();
+  });
+
+  it("moves up after committing a formula-bar edit with Shift+Enter", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A2", value: "before" }] }] }],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    formula!.value = "after";
+    formula!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]?.value).toBe("after");
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "A1",
+    );
+    editor.remove();
+  });
+
   it("uses a multiline editor for wrapped cell text and preserves line breaks", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

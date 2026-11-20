@@ -1507,11 +1507,26 @@ class DocenWorkbook extends FASTElement {
       (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
       target.classList.contains("editor")
     ) {
-      if (event.key === "Enter" && event.altKey && target instanceof HTMLTextAreaElement) return;
+      if (event.key === "Enter" && event.altKey) {
+        if (target instanceof HTMLTextAreaElement) return;
+        event.preventDefault();
+        const textarea = document.createElement("textarea");
+        textarea.className = target.className;
+        textarea.value = target.value;
+        textarea.dataset.reference = target.dataset.reference ?? "";
+        const start = target.selectionStart ?? target.value.length;
+        const end = target.selectionEnd ?? start;
+        target.replaceWith(textarea);
+        this.#activeEditor = textarea;
+        this.#positionCellEditor(textarea);
+        textarea.focus();
+        textarea.setRangeText("\n", start, end, "end");
+        return;
+      }
       if (event.key === "Enter") {
         event.preventDefault();
         this.#commitCellEdit(target);
-        this.#moveSelection(event.shiftKey ? -1 : 1, 0);
+        if (!event.ctrlKey && !event.metaKey) this.#moveSelection(event.shiftKey ? -1 : 1, 0);
         this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       } else if (event.key === "Tab") {
         event.preventDefault();
@@ -1821,14 +1836,14 @@ class DocenWorkbook extends FASTElement {
   #onFormulaKeyDown = (event: KeyboardEvent): void => {
     const target = event.currentTarget;
     if (!(target instanceof HTMLInputElement)) return;
-    if (event.key === "Enter" && event.ctrlKey) {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       this.#writeSelectedCells(target.value);
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
     } else if (event.key === "Enter") {
       event.preventDefault();
       this.#writeCell(target.value);
-      this.#moveSelection(1, 0);
+      this.#moveSelection(event.shiftKey ? -1 : 1, 0);
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
     } else if (event.key === "Tab") {
       event.preventDefault();
@@ -2416,6 +2431,7 @@ class DocenWorkbook extends FASTElement {
     this.#additionalSelections = [];
     this.#updateSelection();
     this.#startCellEdit();
+    if (this.#activeEditor) this.#setEditorCaretAtPoint(this.#activeEditor, event.clientX);
   };
 
   #selectSheet(index: number): void {
@@ -2487,8 +2503,43 @@ class DocenWorkbook extends FASTElement {
     this.#activeEditor = input;
     this.#positionCellEditor(input);
     input.focus();
-    if (initialValue === undefined) input.select();
-    else input.setSelectionRange(input.value.length, input.value.length);
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  #setEditorCaretAtPoint(input: CellEditor, clientX: number): void {
+    const rect = input.getBoundingClientRect();
+    if (rect.width <= 0 || input.value.length === 0) return;
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const style = this.#styleOf(
+      this.#cellOf(sheet, this.#selected.row, this.#selected.column),
+      sheet,
+      this.#selected.row,
+      this.#selected.column,
+    );
+    const context = document.createElement("canvas").getContext("2d");
+    const fontSize = ptToPx(style?.font?.size ?? 11);
+    const fontFamily = style?.font?.font ?? "Arial";
+    const fontWeight = style?.font?.bold ? "bold " : "";
+    const fontStyle = style?.font?.italic ? "italic " : "";
+    if (context) context.font = `${fontStyle}${fontWeight}${fontSize}px ${fontFamily}`;
+    const scale = this.#zoom / 100;
+    const target = Math.max(0, (clientX - rect.left - 7) / scale);
+    let position = 0;
+    for (let index = 1; index <= input.value.length; index += 1) {
+      const width = context
+        ? context.measureText(input.value.slice(0, index)).width
+        : index * fontSize * 0.55;
+      if (width > target) {
+        const previous = context
+          ? context.measureText(input.value.slice(0, index - 1)).width
+          : (index - 1) * fontSize * 0.55;
+        position = target - previous < width - target ? index - 1 : index;
+        break;
+      }
+      position = index;
+    }
+    input.setSelectionRange(position, position);
   }
 
   #positionCellEditor(input: CellEditor): void {
@@ -4179,6 +4230,17 @@ class DocenWorkbook extends FASTElement {
     }
     const { App, Image, Line, Rect, Text } = this.#leafer;
     const measureContext = document.createElement("canvas").getContext("2d");
+    const measureCellText = (value: string, style: CellStyle | undefined): number => {
+      const fontSize = ptToPx(style?.font?.size ?? 11);
+      const fontFamily = style?.font?.font ?? "Arial";
+      const fontWeight = style?.font?.bold ? "bold " : "";
+      const fontStyle = style?.font?.italic ? "italic " : "";
+      if (measureContext) {
+        measureContext.font = `${fontStyle}${fontWeight}${fontSize}px ${fontFamily}`;
+        return measureContext.measureText(value).width;
+      }
+      return value.length * fontSize * 0.55;
+    };
     this.#app ??= new App({
       view: viewport,
       fill: "#ffffff",
@@ -4188,6 +4250,7 @@ class DocenWorkbook extends FASTElement {
     });
     const tree = this.#app.tree;
     tree.clear();
+    const cellTextNodes: Array<Parameters<typeof tree.add>[0]> = [];
     if (frozenColumns > 0 && this.#scrollOffset(grid, "x", canvasWidth) < frozenX)
       this.#setScrollOffset(grid, "x", frozenX, canvasWidth);
     if (frozenRows > 0 && this.#scrollOffset(grid, "y", canvasHeight) < frozenY)
@@ -4427,7 +4490,7 @@ class DocenWorkbook extends FASTElement {
           drawBorder("left");
           drawBorder("right");
         }
-        const text = sheet.sheetView?.showFormulas
+        let text = sheet.sheetView?.showFormulas
           ? this.#entryOf(cell)
           : sheet.sheetView?.showZeros === false && cell.value === 0
             ? ""
@@ -4518,8 +4581,36 @@ class DocenWorkbook extends FASTElement {
             }
             lineY += current.height;
           }
-        } else if (text)
-          tree.add(
+        } else if (text) {
+          const availableWidth = Math.max(0, cellWidth - 14);
+          const textWidth = measureCellText(text, style);
+          const numericValue =
+            !sheet.sheetView?.showFormulas &&
+            (typeof cell.value === "number" || cell.value instanceof Date);
+          const canOverflow =
+            !style?.alignment?.wrapText &&
+            style?.alignment?.horizontal !== "center" &&
+            style?.alignment?.horizontal !== "right" &&
+            typeof cell.value === "string";
+          let textBoxWidth = availableWidth;
+          if (canOverflow && textWidth > availableWidth) {
+            for (let nextColumn = column + 1; nextColumn <= bounds.columns; nextColumn += 1) {
+              if (this.#entryOf(this.#cellOf(sheet, row, nextColumn)).trim() !== "") break;
+              const nextWidth = metrics.columnWidth(nextColumn);
+              if (nextWidth === 0) break;
+              textBoxWidth += nextWidth;
+              if (textBoxWidth >= textWidth) break;
+            }
+          }
+          const fits = textWidth <= textBoxWidth;
+          if (numericValue && !fits && !style?.alignment?.wrapText)
+            text = "#".repeat(
+              Math.max(
+                3,
+                Math.ceil(availableWidth / Math.max(1, ptToPx(style?.font?.size ?? 11) * 0.6)),
+              ),
+            );
+          cellTextNodes.push(
             new Text({
               x: x + 7,
               y:
@@ -4544,7 +4635,7 @@ class DocenWorkbook extends FASTElement {
                   : style?.alignment?.horizontal === "right"
                     ? "right"
                     : "left",
-              width: cellWidth - 14,
+              width: textBoxWidth,
               height: cellHeight - 8,
               textWrap: style?.alignment?.wrapText ? "break" : "none",
               verticalAlign:
@@ -4553,12 +4644,14 @@ class DocenWorkbook extends FASTElement {
                   : style?.alignment?.vertical === "bottom"
                     ? "bottom"
                     : "top",
-              overflow: "ellipsis",
+              overflow: fits || canOverflow || numericValue ? "show" : "ellipsis",
               hittable: false,
             }),
           );
+        }
       }
     }
+    for (const textNode of cellTextNodes) tree.add(textNode);
     const drawingMetrics: WorksheetDrawingMetrics = {
       originX: metrics.rowHeaderWidth - contentScrollX,
       originY: metrics.headerHeight - contentScrollY,
