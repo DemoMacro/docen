@@ -27,7 +27,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             icon: "paste",
             label: "Paste",
             size: "large",
-            disabled: true,
             items: [
               { text: "Paste", value: "all" },
               { text: "Paste values", value: "values" },
@@ -35,8 +34,8 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             ],
           },
           column([
-            { type: "button", event: "cut", icon: "cut", label: "Cut", disabled: true },
-            { type: "button", event: "copy", icon: "copy", label: "Copy", disabled: true },
+            { type: "button", event: "cut", icon: "cut", label: "Cut" },
+            { type: "button", event: "copy", icon: "copy", label: "Copy" },
           ]),
         ],
       },

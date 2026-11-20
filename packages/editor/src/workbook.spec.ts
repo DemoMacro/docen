@@ -735,6 +735,65 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("copies cells with relative formula references and undoes the paste as one edit", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { cells: [{ reference: "A1", value: 3 }] },
+            { cells: [{ reference: "B2", formula: "A1*2", value: 6 }] },
+          ],
+        },
+      ],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "B2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+    name!.value = "C2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells).toContainEqual(
+      expect.objectContaining({ reference: "C2", formula: "B1*2", value: 0 }),
+    );
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells).not.toContainEqual(
+      expect.objectContaining({ reference: "C2" }),
+    );
+    editor.remove();
+  });
+
+  it("cuts and pastes cell values while keeping each operation undoable", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "move" }] }] }],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "x", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBeUndefined();
+    name!.value = "B1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toContainEqual(
+      expect.objectContaining({ reference: "B1", value: "move" }),
+    );
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toContainEqual(
+      expect.objectContaining({ reference: "A1", value: "move" }),
+    );
+    editor.remove();
+  });
+
   it("recalculates formula caches through office-open", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

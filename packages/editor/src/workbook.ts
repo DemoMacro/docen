@@ -65,7 +65,7 @@ interface CellEdit {
   cellsPresent: boolean;
 }
 
-interface CellStyleEntry {
+interface CellChangeEntry {
   sheet: WorksheetOptions;
   row: RowOptions;
   cell: CellOptions;
@@ -77,9 +77,23 @@ interface CellStyleEntry {
   cellsPresent: boolean;
 }
 
-interface CellStyleEdit {
+interface CellChangesEdit {
   kind: "cells";
-  entries: CellStyleEntry[];
+  entries: CellChangeEntry[];
+}
+
+interface WorkbookClipboardCell {
+  rowOffset: number;
+  columnOffset: number;
+  cell: CellOptions;
+}
+
+interface WorkbookClipboard {
+  range: CellRange;
+  cells: WorkbookClipboardCell[];
+  text: string;
+  sheet: WorksheetOptions;
+  cut: boolean;
 }
 
 interface SheetEdit {
@@ -93,7 +107,68 @@ interface SheetEdit {
   nextSelected: { row: number; column: number };
 }
 
-type WorkbookEdit = CellEdit | CellStyleEdit | SheetEdit;
+type WorkbookEdit = CellEdit | CellChangesEdit | SheetEdit;
+
+function shiftFormulaReferences(formula: string, rowDelta: number, columnDelta: number): string {
+  let output = "";
+  let quoted = false;
+  for (let index = 0; index < formula.length;) {
+    const character = formula[index]!;
+    if (character === '"') {
+      quoted = !quoted;
+      output += character;
+      index += 1;
+      continue;
+    }
+    if (quoted) {
+      output += character;
+      index += 1;
+      continue;
+    }
+    const match = /(?<columnAbsolute>\$?)(?<column>[A-Z]{1,3})(?<rowAbsolute>\$?)(?<row>\d+)/y;
+    match.lastIndex = index;
+    const result = match.exec(formula);
+    if (!result?.groups) {
+      output += character;
+      index += 1;
+      continue;
+    }
+    const end = index + result[0].length;
+    const before = formula[index - 1];
+    const after = formula[end];
+    if (before && /[A-Z0-9_]/i.test(before)) {
+      output += character;
+      index += 1;
+      continue;
+    }
+    if (after === "!" || after === "(" || (after && /[A-Z0-9_]/i.test(after))) {
+      output += character;
+      index += 1;
+      continue;
+    }
+    const columnAbsolute = result.groups.columnAbsolute === "$";
+    const column = result.groups.column!;
+    const rowAbsolute = result.groups.rowAbsolute === "$";
+    const row = Number(result.groups.row);
+    const sourceColumn = column
+      .split("")
+      .reduce((value, current) => value * 26 + current.charCodeAt(0) - 64, 0);
+    const nextColumn = columnAbsolute ? sourceColumn : Math.max(1, sourceColumn + columnDelta);
+    const nextRow = rowAbsolute ? row : Math.max(1, row + rowDelta);
+    output += `${columnAbsolute ? "$" : ""}${columnToLetter(nextColumn)}${rowAbsolute ? "$" : ""}${nextRow}`;
+    index = end;
+  }
+  return output;
+}
+
+function shiftFormula(
+  formula: NonNullable<CellOptions["formula"]>,
+  rowDelta: number,
+  columnDelta: number,
+): NonNullable<CellOptions["formula"]> {
+  if (typeof formula === "string") return shiftFormulaReferences(formula, rowDelta, columnDelta);
+  return { ...formula, formula: shiftFormulaReferences(formula.formula, rowDelta, columnDelta) };
+}
 
 interface FormulaCacheSnapshot {
   cell: CellOptions;
@@ -511,6 +586,7 @@ class DocenWorkbook extends FASTElement {
   #scrollFrame: number | null = null;
   #gridResizeObserver: ResizeObserver | null = null;
   #activeEditor: HTMLInputElement | null = null;
+  #clipboard: WorkbookClipboard | null = null;
   #gridlines = true;
   #headings = true;
   #zoom = 100;
@@ -663,6 +739,7 @@ class DocenWorkbook extends FASTElement {
     this.#selected = { row: 1, column: 1 };
     this.#selectionAnchor = { ...this.#selected };
     this.#additionalSelections = [];
+    this.#clipboard = null;
     this.#draggingSelection = false;
     this.#syncViewFromSheet();
     this.#clearHistory();
@@ -751,6 +828,17 @@ class DocenWorkbook extends FASTElement {
         break;
       case "clear-cell":
         this.#writeCell("");
+        break;
+      case "copy":
+        this.#copyCells(false);
+        break;
+      case "cut":
+        this.#copyCells(true);
+        break;
+      case "paste":
+        void this.#pasteCells(
+          detail.value === "values" || detail.value === "formulas" ? detail.value : "all",
+        ).catch((error: unknown) => this.#showError(error));
         break;
       case "auto-sum":
         this.#autoSum();
@@ -936,6 +1024,21 @@ class DocenWorkbook extends FASTElement {
     }
     if (target instanceof HTMLInputElement || !this.#workbook) return;
     const primaryModifier = event.ctrlKey || event.metaKey;
+    if (primaryModifier && event.key.toLowerCase() === "c") {
+      event.preventDefault();
+      this.#copyCells(false);
+      return;
+    }
+    if (primaryModifier && event.key.toLowerCase() === "x") {
+      event.preventDefault();
+      this.#copyCells(true);
+      return;
+    }
+    if (primaryModifier && event.key.toLowerCase() === "v") {
+      event.preventDefault();
+      void this.#pasteCells("all").catch((error: unknown) => this.#showError(error));
+      return;
+    }
     if (primaryModifier && event.key.toLowerCase() === "z") {
       event.preventDefault();
       this.#undo();
@@ -1297,6 +1400,214 @@ class DocenWorkbook extends FASTElement {
     this.#activeEditor = null;
   }
 
+  #copyCells(cut: boolean): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const range = this.#selectionRange();
+    const cells: WorkbookClipboardCell[] = [];
+    for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
+      const rowNumber = row.rowNumber ?? rowIndex + 1;
+      if (rowNumber < range.startRow || rowNumber > range.endRow) continue;
+      for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
+        const reference = cell.reference ?? this.#referenceOf(rowNumber, cellIndex + 1);
+        const position = parseA1Cell(reference);
+        if (!position) continue;
+        if (
+          position.row < range.startRow ||
+          position.row > range.endRow ||
+          position.col < range.startColumn ||
+          position.col > range.endColumn
+        )
+          continue;
+        cells.push({
+          rowOffset: position.row - range.startRow,
+          columnOffset: position.col - range.startColumn,
+          cell: structuredClone(cell),
+        });
+      }
+    }
+    const text = this.#clipboardTextOf(range, sheet);
+    this.#clipboard = { range, cells, text, sheet, cut };
+    if (typeof navigator !== "undefined" && navigator.clipboard)
+      void navigator.clipboard.writeText(text).catch(() => undefined);
+    if (cut) this.#clearCells(range);
+  }
+
+  async #pasteCells(mode: "all" | "values" | "formulas"): Promise<void> {
+    if (!this.activeSheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const clipboard = this.#clipboard ?? (await this.#readClipboard());
+    if (!clipboard) return;
+    this.#applyClipboard(clipboard, mode);
+  }
+
+  async #readClipboard(): Promise<WorkbookClipboard | null> {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return null;
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      return null;
+    }
+    return this.#clipboardFromText(text);
+  }
+
+  #clipboardFromText(text: string): WorkbookClipboard | null {
+    if (text.length === 0) return null;
+    const rows = text.replace(/\r\n?/g, "\n").split("\n");
+    if (rows.at(-1) === "") rows.pop();
+    if (rows.length === 0) return null;
+    const cells: WorkbookClipboardCell[] = [];
+    for (const [rowIndex, row] of rows.entries()) {
+      for (const [columnIndex, value] of row.split("\t").entries()) {
+        if (value === "") continue;
+        const cell: CellOptions = {
+          reference: this.#referenceOf(rowIndex + 1, columnIndex + 1),
+        };
+        this.#applyEntry(cell, value);
+        cells.push({ rowOffset: rowIndex, columnOffset: columnIndex, cell });
+      }
+    }
+    return {
+      range: {
+        startRow: 1,
+        endRow: rows.length,
+        startColumn: 1,
+        endColumn: rows[0]!.split("\t").length,
+      },
+      cells,
+      text,
+      sheet: this.activeSheet!,
+      cut: false,
+    };
+  }
+
+  #applyClipboard(clipboard: WorkbookClipboard, mode: "all" | "values" | "formulas"): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const target = this.#selectionRange();
+    const rowDelta = target.startRow - clipboard.range.startRow;
+    const columnDelta = target.startColumn - clipboard.range.startColumn;
+    const entries: CellChangeEntry[] = [];
+    const bounds = this.#boundsOf(sheet);
+    for (const item of clipboard.cells) {
+      const row = target.startRow + item.rowOffset;
+      const column = target.startColumn + item.columnOffset;
+      if (row > bounds.rows || column > bounds.columns) continue;
+      const reference = this.#referenceOf(row, column);
+      const source = item.cell;
+      const existing = this.#findCell(sheet, row, column);
+      const after =
+        mode === "all"
+          ? ({ reference } satisfies CellOptions)
+          : existing
+            ? structuredClone(existing)
+            : { reference };
+      this.#clearCellValue(after);
+      if (mode === "all") {
+        Object.assign(after, structuredClone(source));
+        after.reference = reference;
+        if (after.formula !== undefined)
+          after.formula = shiftFormula(after.formula, rowDelta, columnDelta);
+      } else if (mode === "values" && source.value !== undefined) {
+        after.value = structuredClone(source.value);
+      } else if (mode === "formulas" && source.formula !== undefined) {
+        after.formula = shiftFormula(source.formula, rowDelta, columnDelta);
+      }
+      after.reference = reference;
+      if (!existing && Object.keys(after).length === 1) continue;
+      const rowsPresent = sheet.rows !== undefined;
+      const rowIndex = (sheet.rows ?? []).findIndex(
+        (item, index) => (item.rowNumber ?? index + 1) === row,
+      );
+      const rowCreated = rowIndex < 0;
+      const cellsPresent = rowIndex >= 0 && sheet.rows![rowIndex]!.cells !== undefined;
+      const targetCell = existing ?? this.#cellAt(sheet, row, column);
+      const targetRow = sheet.rows!.find((item, index) => (item.rowNumber ?? index + 1) === row);
+      if (!targetRow) continue;
+      const before = existing ? structuredClone(targetCell) : null;
+      this.#restoreCell(targetCell, after);
+      entries.push({
+        sheet,
+        row: targetRow,
+        cell: targetCell,
+        before,
+        after: structuredClone(after),
+        rowCreated,
+        cellCreated: existing === undefined,
+        rowsPresent,
+        cellsPresent,
+      });
+    }
+    if (entries.length === 0) return;
+    this.#history.push({ kind: "cells", entries });
+    this.#redo = [];
+    this.#recalculate(true);
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #clearCells(range: CellRange): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const entries: CellChangeEntry[] = [];
+    for (const coordinate of this.#existingCellsInRange(sheet, range)) {
+      const cell = this.#findCell(sheet, coordinate.row, coordinate.column);
+      if (!cell) continue;
+      const row = sheet.rows?.find(
+        (item, index) => (item.rowNumber ?? index + 1) === coordinate.row,
+      );
+      if (!row) continue;
+      const before = structuredClone(cell);
+      const after: CellOptions = {
+        reference: cell.reference ?? this.#referenceOf(coordinate.row, coordinate.column),
+      };
+      this.#restoreCell(cell, after);
+      entries.push({
+        sheet,
+        row,
+        cell,
+        before,
+        after,
+        rowCreated: false,
+        cellCreated: false,
+        rowsPresent: true,
+        cellsPresent: true,
+      });
+    }
+    if (entries.length === 0) return;
+    this.#history.push({ kind: "cells", entries });
+    this.#redo = [];
+    this.#recalculate(true);
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #clearCellValue(cell: CellOptions): void {
+    delete cell.formula;
+    delete cell.value;
+    delete cell.valueRaw;
+    delete cell.inlineValueRaw;
+    delete cell.cachedValueTypeRaw;
+    delete cell.typeRaw;
+    delete cell.error;
+    delete cell.inline;
+    delete cell.sharedIndex;
+  }
+
+  #clipboardTextOf(range: CellRange, sheet: WorksheetOptions): string {
+    const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
+    if (area > 10_000) return "";
+    return Array.from({ length: range.endRow - range.startRow + 1 }, (_, rowIndex) =>
+      Array.from({ length: range.endColumn - range.startColumn + 1 }, (_, columnIndex) =>
+        this.#displayOf(
+          this.#cellOf(sheet, range.startRow + rowIndex, range.startColumn + columnIndex),
+        ),
+      ).join("\t"),
+    ).join("\n");
+  }
+
   #writeCell(entry: string): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
@@ -1375,7 +1686,7 @@ class DocenWorkbook extends FASTElement {
   #updateSelectedStyle(mutator: (style: CellStyle) => void): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
-    const entries: CellStyleEntry[] = [];
+    const entries: CellChangeEntry[] = [];
     const seen = new Set<string>();
     for (const range of [this.#selectionRange(), ...this.#additionalSelections]) {
       const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
@@ -1479,7 +1790,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (edit.kind === "cells") {
-      for (const entry of [...edit.entries].reverse()) this.#undoCellStyleEntry(entry);
+      for (const entry of [...edit.entries].reverse()) this.#undoCellChangeEntry(entry);
       this.#recalculate(true);
       this.#redo.push(edit);
       this.#render();
@@ -1519,7 +1830,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (edit.kind === "cells") {
-      for (const entry of edit.entries) this.#redoCellStyleEntry(entry);
+      for (const entry of edit.entries) this.#redoCellChangeEntry(entry);
       this.#recalculate(true);
       this.#history.push(edit);
       this.#render();
@@ -1544,7 +1855,7 @@ class DocenWorkbook extends FASTElement {
     Object.assign(cell, structuredClone(snapshot));
   }
 
-  #undoCellStyleEntry(entry: CellStyleEntry): void {
+  #undoCellChangeEntry(entry: CellChangeEntry): void {
     if (entry.cellCreated) {
       entry.row.cells = entry.row.cells?.filter((cell) => cell !== entry.cell);
       if (entry.rowCreated) {
@@ -1558,7 +1869,7 @@ class DocenWorkbook extends FASTElement {
     }
   }
 
-  #redoCellStyleEntry(entry: CellStyleEntry): void {
+  #redoCellChangeEntry(entry: CellChangeEntry): void {
     if (entry.rowCreated && !entry.sheet.rows?.includes(entry.row))
       (entry.sheet.rows ??= []).push(entry.row);
     if (entry.cellCreated && !entry.row.cells?.includes(entry.cell))
