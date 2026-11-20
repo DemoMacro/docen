@@ -603,6 +603,56 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("merges and unmerges a selected range through the workbook ribbon", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { cells: [{ reference: "A1", value: "title" }] },
+            { cells: [{ reference: "B2", value: "discarded" }] },
+          ],
+        },
+      ],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1:B2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    const ribbon = editor.shadowRoot?.querySelector("docen-ribbon");
+
+    ribbon?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "merge-cells", value: "merge" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.mergeCells).toEqual([{ ref: "A1:B2" }]);
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]).toEqual({
+      reference: "B2",
+    });
+
+    editor.shadowRoot?.querySelector<HTMLElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.mergeCells).toBeUndefined();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]).toMatchObject({
+      reference: "B2",
+      value: "discarded",
+    });
+
+    editor.shadowRoot?.querySelector<HTMLElement>('[data-action="redo"]')?.click();
+    ribbon?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "merge-cells", value: "unmerge" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.mergeCells).toBeUndefined();
+    editor.remove();
+  });
+
   it("persists worksheet view controls and restores them per sheet", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

@@ -82,6 +82,15 @@ interface CellChangesEdit {
   entries: CellChangeEntry[];
 }
 
+interface WorksheetEdit {
+  kind: "worksheet";
+  sheet: WorksheetOptions;
+  before: WorksheetOptions;
+  after: WorksheetOptions;
+  previousSelected: { row: number; column: number };
+  nextSelected: { row: number; column: number };
+}
+
 interface WorkbookClipboardCell {
   rowOffset: number;
   columnOffset: number;
@@ -107,7 +116,7 @@ interface SheetEdit {
   nextSelected: { row: number; column: number };
 }
 
-type WorkbookEdit = CellEdit | CellChangesEdit | SheetEdit;
+type WorkbookEdit = CellEdit | CellChangesEdit | SheetEdit | WorksheetEdit;
 
 function shiftFormulaReferences(formula: string, rowDelta: number, columnDelta: number): string {
   let output = "";
@@ -840,6 +849,9 @@ class DocenWorkbook extends FASTElement {
           detail.value === "values" || detail.value === "formulas" ? detail.value : "all",
         ).catch((error: unknown) => this.#showError(error));
         break;
+      case "merge-cells":
+        this.#mergeSelectedCells(detail.value === "unmerge" ? "unmerge" : "merge");
+        break;
       case "auto-sum":
         this.#autoSum();
         break;
@@ -1548,6 +1560,47 @@ class DocenWorkbook extends FASTElement {
     this.#dispatch("docen:change");
   }
 
+  #mergeSelectedCells(mode: "merge" | "unmerge"): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const selected = this.#selectionRange();
+    const containing = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
+    const range = mode === "unmerge" && containing ? containing : selected;
+    const reference = `${this.#referenceOf(range.startRow, range.startColumn)}:${this.#referenceOf(range.endRow, range.endColumn)}`;
+    const before = structuredClone(sheet);
+
+    if (mode === "unmerge") {
+      const merges = sheet.mergeCells ?? [];
+      const next = merges.filter((merge) => merge.ref !== reference);
+      if (next.length === merges.length) return;
+      sheet.mergeCells = next;
+      if (next.length === 0) delete sheet.mergeCells;
+    } else {
+      if (range.startRow === range.endRow && range.startColumn === range.endColumn) return;
+      const merges = sheet.mergeCells ?? [];
+      if (merges.some((merge) => this.#rangesOverlap(this.#parseRange(merge.ref), range))) return;
+      for (const coordinate of this.#existingCellsInRange(sheet, range)) {
+        if (coordinate.row === range.startRow && coordinate.column === range.startColumn) continue;
+        const cell = this.#findCell(sheet, coordinate.row, coordinate.column);
+        if (cell) this.#clearCellValue(cell);
+      }
+      sheet.mergeCells = [...merges, { ref: reference }];
+    }
+
+    const after = structuredClone(sheet);
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
   #clearCells(range: CellRange): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
@@ -1772,6 +1825,14 @@ class DocenWorkbook extends FASTElement {
   #undo(): void {
     const edit = this.#history.pop();
     if (!edit) return;
+    if (edit.kind === "worksheet") {
+      this.#restoreWorksheet(edit.sheet, edit.before);
+      this.#selected = { ...edit.previousSelected };
+      this.#redo.push(edit);
+      this.#render();
+      this.#dispatch("docen:change");
+      return;
+    }
     if (edit.kind === "sheet") {
       const worksheets = this.#workbook?.worksheets;
       if (worksheets) {
@@ -1817,6 +1878,14 @@ class DocenWorkbook extends FASTElement {
   #redoEdit(): void {
     const edit = this.#redo.pop();
     if (!edit) return;
+    if (edit.kind === "worksheet") {
+      this.#restoreWorksheet(edit.sheet, edit.after);
+      this.#selected = { ...edit.nextSelected };
+      this.#history.push(edit);
+      this.#render();
+      this.#dispatch("docen:change");
+      return;
+    }
     if (edit.kind === "sheet") {
       this.#workbook = edit.workbook;
       const worksheets = (this.#workbook.worksheets ??= []);
@@ -1853,6 +1922,11 @@ class DocenWorkbook extends FASTElement {
   #restoreCell(cell: CellOptions, snapshot: CellOptions): void {
     for (const key of Object.keys(cell) as (keyof CellOptions)[]) delete cell[key];
     Object.assign(cell, structuredClone(snapshot));
+  }
+
+  #restoreWorksheet(sheet: WorksheetOptions, snapshot: WorksheetOptions): void {
+    for (const key of Object.keys(sheet) as (keyof WorksheetOptions)[]) delete sheet[key];
+    Object.assign(sheet, structuredClone(snapshot));
   }
 
   #undoCellChangeEntry(entry: CellChangeEntry): void {
@@ -2894,6 +2968,16 @@ class DocenWorkbook extends FASTElement {
         return range;
     }
     return undefined;
+  }
+
+  #rangesOverlap(left: CellRange | undefined, right: CellRange): boolean {
+    if (!left) return false;
+    return (
+      left.startRow <= right.endRow &&
+      left.endRow >= right.startRow &&
+      left.startColumn <= right.endColumn &&
+      left.endColumn >= right.startColumn
+    );
   }
 
   #mergeContains(range: CellRange | undefined, row: number, column: number): boolean {

@@ -123,7 +123,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
               event: "merge-cells",
               icon: "merge-cells",
               label: "Merge",
-              disabled: true,
               items: [
                 { text: "Merge cells", value: "merge" },
                 { text: "Unmerge cells", value: "unmerge" },
