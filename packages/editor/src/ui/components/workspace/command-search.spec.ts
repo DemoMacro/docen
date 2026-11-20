@@ -1,0 +1,42 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from "vitest";
+
+import { flattenCommands } from "./command-search";
+
+describe("flattenCommands", () => {
+  it("includes menu choices but not their non-action parent controls", () => {
+    const commands = flattenCommands(
+      [
+        {
+          id: "home",
+          label: "Home",
+          groups: [
+            {
+              id: "shapes",
+              label: "Shapes",
+              controls: [
+                {
+                  type: "menu",
+                  event: "insert-shape",
+                  label: "Shapes",
+                  items: [
+                    { text: "Rectangle", value: "rect" },
+                    { text: "Ellipse", value: "ellipse" },
+                  ],
+                },
+                { type: "button", event: "save", label: "Save" },
+              ],
+            },
+          ],
+        },
+      ],
+      null,
+    );
+
+    expect(commands.map(({ label, event, value }) => ({ label, event, value }))).toEqual([
+      { label: "Rectangle", event: "insert-shape", value: "rect" },
+      { label: "Ellipse", event: "insert-shape", value: "ellipse" },
+      { label: "Save", event: "save", value: undefined },
+    ]);
+  });
+});

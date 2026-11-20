@@ -24,7 +24,7 @@ const MAX_RESULTS = 12;
  *  Labels and tab names in the ribbon schema are i18n KEYS (ribbon.tab.* /
  *  ribbon.cmd.* / ribbon.opt.*); they are translated for `scope`'s locale so
  *  the list shows localized text. Re-run on lang change (see observeLang). */
-function flattenCommands(tabs: readonly RibbonTab[], scope: Element | null): CommandItem[] {
+export function flattenCommands(tabs: readonly RibbonTab[], scope: Element | null): CommandItem[] {
   const out: CommandItem[] = [];
   const seen = new Set<string>();
   const push = (item: CommandItem): void => {
@@ -42,7 +42,13 @@ function flattenCommands(tabs: readonly RibbonTab[], scope: Element | null): Com
         continue;
       }
       if (node.type === "separator") continue;
-      if (node.label && node.event && !node.disabled) {
+      if (
+        node.type !== "menu" &&
+        node.type !== "split" &&
+        node.label &&
+        node.event &&
+        !node.disabled
+      ) {
         push({ label: t(node.label, scope), event: node.event, tab: tabLabel, icon: node.icon });
       }
       if ((node.type === "menu" || node.type === "split") && node.items) {
