@@ -130,6 +130,38 @@ function parseClipboardTsv(text: string): string[][] {
   return rows;
 }
 
+function textSeriesOf(values: readonly unknown[]): TextSeries | undefined {
+  const strings = values.filter((value): value is string => typeof value === "string");
+  if (strings.length !== values.length || strings.length < 2) return undefined;
+  const parts = strings.map((value) => /^(.*?)(-?\d+)(\D*)$/.exec(value));
+  const first = parts[0];
+  const previous = parts.at(-2);
+  const last = parts.at(-1);
+  if (!first || !previous || !last) return undefined;
+  const prefix = first[1]!;
+  const suffix = first[3]!;
+  if (parts.some((part) => !part || part[1] !== prefix || part[3] !== suffix)) return undefined;
+  const numbers = parts.map((part) => Number(part![2]));
+  const width = parts.reduce(
+    (maximum, part) => Math.max(maximum, part![2]!.replace(/^-/, "").length),
+    0,
+  );
+  return {
+    prefix,
+    suffix,
+    first: numbers[0]!,
+    last: numbers.at(-1)!,
+    step: numbers.at(-1)! - numbers.at(-2)!,
+    width,
+  };
+}
+
+function textSeriesValue(series: TextSeries, value: number): string {
+  const sign = value < 0 ? "-" : "";
+  const digits = String(Math.abs(value)).padStart(series.width, "0");
+  return `${series.prefix}${sign}${digits}${series.suffix}`;
+}
+
 const ROW_HEIGHT = 20;
 const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
@@ -208,6 +240,15 @@ interface AxisResize {
 interface FillDrag {
   range: CellRange;
   target: { row: number; column: number } | null;
+}
+
+interface TextSeries {
+  prefix: string;
+  suffix: string;
+  first: number;
+  last: number;
+  step: number;
+  width: number;
 }
 
 interface SheetEdit {
@@ -2003,6 +2044,10 @@ class DocenWorkbook extends FASTElement {
       rowCount === 1 &&
       columnCount >= 2 &&
       horizontalValues.every((value): value is Date => value instanceof Date);
+    const verticalTextSeries =
+      columnCount === 1 && rowCount >= 2 ? textSeriesOf(verticalValues) : undefined;
+    const horizontalTextSeries =
+      rowCount === 1 && columnCount >= 2 ? textSeriesOf(horizontalValues) : undefined;
     const verticalSeries =
       columnCount === 1 &&
       rowCount >= 2 &&
@@ -2089,6 +2134,21 @@ class DocenWorkbook extends FASTElement {
           after.value =
             Number(this.#cellOf(sheet, source.startRow, source.startColumn).value) +
             horizontalStep * (column - source.startColumn);
+        else if (verticalTextSeries && column === source.startColumn)
+          after.value = textSeriesValue(
+            verticalTextSeries,
+            row < source.startRow
+              ? verticalTextSeries.first + verticalTextSeries.step * (row - source.startRow)
+              : verticalTextSeries.last + verticalTextSeries.step * (row - source.endRow),
+          );
+        else if (horizontalTextSeries && row === source.startRow)
+          after.value = textSeriesValue(
+            horizontalTextSeries,
+            column < source.startColumn
+              ? horizontalTextSeries.first +
+                  horizontalTextSeries.step * (column - source.startColumn)
+              : horizontalTextSeries.last + horizontalTextSeries.step * (column - source.endColumn),
+          );
         if (!existing && Object.keys(after).length === 1) continue;
         const rowsPresent = sheet.rows !== undefined;
         const rowIndex = (sheet.rows ?? []).findIndex(

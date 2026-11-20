@@ -3083,6 +3083,139 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("continues a numbered text series horizontally with zero padding", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              rowNumber: 1,
+              cells: [
+                { reference: "A1", value: "Item 01" },
+                { reference: "B1", value: "Item 02" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    name.value = "A1:B1";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    grid.scrollLeft = 0;
+    grid.scrollTop = 0;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: 187,
+        clientY: 40,
+      }),
+    );
+    canvas.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        pointerId: 1,
+        clientX: 300,
+        clientY: 30,
+      }),
+    );
+    canvas.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: 300, clientY: 30 }),
+    );
+
+    expect(
+      editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.map((cell) => cell.value),
+    ).toEqual(["Item 01", "Item 02", "Item 03", "Item 04"]);
+    editor.remove();
+  });
+
+  it("continues a descending numbered text series vertically", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { rowNumber: 1, cells: [{ reference: "A1", value: "Q3" }] },
+            { rowNumber: 2, cells: [{ reference: "A2", value: "Q2" }] },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    name.value = "A1:A2";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    Object.defineProperties(grid, {
+      clientWidth: { configurable: true, value: 800 },
+      clientHeight: { configurable: true, value: 600 },
+      scrollLeft: { configurable: true, value: 0, writable: true },
+      scrollTop: { configurable: true, value: 0, writable: true },
+    });
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: 123,
+        clientY: 60,
+      }),
+    );
+    canvas.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        pointerId: 1,
+        clientX: 123,
+        clientY: 90,
+      }),
+    );
+    canvas.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: 123, clientY: 90 }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.map((row) => row.cells?.[0]?.value)).toEqual(
+      ["Q3", "Q2", "Q1", "Q0"],
+    );
+    editor.remove();
+  });
+
   it("continues a date sequence through the worksheet fill handle", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
