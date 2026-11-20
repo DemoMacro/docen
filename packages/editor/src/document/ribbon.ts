@@ -1754,8 +1754,7 @@ const tableSelectItems = (): string =>
 
 const tableDeleteItems = (): string =>
   JSON.stringify([
-    // Word opens the Delete Cells dialog — needs its own dialog (not built).
-    { text: opt("delete-cells"), value: "cells", event: "delete-table", disabled: true },
+    { text: opt("delete-cells"), value: "cells", event: "delete-cells" },
     { text: opt("delete-columns"), value: "columns", event: "delete-column" },
     { text: opt("delete-rows"), value: "rows", event: "delete-row" },
     { text: opt("delete-table"), value: "table" },

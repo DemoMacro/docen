@@ -623,6 +623,43 @@ describe("table cell property commands", () => {
 });
 
 describe("select-table-column / convert-to-text", () => {
+  it("deletes selected cell contents without deleting the table", () => {
+    const editor = build();
+    editor.commands["insert-table"]();
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                {
+                  type: "tableCell",
+                  content: [{ type: "paragraph", content: [{ type: "text", text: "甲" }] }],
+                },
+                {
+                  type: "tableCell",
+                  content: [{ type: "paragraph", content: [{ type: "text", text: "乙" }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    caretInCell(editor, 0, 0);
+    expect(editor.commands["delete-cells"]()).toBe(true);
+    expect(editor.state.doc.textContent).toBe("乙");
+    expect(editor.state.doc.firstChild?.type.name).toBe("table");
+
+    selectCells(editor, 0, 0, 0, 1);
+    expect(editor.commands["delete-cells"]()).toBe(true);
+    expect(editor.state.doc.textContent).toBe("");
+    expect(editor.state.doc.firstChild?.type.name).toBe("table");
+  });
+
   // Word's row/column picks are cell selections — every covered cell whole
   // (the same model a bar-arrow click or a cross-cell drag produces).
   it("select-table-column selects the caret's column across all rows", () => {

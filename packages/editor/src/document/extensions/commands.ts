@@ -99,6 +99,7 @@ declare module "@tiptap/core" {
       "insert-table": (options?: InsertTableOptions) => ReturnType;
       chart: () => ReturnType;
       "delete-table": () => ReturnType;
+      "delete-cells": () => ReturnType;
       // Table context commands (the Table Design / Layout contextual tabs).
       "insert-row-above": () => ReturnType;
       "insert-row-below": () => ReturnType;
@@ -253,6 +254,7 @@ export const WIRED_DISPATCH: ReadonlySet<string> = new Set([
   "insert-table",
   "chart",
   "delete-table",
+  "delete-cells",
   "insert-row-above",
   "insert-row-below",
   "insert-column-left",
@@ -2830,6 +2832,34 @@ export const DocumentCommands = Extension.create({
             $from.before(anchor.tableAt),
             $from.node(anchor.tableAt).nodeSize,
           );
+        },
+      // Delete the selected cells' contents while preserving the table grid.
+      // With a text caret, Word targets the enclosing cell; a CellSelection
+      // can cover a rectangular, row, column, or whole-table selection.
+      "delete-cells":
+        () =>
+        ({ state, dispatch }) => {
+          const selection =
+            state.selection instanceof CellSelection
+              ? state.selection
+              : (() => {
+                  const anchor = ancestryAt(state.selection.$from);
+                  if (!anchor || anchor.cellAt < 0) return undefined;
+                  const head = ancestryAt(state.selection.$to);
+                  const anchorPos = state.selection.$from.before(anchor.cellAt);
+                  const headPos =
+                    head && head.tableAt === anchor.tableAt && head.cellAt >= 0
+                      ? state.selection.$to.before(head.cellAt)
+                      : anchorPos;
+                  return CellSelection.create(state.doc, anchorPos, headPos);
+                })();
+          if (!selection) return false;
+          if (dispatch) {
+            const tr = state.tr;
+            selection.replace(tr);
+            dispatch(tr.scrollIntoView());
+          }
+          return true;
         },
       // ── Table context commands (Word's Table Design / Layout tabs) ──
 
