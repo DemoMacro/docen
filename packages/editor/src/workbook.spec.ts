@@ -2037,6 +2037,55 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("clears every selected area without removing cell formatting", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [{ reference: "A1", value: "first", style: { font: { bold: true } } }],
+            },
+            {
+              rowNumber: 2,
+              cells: [
+                { reference: "A2", value: "untouched" },
+                { reference: "B2", value: "second", style: { fill: { type: "solid" } } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1,B2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    editor.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="canvas"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual([
+      { reference: "A1", style: { font: { bold: true } } },
+    ]);
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells).toEqual([
+      { reference: "A2", value: "untouched" },
+      { reference: "B2", style: { fill: { type: "solid" } } },
+    ]);
+
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual([
+      { reference: "A1", value: "first", style: { font: { bold: true } } },
+    ]);
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells).toEqual([
+      { reference: "A2", value: "untouched" },
+      { reference: "B2", value: "second", style: { fill: { type: "solid" } } },
+    ]);
+    editor.remove();
+  });
+
   it("does not treat ribbon controls as cell editing targets", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

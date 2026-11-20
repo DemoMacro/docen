@@ -946,7 +946,7 @@ class DocenWorkbook extends FASTElement {
         this.#addSheet();
         break;
       case "clear-cell":
-        this.#writeCell("");
+        this.#clearSelectedContents();
         break;
       case "find":
         this.#openFindDialog();
@@ -1545,7 +1545,7 @@ class DocenWorkbook extends FASTElement {
       !event.altKey
     ) {
       event.preventDefault();
-      this.#writeCell("");
+      this.#clearSelectedContents();
     } else if (
       event.key.length === 1 &&
       !event.ctrlKey &&
@@ -2767,6 +2767,48 @@ class DocenWorkbook extends FASTElement {
         rowsPresent: true,
         cellsPresent: true,
       });
+    }
+    if (entries.length === 0) return;
+    this.#history.push({ kind: "cells", entries });
+    this.#redo = [];
+    this.#recalculate(true);
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #clearSelectedContents(): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const entries: CellChangeEntry[] = [];
+    const seen = new Set<string>();
+    for (const range of [this.#selectionRange(), ...this.#additionalSelections]) {
+      for (const coordinate of this.#existingCellsInRange(sheet, range)) {
+        const key = `${coordinate.row}:${coordinate.column}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const cell = this.#findCell(sheet, coordinate.row, coordinate.column);
+        const row = sheet.rows?.find(
+          (item, index) => (item.rowNumber ?? index + 1) === coordinate.row,
+        );
+        if (!cell || !row) continue;
+        const before = structuredClone(cell);
+        const after = structuredClone(cell);
+        this.#clearCellValue(after);
+        if (JSON.stringify(before) === JSON.stringify(after)) continue;
+        this.#restoreCell(cell, after);
+        entries.push({
+          sheet,
+          row,
+          cell,
+          before,
+          after,
+          rowCreated: false,
+          cellCreated: false,
+          rowsPresent: true,
+          cellsPresent: true,
+        });
+      }
     }
     if (entries.length === 0) return;
     this.#history.push({ kind: "cells", entries });
