@@ -937,6 +937,9 @@ class DocenWorkbook extends FASTElement {
       case "insert-picture":
         this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="image-file"]')?.click();
         break;
+      case "insert-shape":
+        if (detail.value === "rect" || detail.value === "ellipse") this.#insertShape(detail.value);
+        break;
       case "insert-function":
         if (detail.value) this.#insertFunction(detail.value);
         break;
@@ -1579,6 +1582,37 @@ class DocenWorkbook extends FASTElement {
       data,
       type,
       name: file.name || `Picture ${pictures.length + 1}`,
+    });
+    const after = structuredClone(sheet);
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: position,
+      nextSelected: position,
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #insertShape(geometry: "rect" | "ellipse"): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const position = { ...this.#selected };
+    const before = structuredClone(sheet);
+    (sheet.shapes ??= []).push({
+      col: position.column,
+      row: position.row,
+      toCol: Math.min(MAX_COLUMNS, position.column + 3),
+      toRow: Math.min(MAX_ROWS, position.row + 5),
+      properties: {
+        geometry,
+        fill: "FFFFFF",
+        outline: { width: "1pt", color: "808080" },
+      },
+      name: geometry === "rect" ? "Rectangle" : "Oval",
     });
     const after = structuredClone(sheet);
     this.#history.push({

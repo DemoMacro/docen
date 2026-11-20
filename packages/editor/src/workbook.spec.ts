@@ -425,6 +425,40 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("inserts a shape through the ribbon and preserves it through XLSX round-trip", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    editor.shadowRoot?.querySelector("docen-ribbon")?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "insert-shape", value: "ellipse" },
+      }),
+    );
+
+    const shape = editor.getContent()?.worksheets?.[0]?.shapes?.[0];
+    expect(shape).toMatchObject({
+      col: 1,
+      row: 1,
+      toCol: 4,
+      toRow: 6,
+      name: "Oval",
+      properties: { geometry: "ellipse" },
+    });
+    const reopened = await parseWorkbook(await generateWorkbook(editor.getContent()!));
+    expect(reopened.worksheets?.[0]?.shapes?.[0]).toMatchObject({
+      col: 1,
+      row: 1,
+      toCol: 4,
+      toRow: 6,
+      properties: { geometry: { preset: "ellipse" } },
+    });
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.shapes).toBeUndefined();
+    editor.remove();
+  });
+
   it("inserts functions into the cell editor", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

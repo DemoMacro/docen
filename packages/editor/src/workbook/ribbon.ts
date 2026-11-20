@@ -240,7 +240,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
               event: "insert-shape",
               icon: "shapes",
               label: "Shapes",
-              disabled: true,
               items: [
                 { text: "Rectangle", value: "rect" },
                 { text: "Ellipse", value: "ellipse" },
