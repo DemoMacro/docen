@@ -9,53 +9,10 @@ import {
   SearchQuery,
 } from "prosemirror-search";
 
+import { wordWildcardToRegExp } from "../../search/wildcard";
 import { t } from "../../ui";
 import type { OutlineItem } from "../components/outline";
-
-/** Regex metacharacters that must be escaped when a Word wildcard pattern
- *  asks for a literal match. */
-const REGEX_META = /[.*+?^${}()|[\]\\]/;
-
-/** Translate Word's wildcard find syntax into a JavaScript RegExp source:
- *  ? = any character, * = any run, < / > = word boundaries, [!…] = negated
- *  character set, {n,m} = counted repeat, @ = one-or-more of the previous
- *  item. Everything else matches literally, so regex metacharacters are
- *  escaped and a malformed construct stays a literal. */
-export function wordWildcardToRegExp(pattern: string): string {
-  let out = "";
-  // The previous token's source form — `@` turns it into "one or more"
-  // (out already ends with it, so it is swapped out, not appended).
-  let prev = "";
-  const emit = (token: string): void => {
-    out += token;
-    prev = token;
-  };
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i]!;
-    if (ch === "?") emit(".");
-    else if (ch === "*") emit(".*");
-    else if (ch === "<" || ch === ">") emit("\\b");
-    else if (ch === "@") {
-      if (prev) out = out.slice(0, -prev.length) + `${prev}+`;
-      else emit("@");
-    } else if (ch === "[") {
-      const close = pattern.indexOf("]", i + 1);
-      if (close === -1) emit("\\[");
-      else {
-        const body = pattern.slice(i + 1, close);
-        emit(body.startsWith("!") ? `[^${body.slice(1)}]` : `[${body}]`);
-        i = close;
-      }
-    } else if (ch === "{") {
-      const count = /^\{(\d+)(,(\d*)?)?\}/.exec(pattern.slice(i))?.[0];
-      if (count) {
-        emit(count);
-        i += count.length - 1;
-      } else emit("\\{");
-    } else emit(REGEX_META.test(ch) ? `\\${ch}` : ch);
-  }
-  return out;
-}
+export { wordWildcardToRegExp } from "../../search/wildcard";
 
 /** Build a nested OutlineItem tree from the flat outline anchor list: each
  *  heading nests under the nearest preceding heading with a smaller level. */

@@ -159,7 +159,7 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         controls: [
           row([
             { type: "button", event: "clear-cell", icon: "eraser", label: "Clear" },
-            { type: "button", event: "find", icon: "search", label: "Find", disabled: true },
+            { type: "button", event: "find", icon: "search", label: "Find" },
           ]),
         ],
       },
@@ -219,9 +219,7 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
       {
         id: "links",
         label: "Links",
-        controls: [
-          { type: "button", event: "insert-link", icon: "link", label: "Link", disabled: true },
-        ],
+        controls: [{ type: "button", event: "insert-link", icon: "link", label: "Link" }],
       },
     ],
   },

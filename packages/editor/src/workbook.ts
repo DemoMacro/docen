@@ -22,11 +22,15 @@ import "./ui/components/workspace/workspace";
 import "./ui/components/workspace/title-bar";
 import "./ui/components/workspace/document-area";
 import "./ui/components/workspace/command-search";
+import "./ui/components/workspace/find-replace-dialog";
+import "./ui/components/workspace/link-dialog";
 import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
+import { wordWildcardToRegExp } from "./search/wildcard";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
 import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
+import type { LinkValues } from "./ui/components/workspace/link-dialog";
 import { registerComponents } from "./ui/registry";
 import {
   worksheetBackgroundSourceOf,
@@ -298,6 +302,23 @@ interface CellRange {
   endRow: number;
   startColumn: number;
   endColumn: number;
+}
+
+interface WorkbookFindRequest {
+  action: "find-next" | "replace-next" | "replace-all";
+  find: string;
+  replace: string;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  wildcard: boolean;
+}
+
+interface WorkbookMatch {
+  row: number;
+  column: number;
+  cell: CellOptions;
+  rowOptions: RowOptions;
+  value: string;
 }
 
 interface AxisOverride {
@@ -620,6 +641,8 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.addEventListener("command", this.#onCommand);
     this.shadowRoot?.addEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.addEventListener("change", this.#onChange);
+    this.shadowRoot?.addEventListener("find-replace:action", this.#onFindReplace);
+    this.shadowRoot?.addEventListener("link:ok", this.#onLinkOk);
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     grid?.addEventListener("scroll", this.#onGridScroll);
     if (grid && typeof ResizeObserver === "function") {
@@ -666,6 +689,8 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.removeEventListener("command", this.#onCommand);
     this.shadowRoot?.removeEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.removeEventListener("change", this.#onChange);
+    this.shadowRoot?.removeEventListener("find-replace:action", this.#onFindReplace);
+    this.shadowRoot?.removeEventListener("link:ok", this.#onLinkOk);
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="grid"]')
       ?.removeEventListener("scroll", this.#onGridScroll);
@@ -853,6 +878,12 @@ class DocenWorkbook extends FASTElement {
       case "clear-cell":
         this.#writeCell("");
         break;
+      case "find":
+        this.#openFindDialog();
+        break;
+      case "insert-link":
+        this.#openLinkDialog();
+        break;
       case "copy":
         this.#copyCells(false);
         break;
@@ -1003,6 +1034,215 @@ class DocenWorkbook extends FASTElement {
         break;
     }
   };
+
+  #openFindDialog(): void {
+    const root = this.shadowRoot;
+    if (!root) return;
+    const dialog = root.querySelector("docen-find-replace-dialog") as
+      | (HTMLElement & {
+          show?: () => void;
+        })
+      | null;
+    if (dialog) {
+      dialog.show?.();
+      return;
+    }
+    const created = document.createElement("docen-find-replace-dialog") as HTMLElement & {
+      show?: () => void;
+    };
+    root.append(created);
+    created.show?.();
+  }
+
+  #openLinkDialog(): void {
+    const cell = this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column);
+    const hyperlink = this.#hyperlinkOf(this.#selected);
+    const root = this.shadowRoot;
+    if (!root) return;
+    const dialog = root.querySelector("docen-link-dialog") as
+      | (HTMLElement & {
+          show?: (values?: Partial<LinkValues>) => void;
+        })
+      | null;
+    const values = {
+      text: this.#entryOf(cell),
+      href: hyperlink?.url ?? hyperlink?.location ?? "",
+    };
+    if (dialog) {
+      dialog.show?.(values);
+      return;
+    }
+    const created = document.createElement("docen-link-dialog") as HTMLElement & {
+      show?: (values?: Partial<LinkValues>) => void;
+    };
+    root.append(created);
+    created.show?.(values);
+  }
+
+  #onFindReplace = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const detail = event as CustomEvent<Partial<WorkbookFindRequest>>;
+    const request = detail.detail;
+    if (
+      (request.action !== "find-next" &&
+        request.action !== "replace-next" &&
+        request.action !== "replace-all") ||
+      typeof request.find !== "string"
+    )
+      return;
+    this.#runFindReplace({
+      action: request.action,
+      find: request.find,
+      replace: typeof request.replace === "string" ? request.replace : "",
+      caseSensitive: request.caseSensitive === true,
+      wholeWord: request.wholeWord === true,
+      wildcard: request.wildcard === true,
+    });
+  };
+
+  #onLinkOk = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const detail = event as CustomEvent<LinkValues>;
+    const values = detail.detail;
+    if (!values || typeof values.href !== "string" || typeof values.text !== "string") return;
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const before = structuredClone(sheet);
+    const reference = this.#selectedReference();
+    const existingHyperlink = sheet.hyperlinks?.find((item) => item.cell === reference);
+    if (values.href === "") {
+      if (sheet.hyperlinks) {
+        sheet.hyperlinks = sheet.hyperlinks.filter((item) => item.cell !== reference);
+        if (sheet.hyperlinks.length === 0) delete sheet.hyperlinks;
+      }
+    } else {
+      const hyperlink = { ...existingHyperlink };
+      delete hyperlink.location;
+      sheet.hyperlinks = [
+        ...(sheet.hyperlinks?.filter((item) => item.cell !== reference) ?? []),
+        {
+          ...hyperlink,
+          cell: reference,
+          url: values.href,
+          ...(values.text ? { display: values.text } : { display: undefined }),
+        },
+      ];
+      const cell = this.#cellOf(sheet, this.#selected.row, this.#selected.column);
+      if (values.text !== "" && values.text !== this.#entryOf(cell)) {
+        const target = this.#findCell(sheet, this.#selected.row, this.#selected.column);
+        this.#applyEntry(
+          target ?? this.#cellAt(sheet, this.#selected.row, this.#selected.column),
+          values.text,
+        );
+      }
+    }
+    const after = structuredClone(sheet);
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#recalculate(true);
+    this.#render();
+    this.#dispatch("docen:change");
+  };
+
+  #runFindReplace(request: WorkbookFindRequest): void {
+    if (request.find === "") return;
+    const matches = this.#matchesOf(request);
+    if (matches.length === 0) return;
+    if (request.action === "find-next") {
+      this.#selectMatch(this.#nextMatch(matches, false));
+      return;
+    }
+    const targets = request.action === "replace-all" ? matches : [this.#nextMatch(matches, true)];
+    const entries: CellChangeEntry[] = [];
+    const replacePattern = this.#patternOf(request, request.action === "replace-all");
+    if (!replacePattern) return;
+    for (const match of targets) {
+      const replacement = match.value.replace(replacePattern, () => request.replace);
+      if (replacement === match.value) continue;
+      const before = structuredClone(match.cell);
+      this.#applyEntry(match.cell, replacement);
+      entries.push({
+        sheet: this.activeSheet!,
+        row: match.rowOptions,
+        cell: match.cell,
+        before,
+        after: structuredClone(match.cell),
+        rowCreated: false,
+        cellCreated: false,
+        rowsPresent: true,
+        cellsPresent: true,
+      });
+    }
+    if (entries.length === 0) return;
+    this.#recalculate(true);
+    for (const entry of entries) entry.after = structuredClone(entry.cell);
+    this.#history.push({ kind: "cells", entries });
+    this.#redo = [];
+    this.#selectMatch(targets[0]!);
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #matchesOf(request: WorkbookFindRequest): WorkbookMatch[] {
+    const sheet = this.activeSheet;
+    const pattern = this.#patternOf(request, false);
+    if (!sheet || !pattern) return [];
+    const matches: WorkbookMatch[] = [];
+    for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
+      const rowNumber = row.rowNumber ?? rowIndex + 1;
+      for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
+        const reference = cell.reference ?? this.#referenceOf(rowNumber, cellIndex + 1);
+        const position = parseA1Cell(reference);
+        if (!position) continue;
+        const value = this.#entryOf(cell);
+        pattern.lastIndex = 0;
+        if (pattern.test(value))
+          matches.push({ row: position.row, column: position.col, cell, rowOptions: row, value });
+      }
+    }
+    return matches.sort((left, right) => left.row - right.row || left.column - right.column);
+  }
+
+  #patternOf(request: WorkbookFindRequest, global: boolean): RegExp | undefined {
+    const source = request.wildcard
+      ? wordWildcardToRegExp(request.find)
+      : request.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wrapped = request.wholeWord ? `\\b(?:${source})\\b` : source;
+    try {
+      return new RegExp(wrapped, `${request.caseSensitive ? "" : "i"}${global ? "g" : ""}`);
+    } catch {
+      return undefined;
+    }
+  }
+
+  #nextMatch(matches: readonly WorkbookMatch[], includeSelected: boolean): WorkbookMatch {
+    const selected = matches.find(
+      (match) => match.row === this.#selected.row && match.column === this.#selected.column,
+    );
+    if (includeSelected && selected) return selected;
+    return (
+      matches.find(
+        (match) =>
+          match.row > this.#selected.row ||
+          (match.row === this.#selected.row && match.column > this.#selected.column),
+      ) ?? matches[0]!
+    );
+  }
+
+  #selectMatch(match: WorkbookMatch): void {
+    this.#selected = this.#selectionOf({ row: match.row, column: match.column });
+    this.#selectionAnchor = { ...this.#selected };
+    this.#additionalSelections = [];
+    this.#updateSelection();
+  }
 
   #onZoomChange = (event: Event): void => {
     if (!(event instanceof CustomEvent)) return;

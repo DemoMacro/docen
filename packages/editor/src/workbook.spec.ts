@@ -122,6 +122,73 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("finds and replaces sparse worksheet values with one undo step", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "cat cat" },
+                { reference: "C1", value: "Cat" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const send = (action: string, find: string, replace: string, caseSensitive = false): void => {
+      root.dispatchEvent(
+        new CustomEvent("find-replace:action", {
+          detail: { action, find, replace, caseSensitive, wholeWord: false, wildcard: false },
+        }),
+      );
+    };
+
+    send("find-next", "cat", "");
+    expect(root.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe("C1");
+    send("replace-all", "cat", "dog");
+    expect(
+      editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.map((cell) => cell.value),
+    ).toEqual(["dog dog", "dog"]);
+
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(
+      editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.map((cell) => cell.value),
+    ).toEqual(["cat cat", "Cat"]);
+    root.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(
+      editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.map((cell) => cell.value),
+    ).toEqual(["dog dog", "dog"]);
+    editor.remove();
+  });
+
+  it("adds worksheet hyperlinks and undoes both link and display text", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+
+    editor.shadowRoot?.dispatchEvent(
+      new CustomEvent("link:ok", {
+        detail: { text: "Open site", href: "https://example.com" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]).toMatchObject({
+      rows: [{ cells: [{ reference: "A1", value: "Open site" }] }],
+      hyperlinks: [{ cell: "A1", url: "https://example.com", display: "Open site" }],
+    });
+
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]).toEqual({ name: "Data" });
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.hyperlinks?.[0]?.url).toBe("https://example.com");
+    editor.remove();
+  });
+
   it("keeps the drawing viewport bounded for cells at the sheet limits", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
