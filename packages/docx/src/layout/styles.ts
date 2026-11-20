@@ -95,6 +95,8 @@ export function toFamily(
 
 export interface RunStyle {
   sizePt?: number;
+  /** Kerning threshold in points; zero explicitly disables kerning. */
+  kerningThresholdPt?: number;
   /** Hidden text (w:vanish) — excluded from layout and paint. */
   hidden?: boolean;
   font?: FontAttr;
@@ -115,6 +117,14 @@ export interface RunStyle {
   smallCaps?: boolean;
 }
 
+export function kerningEnabled(
+  thresholdPt: number | undefined,
+  sizePt: number,
+): boolean | undefined {
+  if (thresholdPt == null) return undefined;
+  return thresholdPt > 0 && sizePt >= thresholdPt;
+}
+
 /** rPr (a run's own, or the ¶-mark/paragraph default) → resolved fields.
  *  Toggle fields stay three-state: an explicit `w:b w:val="0"` resolves to
  *  false so it BEATS an inherited style bold — folding it to undefined would
@@ -127,6 +137,7 @@ export function runStyleOf(rPr: Rec, themeColors?: ThemeColors): RunStyle {
   const tri = (v: unknown): boolean | undefined => (v === undefined ? undefined : v === true);
   return {
     sizePt: num(rPr.size),
+    kerningThresholdPt: num(rPr.kern),
     hidden: tri(rPr.vanish),
     font: fontAttr(rPr.font),
     characterSpacingTw: measureTwip(rPr.characterSpacing),

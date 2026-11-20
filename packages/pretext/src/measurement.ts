@@ -22,6 +22,7 @@ export type BreakableFitMode = "sum-graphemes" | "segment-prefixes" | "pair-cont
 
 let measureContext: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
 const segmentMetricCaches = new Map<string, Map<string, SegmentMetrics>>();
+const segmentMetricKerning = new WeakMap<Map<string, SegmentMetrics>, boolean>();
 let cachedEngineProfile: EngineProfile | null = null;
 
 // Safari's prefix-fit policy is useful for ordinary word-sized runs, but letting
@@ -71,11 +72,13 @@ function setWordKerningDefault(
   kerning.fontKerning = "none";
 }
 
-export function getSegmentMetricCache(font: string): Map<string, SegmentMetrics> {
-  let cache = segmentMetricCaches.get(font);
+export function getSegmentMetricCache(font: string, kerning = false): Map<string, SegmentMetrics> {
+  const key = `${font}\u0000${kerning ? "kern" : "none"}`;
+  let cache = segmentMetricCaches.get(key);
   if (!cache) {
     cache = new Map();
-    segmentMetricCaches.set(font, cache);
+    segmentMetricCaches.set(key, cache);
+    segmentMetricKerning.set(cache, kerning);
   }
   return cache;
 }
@@ -84,6 +87,8 @@ export function getSegmentMetrics(seg: string, cache: Map<string, SegmentMetrics
   let metrics = cache.get(seg);
   if (metrics === undefined) {
     const ctx = getMeasureContext();
+    (ctx as CanvasRenderingContext2D & { fontKerning?: string }).fontKerning =
+      segmentMetricKerning.get(cache) ? "normal" : "none";
     metrics = {
       width: ctx.measureText(seg).width,
       containsCJK: isCJK(seg),
@@ -126,7 +131,7 @@ export function getEngineProfile(): EngineProfile {
 
   cachedEngineProfile = {
     lineFitEpsilon: isSafari ? 1 / 64 : 0.005,
-    fitWidthFactor: isChromium ? 0.99 : 1,
+    fitWidthFactor: 1,
     carryCJKAfterClosingQuote: isChromium,
     breakKeepAllAfterPunctuation: !isSafari,
     preferPrefixWidthsForBreakableRuns: isSafari,
@@ -357,6 +362,7 @@ export function getFontMeasurementState(
   font: string,
   needsEmojiCorrection: boolean,
   needsCjkCorrection: boolean,
+  kerning = false,
 ): {
   cache: Map<string, SegmentMetrics>;
   fontSize: number;
@@ -365,7 +371,10 @@ export function getFontMeasurementState(
 } {
   const ctx = getMeasureContext();
   ctx.font = font;
-  const cache = getSegmentMetricCache(font);
+  (ctx as CanvasRenderingContext2D & { fontKerning?: string }).fontKerning = kerning
+    ? "normal"
+    : "none";
+  const cache = getSegmentMetricCache(font, kerning);
   const fontSize = parseFontSize(font);
   const emojiCorrection = needsEmojiCorrection ? getEmojiCorrection(font, fontSize) : 0;
   // docen-local: only probe the CJK delta when the run actually contains CJK,

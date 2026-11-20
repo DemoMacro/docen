@@ -194,6 +194,7 @@ export class TextMeasurer {
       width += measureNaturalWidth(
         prepareWithSegments(seg.text, cssFontOf(style, familyOfSlot(style.family, seg.isCjk)), {
           letterSpacing: style.letterSpacingPx ?? 0,
+          ...(style.kerning ? { kerning: true } : {}),
           whiteSpace,
         }),
       );

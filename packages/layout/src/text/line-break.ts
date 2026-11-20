@@ -229,6 +229,7 @@ function groupOf(
           text: seg.text,
           font: cssFontOf(item.style, familyOfSlot(item.style.family, seg.isCjk)),
           letterSpacing: item.style.letterSpacingPx,
+          kerning: item.style.kerning,
         });
         itemInline.push(i);
       }
@@ -252,7 +253,7 @@ function groupOf(
   const key = items
     .map(
       (it) =>
-        `${it.text}\x00${it.font}\x00${it.letterSpacing ?? ""}\x00${it.break ?? ""}\x00${it.extraWidth ?? ""}`,
+        `${it.text}\x00${it.font}\x00${it.letterSpacing ?? ""}\x00${it.kerning ? "kern" : "none"}\x00${it.break ?? ""}\x00${it.extraWidth ?? ""}`,
     )
     .join("\x01");
   // The mode rides outside the per-item key (single packer-wide constant

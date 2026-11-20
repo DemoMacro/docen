@@ -36,6 +36,7 @@ import {
   alignOf,
   docDefaultsOf,
   fontAttr,
+  kerningEnabled,
   pick,
   runStyleOf,
   styleChainOf,
@@ -230,6 +231,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   const defaultTextStyle: LayoutTextStyle = {
     family: toFamily(null, defFont, ctx.themeFonts) ?? {},
     sizePx: ptToPx(markSizePt),
+    kerning: kerningEnabled(chainDefRun.kerningThresholdPt, markSizePt),
     bold: chainDefRun.bold,
     italic: chainDefRun.italic,
     color: chainDefRun.color,

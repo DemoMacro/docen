@@ -9,6 +9,8 @@ export interface LayoutTextStyle {
   hidden?: boolean;
   bold?: boolean;
   italic?: boolean;
+  /** OpenType kerning enabled by the source format's run properties. */
+  kerning?: boolean;
   /** Text color, hex RRGGBB (w:color; absent/auto → the renderer's ink). */
   color?: string;
   /** Underlined (w:u, any non-none pattern). */

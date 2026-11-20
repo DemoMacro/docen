@@ -7,6 +7,7 @@ import type {
   HorizontalPositionOptions,
   ParagraphChild,
   ParagraphStyleOptions,
+  RunPropertiesOptions,
   SectionChild,
   SectionPropertiesOptions,
   StylesOptions,
@@ -149,6 +150,42 @@ describe("projectDocument style cascade", () => {
     // Default run: the style chain's Normal run (12pt, slot fonts).
     expect(para.defaultTextStyle?.sizePx).toBeCloseTo(12 * (4 / 3), 5);
     expect(para.defaultTextStyle?.family).toEqual({ latin: "Times", eastAsia: "SimSun" });
+  });
+
+  it("enables kerning only when the effective run size reaches the threshold", () => {
+    const paragraph = (run: Partial<RunPropertiesOptions>) =>
+      oneSection({
+        styles: {
+          default: { document: { run: { size: 12, kern: 12 } } },
+        },
+        sections: [{ children: [{ paragraph: { children: [{ text: "AV", ...run }] } }] }],
+      }).blocks[0];
+
+    const defaultRun = paragraph({});
+    const thresholdHit = paragraph({ size: 12 });
+    const belowThreshold = paragraph({ size: 11 });
+    const explicitlyDisabled = paragraph({ size: 12, kern: 0 });
+
+    expect(defaultRun?.kind === "paragraph" ? defaultRun.inline[0] : undefined).toMatchObject({
+      style: { kerning: true },
+    });
+    expect(thresholdHit?.kind === "paragraph" ? thresholdHit.inline[0] : undefined).toMatchObject({
+      style: { kerning: true },
+    });
+    expect(
+      belowThreshold?.kind === "paragraph" ? belowThreshold.inline[0] : undefined,
+    ).toMatchObject({ style: { kerning: false } });
+    expect(
+      explicitlyDisabled?.kind === "paragraph" ? explicitlyDisabled.inline[0] : undefined,
+    ).toMatchObject({ style: { kerning: false } });
+  });
+
+  it("keeps kerning disabled when no source threshold is declared", () => {
+    const { blocks } = oneSection({
+      sections: [{ children: [{ paragraph: { children: [{ text: "AV", size: 24 }] } }] }],
+    });
+    const text = blocks[0]?.kind === "paragraph" ? blocks[0].inline[0] : undefined;
+    expect(text?.kind === "text" ? text.style.kerning : undefined).toBeUndefined();
   });
 
   it("cascades every run field from the style chain to bare runs", () => {

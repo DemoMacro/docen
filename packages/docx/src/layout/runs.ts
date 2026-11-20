@@ -27,7 +27,7 @@ import { isRecord, measureEmu, num, str, unescapeXml, type Rec } from "./guards"
 import { projectMath } from "./math";
 import { metafileMembers, pictureSrc } from "./media";
 import { romanNumeral } from "./numbering";
-import { fontAttr, toFamily, runStyleOf } from "./styles";
+import { fontAttr, kerningEnabled, toFamily, runStyleOf } from "./styles";
 import { vmlHorizontalRule, vmlTextBlocks } from "./vml";
 
 /** Word display presets merged UNDER a container's runs (explicit run props
@@ -227,11 +227,13 @@ export function projectRuns(
     const chainSizeRaw = num(chainRPr.size);
     const chainSize = isNoteRun && chainSizeRaw === 20 ? 10 : chainSizeRaw;
     const effectiveSizePt = own.sizePt ?? chainSize ?? num(docRPr.size) ?? (isNoteRun ? 10 : 12);
+    const kerningThresholdPt = own.kerningThresholdPt ?? num(chainRPr.kern) ?? num(docRPr.kern);
     return {
       family:
         toFamily(own.font, fontAttr(chainRPr.font) ?? fontAttr(docRPr.font), ctx.themeFonts) ??
         defRun.family,
       sizePx: ptToPx(effectiveSizePt),
+      kerning: kerningEnabled(kerningThresholdPt, effectiveSizePt) ?? defRun.kerning,
       hidden: own.hidden ?? defRun.hidden,
       bold: own.bold ?? defRun.bold,
       italic: own.italic ?? defRun.italic,

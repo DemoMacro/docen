@@ -150,6 +150,7 @@ export type PrepareOptions = {
   whiteSpace?: WhiteSpaceMode;
   wordBreak?: WordBreakMode;
   letterSpacing?: number;
+  kerning?: boolean;
 };
 
 // Internal hard-break chunk hint for the line walker. Not public because
@@ -382,12 +383,14 @@ function measureAnalysis(
   includeSegments: boolean,
   wordBreak: WordBreakMode,
   letterSpacing: number,
+  kerning: boolean,
 ): InternalPreparedText | PreparedTextWithSegments {
   const engineProfile = getEngineProfile();
   const { cache, emojiCorrection, cjkCorrection } = getFontMeasurementState(
     font,
     textMayContainEmoji(analysis.normalized),
     isCJK(analysis.normalized),
+    kerning,
   );
   const discretionaryHyphenWidth =
     getCorrectedSegmentWidth("-", getSegmentMetrics("-", cache), emojiCorrection, cjkCorrection) +
@@ -655,8 +658,9 @@ function prepareInternal(
 ): InternalPreparedText | PreparedTextWithSegments {
   const wordBreak = options?.wordBreak ?? "normal";
   const letterSpacing = options?.letterSpacing ?? 0;
+  const kerning = options?.kerning === true;
   const analysis = analyzeText(text, getEngineProfile(), options?.whiteSpace, wordBreak);
-  return measureAnalysis(analysis, font, includeSegments, wordBreak, letterSpacing);
+  return measureAnalysis(analysis, font, includeSegments, wordBreak, letterSpacing, kerning);
 }
 
 // Prepare text for layout. Segments the text, measures each segment via canvas,

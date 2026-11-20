@@ -2,6 +2,7 @@ import { type WhiteSpaceMode } from "./analysis.js";
 import {
   measureNaturalWidth,
   prepareWithSegments,
+  type PrepareOptions,
   type PreparedTextWithSegments,
   type LayoutCursor,
 } from "./layout.js";
@@ -27,9 +28,23 @@ export type RichInlineItem = {
   text: string; // Raw author text, including any leading/trailing collapsible spaces
   font: string; // Canvas font shorthand used to prepare and measure this item
   letterSpacing?: number; // Extra horizontal spacing between graphemes, in CSS px
+  kerning?: boolean; // Whether the source run has enabled OpenType kerning
   break?: "normal" | "never"; // `never` keeps the item atomic, like a pill or mention chip
   extraWidth?: number; // Caller-owned horizontal chrome, e.g. padding + border width
 };
+
+function prepareOptionsFor(
+  letterSpacing: number,
+  kerning: boolean,
+  preserveSpaces: boolean,
+): PrepareOptions | undefined {
+  if (!preserveSpaces && letterSpacing === 0 && !kerning) return undefined;
+  const options: PrepareOptions = {};
+  if (preserveSpaces) options.whiteSpace = "pre-wrap";
+  if (letterSpacing !== 0) options.letterSpacing = letterSpacing;
+  if (kerning) options.kerning = true;
+  return options;
+}
 
 export type PreparedRichInline = {
   readonly [preparedRichInlineBrand]: true;
@@ -123,13 +138,14 @@ function isLineStartCursor(cursor: LayoutCursor): boolean {
 function getCollapsedSpaceWidth(
   font: string,
   letterSpacing: number,
+  kerning: boolean,
   cache: Map<string, number>,
 ): number {
-  const cacheKey = `${font}\u0000${letterSpacing}`;
+  const cacheKey = `${font}\u0000${letterSpacing}\u0000${kerning ? "kern" : "none"}`;
   const cached = cache.get(cacheKey);
   if (cached !== undefined) return cached;
 
-  const options = letterSpacing === 0 ? undefined : { letterSpacing };
+  const options = prepareOptionsFor(letterSpacing, kerning, false);
   const joinedWidth = measureNaturalWidth(prepareWithSegments("A A", font, options));
   const compactWidth = measureNaturalWidth(prepareWithSegments("AA", font, options));
   const collapsedWidth = Math.max(0, joinedWidth - compactWidth);
@@ -276,7 +292,11 @@ export function prepareRichInline(
           firstWordWidth: 0,
           gapBefore: pendingGapWidth > 0 ? pendingGapWidth : 0,
           naturalWidth: 0,
-          prepared: prepareWithSegments("", item.font),
+          prepared: prepareWithSegments(
+            "",
+            item.font,
+            prepareOptionsFor(0, item.kerning ?? false, false),
+          ),
           endsWhitespace: false,
           startsWhitespace: false,
           sourceItemIndex: index,
@@ -290,6 +310,7 @@ export function prepareRichInline(
         pendingGapWidth = getCollapsedSpaceWidth(
           item.font,
           letterSpacing,
+          item.kerning ?? false,
           collapsedSpaceWidthCache,
         );
       }
@@ -300,25 +321,29 @@ export function prepareRichInline(
       pendingGapWidth > 0
         ? pendingGapWidth
         : hasLeadingWhitespace
-          ? getCollapsedSpaceWidth(item.font, letterSpacing, collapsedSpaceWidthCache)
+          ? getCollapsedSpaceWidth(
+              item.font,
+              letterSpacing,
+              item.kerning ?? false,
+              collapsedSpaceWidthCache,
+            )
           : 0;
     const startsWhitespace = LEADING_COLLAPSIBLE_BOUNDARY_RE.test(item.text);
     const endsWhitespace = TRAILING_COLLAPSIBLE_BOUNDARY_RE.test(item.text);
     const prepared = prepareWithSegments(
       trimmedText,
       item.font,
-      preserveSpaces
-        ? letterSpacing === 0
-          ? { whiteSpace: "pre-wrap" }
-          : { whiteSpace: "pre-wrap", letterSpacing }
-        : letterSpacing === 0
-          ? undefined
-          : { letterSpacing },
+      prepareOptionsFor(letterSpacing, item.kerning ?? false, preserveSpaces),
     );
     const wholeLine = prepareWholeItemLine(prepared);
     if (wholeLine === null) {
       pendingGapWidth = hasTrailingWhitespace
-        ? getCollapsedSpaceWidth(item.font, letterSpacing, collapsedSpaceWidthCache)
+        ? getCollapsedSpaceWidth(
+            item.font,
+            letterSpacing,
+            item.kerning ?? false,
+            collapsedSpaceWidthCache,
+          )
         : 0;
       continue;
     }
@@ -342,7 +367,12 @@ export function prepareRichInline(
     itemsBySourceItemIndex[index] = preparedItem;
 
     pendingGapWidth = hasTrailingWhitespace
-      ? getCollapsedSpaceWidth(item.font, letterSpacing, collapsedSpaceWidthCache)
+      ? getCollapsedSpaceWidth(
+          item.font,
+          letterSpacing,
+          item.kerning ?? false,
+          collapsedSpaceWidthCache,
+        )
       : 0;
   }
 
