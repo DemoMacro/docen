@@ -6,22 +6,25 @@ describe("equation symbol insertion", () => {
   it("fills empty OMML structure slots in document order", () => {
     const data = JSON.stringify({
       math: {
-        children: [{ fraction: { numerator: [{ text: "" }], denominator: [{ text: "" }] } }],
+        equations: [[{ fraction: { numerator: [{ text: "" }], denominator: [{ text: "" }] } }]],
       },
     });
 
     const numerator = JSON.parse(insertMathSymbol(data, "a")!);
-    expect(numerator.math.children[0].fraction.numerator).toEqual([{ text: "a" }]);
-    expect(numerator.math.children[0].fraction.denominator).toEqual([{ text: "" }]);
+    expect(numerator.math.equations[0][0].fraction.numerator).toEqual([{ text: "a" }]);
+    expect(numerator.math.equations[0][0].fraction.denominator).toEqual([{ text: "" }]);
 
     const denominator = JSON.parse(insertMathSymbol(JSON.stringify(numerator), "b")!);
-    expect(denominator.math.children[0].fraction.denominator).toEqual([{ text: "b" }]);
+    expect(denominator.math.equations[0][0].fraction.denominator).toEqual([{ text: "b" }]);
   });
 
   it("appends symbols after structures with no empty slot", () => {
-    const result = insertMathSymbol(JSON.stringify({ math: { children: [{ text: "x" }] } }), "+");
+    const result = insertMathSymbol(
+      JSON.stringify({ math: { equations: [[{ text: "x" }]] } }),
+      "+",
+    );
 
-    expect(JSON.parse(result!).math.children).toEqual([{ text: "x" }, { text: "+" }]);
+    expect(JSON.parse(result!).math.equations[0]).toEqual([{ text: "x" }, { text: "+" }]);
   });
 
   it("does not rewrite non-math passthrough data", () => {
@@ -34,20 +37,20 @@ describe("equation text insertion", () => {
   it("appends keyboard text to the first math run", () => {
     const data = JSON.stringify({
       math: {
-        children: [{ fraction: { numerator: [{ text: "a" }], denominator: [{ text: "" }] } }],
+        equations: [[{ fraction: { numerator: [{ text: "a" }], denominator: [{ text: "" }] } }]],
       },
     });
 
     const result = JSON.parse(insertMathText(data, "b")!);
-    expect(result.math.children[0].fraction.numerator).toEqual([{ text: "ab" }]);
-    expect(result.math.children[0].fraction.denominator).toEqual([{ text: "" }]);
+    expect(result.math.equations[0][0].fraction.numerator).toEqual([{ text: "ab" }]);
+    expect(result.math.equations[0][0].fraction.denominator).toEqual([{ text: "" }]);
   });
 
   it("appends to a blank equation run", () => {
     const result = JSON.parse(
-      insertMathText(JSON.stringify({ math: { children: [{ text: "" }] } }), "x")!,
+      insertMathText(JSON.stringify({ math: { equations: [[{ text: "" }]] } }), "x")!,
     );
-    expect(result.math.children).toEqual([{ text: "x" }]);
+    expect(result.math.equations).toEqual([[{ text: "x" }]]);
   });
 
   it("does not rewrite non-math passthrough data", () => {

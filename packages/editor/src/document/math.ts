@@ -27,9 +27,11 @@ export function insertMathSymbol(data: string, symbol: string): string | null {
   }
   if (!isObject(payload) || !isObject(payload.math)) return null;
   const math = payload.math;
-  const children = Array.isArray(math.children) ? math.children : [];
-  if (!fillEmptySlot(children, symbol)) children.push({ text: symbol });
-  math.children = children;
+  const equations = Array.isArray(math.equations) ? math.equations : [[]];
+  const equation = Array.isArray(equations[0]) ? equations[0] : [];
+  if (!fillEmptySlot(equation, symbol)) equation.push({ text: symbol });
+  equations[0] = equation;
+  math.equations = equations;
   return JSON.stringify(payload);
 }
 
@@ -57,8 +59,10 @@ export function insertMathText(data: string, text: string): string | null {
   }
   if (!isObject(payload) || !isObject(payload.math)) return null;
   const math = payload.math;
-  const children = Array.isArray(math.children) ? math.children : [];
-  if (!appendToTextSlot(children, text)) children.push({ text });
-  math.children = children;
+  const equations = Array.isArray(math.equations) ? math.equations : [[]];
+  const equation = Array.isArray(equations[0]) ? equations[0] : [];
+  if (!appendToTextSlot(equation, text)) equation.push({ text });
+  equations[0] = equation;
+  math.equations = equations;
   return JSON.stringify(payload);
 }

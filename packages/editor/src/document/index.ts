@@ -4446,7 +4446,7 @@ class DocenDocument extends AddinHost<Editor> {
     if (!shape) return;
     const seed: JSONContent = {
       type: "inlinePassthrough",
-      attrs: { data: JSON.stringify({ math: { children: [shape] } }) },
+      attrs: { data: JSON.stringify({ math: { equations: [[shape]] } }) },
     };
     const node = editor.schema.nodeFromJSON(seed);
     // One transaction: insert the atom and wrap it in a NodeSelection — the
