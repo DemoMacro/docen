@@ -6684,14 +6684,18 @@ class DocenDocument extends AddinHost<Editor> {
     // the paper document whatever the view) — a continuous view re-projects
     // into print shape for the snapshot, then falls back.
     const mode = this.#viewMode();
-    if (mode !== "print") {
-      this.#stage?.setViewMode("print");
-      this.#renderDoc(json);
-    }
-    const shots = (await this.#stage?.printSnapshots()) ?? [];
-    if (mode !== "print") {
-      this.#stage?.setViewMode(mode);
-      this.#renderDoc(this.getJSON());
+    let shots: { width: number; height: number; url: string }[] = [];
+    try {
+      if (mode !== "print") {
+        this.#stage?.setViewMode("print");
+        this.#renderDoc(json);
+      }
+      shots = (await this.#stage?.printSnapshots()) ?? [];
+    } finally {
+      if (mode !== "print") {
+        this.#stage?.setViewMode(mode);
+        this.#renderDoc(this.getJSON());
+      }
     }
     if (shots.length === 0) return;
     const first = shots[0]!;
