@@ -1,4 +1,4 @@
-import { parseWorkbook } from "@office-open/xlsx";
+import { generateWorkbook, parseWorkbook } from "@office-open/xlsx";
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 
@@ -218,6 +218,55 @@ describe("DocenWorkbook", () => {
     expect(editor.getContent()?.worksheets?.[0]?.pageSetup?.paperSize).toBeUndefined();
     root.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
     expect(editor.getContent()?.worksheets?.[0]?.pageSetup?.paperSize).toBe(9);
+    editor.remove();
+  });
+
+  it("freezes the selected panes and supports preset rows, columns, undo, and unfreeze", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "C4";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    const send = (value: string): void => {
+      root.dispatchEvent(new CustomEvent("command", { detail: { event: "freeze-panes", value } }));
+    };
+
+    send("freeze");
+    expect(editor.getContent()?.worksheets?.[0]?.freezePanes).toMatchObject({
+      row: 3,
+      col: 2,
+      topLeftCell: "C4",
+      activePane: "bottomRight",
+      state: "frozen",
+    });
+    const output = await generateWorkbook(editor.getContent()!);
+    const reopened = await parseWorkbook(output);
+    expect(reopened.worksheets?.[0]?.freezePanes).toMatchObject({
+      row: 3,
+      col: 2,
+      topLeftCell: "C4",
+      activePane: "bottomRight",
+      state: "frozen",
+    });
+    send("top-row");
+    expect(editor.getContent()?.worksheets?.[0]?.freezePanes).toMatchObject({
+      row: 1,
+      topLeftCell: "A2",
+      activePane: "bottomLeft",
+    });
+    send("first-column");
+    expect(editor.getContent()?.worksheets?.[0]?.freezePanes).toMatchObject({
+      col: 1,
+      topLeftCell: "B1",
+      activePane: "topRight",
+    });
+    send("unfreeze");
+    expect(editor.getContent()?.worksheets?.[0]?.freezePanes).toBeUndefined();
+
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.freezePanes?.col).toBe(1);
     editor.remove();
   });
 

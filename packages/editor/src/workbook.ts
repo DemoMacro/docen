@@ -1046,6 +1046,15 @@ class DocenWorkbook extends FASTElement {
           });
         }
         break;
+      case "freeze-panes":
+        if (
+          detail.value === "freeze" ||
+          detail.value === "top-row" ||
+          detail.value === "first-column" ||
+          detail.value === "unfreeze"
+        )
+          this.#setFreezePanes(detail.value);
+        break;
       case "zoom-in":
         this.#setZoom(this.#zoom + 10);
         break;
@@ -4036,6 +4045,31 @@ class DocenWorkbook extends FASTElement {
     this.#redo = [];
     this.#render();
     this.#dispatch("docen:change");
+  }
+
+  #setFreezePanes(mode: "freeze" | "top-row" | "first-column" | "unfreeze"): void {
+    if (mode === "unfreeze") {
+      this.#updatePageLayout((sheet) => {
+        delete sheet.freezePanes;
+      });
+      return;
+    }
+    const row = mode === "top-row" ? 1 : mode === "freeze" ? this.#selected.row - 1 : 0;
+    const column = mode === "first-column" ? 1 : mode === "freeze" ? this.#selected.column - 1 : 0;
+    if (row === 0 && column === 0) return;
+    const activePane = row > 0 ? (column > 0 ? "bottomRight" : "bottomLeft") : "topRight";
+    this.#updatePageLayout((sheet) => {
+      sheet.freezePanes = {
+        ...(row > 0 ? { row } : {}),
+        ...(column > 0 ? { col: column } : {}),
+        topLeftCell: this.#referenceOf(row + 1, column + 1),
+        activePane,
+        activePanePresent: true,
+        state: "frozen",
+        statePresent: true,
+      };
+    });
+    this.#updateSelection();
   }
 
   #updateSheetView<Key extends "showGridLines" | "showRowColHeaders" | "zoomScale">(

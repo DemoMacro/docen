@@ -401,6 +401,24 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
           { type: "button", event: "zoom-in", icon: "zoom-in", label: "Zoom in" },
         ],
       },
+      {
+        id: "window",
+        label: "Window",
+        controls: [
+          {
+            type: "menu",
+            event: "freeze-panes",
+            icon: "grid",
+            label: "Freeze panes",
+            items: [
+              { text: "Freeze panes", value: "freeze" },
+              { text: "Freeze top row", value: "top-row" },
+              { text: "Freeze first column", value: "first-column" },
+              { text: "Unfreeze panes", value: "unfreeze" },
+            ],
+          },
+        ],
+      },
     ],
   },
 ];
