@@ -2860,6 +2860,76 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("continues a date sequence through the worksheet fill handle", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { rowNumber: 1, cells: [{ reference: "A1", value: new Date("2026-01-01T00:00:00Z") }] },
+            { rowNumber: 2, cells: [{ reference: "A2", value: new Date("2026-01-03T00:00:00Z") }] },
+          ],
+        },
+      ],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    name!.value = "A1:A2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    Object.defineProperties(grid!, {
+      clientWidth: { configurable: true, value: 800 },
+      clientHeight: { configurable: true, value: 600 },
+      scrollLeft: { configurable: true, value: 0, writable: true },
+      scrollTop: { configurable: true, value: 0, writable: true },
+    });
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: 123,
+        clientY: 60,
+      }),
+    );
+    canvas?.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        pointerId: 1,
+        clientX: 123,
+        clientY: 90,
+      }),
+    );
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: 123, clientY: 90 }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.map((row) => row.cells?.[0]?.value)).toEqual(
+      [
+        new Date("2026-01-01T00:00:00Z"),
+        new Date("2026-01-03T00:00:00Z"),
+        new Date("2026-01-05T00:00:00Z"),
+        new Date("2026-01-07T00:00:00Z"),
+      ],
+    );
+    editor.remove();
+  });
+
   it("does not treat ribbon controls as cell editing targets", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

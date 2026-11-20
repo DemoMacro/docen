@@ -1946,20 +1946,36 @@ class DocenWorkbook extends FASTElement {
     const startColumn = Math.max(1, Math.min(source.startColumn, target.column));
     const rowCount = source.endRow - source.startRow + 1;
     const columnCount = source.endColumn - source.startColumn + 1;
+    const verticalValues = Array.from(
+      { length: rowCount },
+      (_, offset) => this.#cellOf(sheet, source.startRow + offset, source.startColumn).value,
+    );
+    const horizontalValues = Array.from(
+      { length: columnCount },
+      (_, offset) => this.#cellOf(sheet, source.startRow, source.startColumn + offset).value,
+    );
+    const verticalDateSeries =
+      columnCount === 1 &&
+      rowCount >= 2 &&
+      verticalValues.every((value): value is Date => value instanceof Date);
+    const horizontalDateSeries =
+      rowCount === 1 &&
+      columnCount >= 2 &&
+      horizontalValues.every((value): value is Date => value instanceof Date);
     const verticalSeries =
       columnCount === 1 &&
       rowCount >= 2 &&
-      Array.from(
-        { length: rowCount },
-        (_, offset) => this.#cellOf(sheet, source.startRow + offset, source.startColumn).value,
-      ).every((value): value is number => typeof value === "number");
+      verticalValues.every((value): value is number => typeof value === "number");
     const horizontalSeries =
       rowCount === 1 &&
       columnCount >= 2 &&
-      Array.from(
-        { length: columnCount },
-        (_, offset) => this.#cellOf(sheet, source.startRow, source.startColumn + offset).value,
-      ).every((value): value is number => typeof value === "number");
+      horizontalValues.every((value): value is number => typeof value === "number");
+    const verticalDateStep = verticalDateSeries
+      ? verticalValues.at(-1)!.getTime() - verticalValues.at(-2)!.getTime()
+      : 0;
+    const horizontalDateStep = horizontalDateSeries
+      ? horizontalValues.at(-1)!.getTime() - horizontalValues.at(-2)!.getTime()
+      : 0;
     const verticalStep = verticalSeries
       ? Number(this.#cellOf(sheet, source.endRow, source.startColumn).value) -
         Number(this.#cellOf(sheet, source.endRow - 1, source.startColumn).value)
@@ -1984,7 +2000,35 @@ class DocenWorkbook extends FASTElement {
         after.reference = reference;
         if (after.formula !== undefined)
           after.formula = shiftFormula(after.formula, row - sourceRow, column - sourceColumn);
-        if (verticalSeries && column === source.startColumn && row >= source.startRow + rowCount)
+        if (
+          verticalDateSeries &&
+          column === source.startColumn &&
+          row >= source.startRow + rowCount
+        )
+          after.value = new Date(
+            verticalValues.at(-1)!.getTime() + verticalDateStep * (row - source.endRow),
+          );
+        else if (verticalDateSeries && column === source.startColumn && row < source.startRow)
+          after.value = new Date(
+            verticalValues[0]!.getTime() + verticalDateStep * (row - source.startRow),
+          );
+        else if (
+          horizontalDateSeries &&
+          row === source.startRow &&
+          column >= source.startColumn + columnCount
+        )
+          after.value = new Date(
+            horizontalValues.at(-1)!.getTime() + horizontalDateStep * (column - source.endColumn),
+          );
+        else if (horizontalDateSeries && row === source.startRow && column < source.startColumn)
+          after.value = new Date(
+            horizontalValues[0]!.getTime() + horizontalDateStep * (column - source.startColumn),
+          );
+        else if (
+          verticalSeries &&
+          column === source.startColumn &&
+          row >= source.startRow + rowCount
+        )
           after.value =
             Number(this.#cellOf(sheet, source.endRow, source.startColumn).value) +
             verticalStep * (row - source.endRow);
