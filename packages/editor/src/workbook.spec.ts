@@ -72,6 +72,54 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("keeps frozen rows and columns fixed and hit-testable while scrolling", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          freezePanes: { row: 2, col: 2, state: "frozen" },
+          rows: [
+            { rowNumber: 1, cells: [{ reference: "A1", value: "frozen" }] },
+            { rowNumber: 16, cells: [{ reference: "H16", value: "scrolling" }] },
+          ],
+        },
+      ],
+    });
+
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const nameBox = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    Object.defineProperties(grid!, {
+      scrollLeft: { configurable: true, get: () => 500, set: () => {} },
+      scrollTop: { configurable: true, get: () => 300, set: () => {} },
+    });
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas!.dispatchEvent(new MouseEvent("pointerdown", { clientX: 74, clientY: 30 }));
+    expect(nameBox?.value).toBe("A1");
+
+    canvas!.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        clientX: 160 + 32,
+        clientY: 80,
+      }),
+    );
+    expect(nameBox?.value).toBe("H16");
+    editor.remove();
+  });
+
   it("routes shared ribbon commands to workbook actions", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

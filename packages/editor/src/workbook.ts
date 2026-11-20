@@ -1389,6 +1389,13 @@ class DocenWorkbook extends FASTElement {
     tree.clear();
     const scrollX = grid.scrollLeft / scale;
     const scrollY = grid.scrollTop / scale;
+    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
+    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenX = metrics.columnX(frozenColumns + 1);
+    const frozenY = metrics.rowY(frozenRows + 1);
+    const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
+    const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
     const width = metrics.width;
     const height = metrics.height;
     tree.add(new Rect({ x: -scrollX, y: -scrollY, width, height, fill: "#ffffff" }));
@@ -1409,9 +1416,9 @@ class DocenWorkbook extends FASTElement {
     const viewportWidth = (grid.clientWidth > 0 ? grid.clientWidth : 800) / scale;
     const viewportHeight = (grid.clientHeight > 0 ? grid.clientHeight : 600) / scale;
     const firstColumn = Math.max(
-      1,
+      frozenColumns + 1,
       (this.#indexAtOffset(
-        Math.max(metrics.rowHeaderWidth, grid.scrollLeft / scale),
+        frozenColumns === 0 ? Math.max(metrics.rowHeaderWidth, scrollX) : frozenX + contentScrollX,
         metrics.columnX,
         metrics.columnWidth,
         bounds.columns,
@@ -1420,16 +1427,16 @@ class DocenWorkbook extends FASTElement {
     const lastColumn = Math.min(
       bounds.columns,
       (this.#indexAtOffset(
-        grid.scrollLeft / scale + viewportWidth,
+        contentScrollX + viewportWidth,
         metrics.columnX,
         metrics.columnWidth,
         bounds.columns,
       ) ?? bounds.columns) + 2,
     );
     const firstRow = Math.max(
-      1,
+      frozenRows + 1,
       (this.#indexAtOffset(
-        Math.max(metrics.headerHeight, grid.scrollTop / scale),
+        frozenRows === 0 ? Math.max(metrics.headerHeight, scrollY) : frozenY + contentScrollY,
         metrics.rowY,
         metrics.rowHeight,
         bounds.rows,
@@ -1438,7 +1445,7 @@ class DocenWorkbook extends FASTElement {
     const lastRow = Math.min(
       bounds.rows,
       (this.#indexAtOffset(
-        grid.scrollTop / scale + viewportHeight,
+        contentScrollY + viewportHeight,
         metrics.rowY,
         metrics.rowHeight,
         bounds.rows,
@@ -1456,8 +1463,10 @@ class DocenWorkbook extends FASTElement {
       );
     const renderColumns = new Set<number>([0]);
     for (let column = firstColumn; column <= lastColumn; column++) renderColumns.add(column);
+    for (let column = 1; column <= frozenColumns; column++) renderColumns.add(column);
     const renderRows = new Set<number>();
     for (let row = firstRow; row <= lastRow; row++) renderRows.add(row);
+    for (let row = 1; row <= frozenRows; row++) renderRows.add(row);
     for (const range of visibleMerges) {
       renderColumns.add(range.startColumn);
       renderRows.add(range.startRow);
@@ -1465,12 +1474,12 @@ class DocenWorkbook extends FASTElement {
     const orderedColumns = [...renderColumns].sort((left, right) => left - right);
     const orderedRows = [...renderRows].sort((left, right) => left - right);
     for (const row of orderedRows) {
-      const y = metrics.rowY(row) - scrollY;
+      const y = metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY);
       const rowHeight = metrics.rowHeight(row);
       if (rowHeight === 0) continue;
       for (const column of orderedColumns) {
         if (column === 0) continue;
-        const x = metrics.columnX(column) - scrollX;
+        const x = metrics.columnX(column) - (column <= frozenColumns ? 0 : contentScrollX);
         const columnWidth = metrics.columnWidth(column);
         if (columnWidth === 0) continue;
         const range = this.#mergeContaining(sheet, row, column);
@@ -1606,11 +1615,11 @@ class DocenWorkbook extends FASTElement {
       }
     }
     const drawingMetrics: WorksheetDrawingMetrics = {
-      originX: metrics.rowHeaderWidth - scrollX,
-      originY: metrics.headerHeight - scrollY,
-      columnX: (column) => metrics.columnX(column) - scrollX,
+      originX: metrics.rowHeaderWidth - contentScrollX,
+      originY: metrics.headerHeight - contentScrollY,
+      columnX: (column) => metrics.columnX(column) - (column <= frozenColumns ? 0 : contentScrollX),
       columnWidth: metrics.columnWidth,
-      rowY: (row) => metrics.rowY(row) - scrollY,
+      rowY: (row) => metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY),
       rowHeight: metrics.rowHeight,
     };
     const drawings: WorksheetDrawing[] = [];
@@ -1672,7 +1681,8 @@ class DocenWorkbook extends FASTElement {
     for (const column of orderedColumns) {
       const columnWidth = column === 0 ? metrics.rowHeaderWidth : metrics.columnWidth(column);
       if (column > 0 && columnWidth === 0) continue;
-      const x = column === 0 ? 0 : metrics.columnX(column) - scrollX;
+      const x =
+        column === 0 ? 0 : metrics.columnX(column) - (column <= frozenColumns ? 0 : contentScrollX);
       tree.add(
         new Rect({
           x,
@@ -1699,7 +1709,7 @@ class DocenWorkbook extends FASTElement {
         );
     }
     for (const row of orderedRows) {
-      const y = metrics.rowY(row) - scrollY;
+      const y = metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY);
       const rowHeight = metrics.rowHeight(row);
       if (rowHeight === 0) continue;
       tree.add(
@@ -2394,13 +2404,28 @@ class DocenWorkbook extends FASTElement {
 
   #cellAtPoint(event: MouseEvent): { row: number; column: number } | null {
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     const sheet = this.activeSheet;
-    if (!canvas || !sheet) return null;
-    const rect = canvas.getBoundingClientRect();
+    if (!canvas || !grid || !sheet) return null;
+    const rect = grid.getBoundingClientRect();
     const scale = this.#zoom / 100;
-    const x = (event.clientX - rect.left) / scale;
-    const y = (event.clientY - rect.top) / scale;
     const metrics = this.#metricsOf(sheet);
+    const bounds = this.#boundsOf(sheet);
+    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
+    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenX = metrics.columnX(frozenColumns + 1);
+    const frozenY = metrics.rowY(frozenRows + 1);
+    const scrollX =
+      frozenColumns === 0
+        ? grid.scrollLeft / scale
+        : Math.max(0, grid.scrollLeft / scale - frozenX);
+    const scrollY =
+      frozenRows === 0 ? grid.scrollTop / scale : Math.max(0, grid.scrollTop / scale - frozenY);
+    const localX = (event.clientX - rect.left) / scale;
+    const localY = (event.clientY - rect.top) / scale;
+    const x = localX <= frozenX ? localX : localX + scrollX;
+    const y = localY <= frozenY ? localY : localY + scrollY;
     if (x < metrics.rowHeaderWidth || y < metrics.headerHeight) return null;
     const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, this.#boundsOf(sheet).rows);
     const column = this.#indexAtOffset(
@@ -2409,7 +2434,6 @@ class DocenWorkbook extends FASTElement {
       metrics.columnWidth,
       this.#boundsOf(sheet).columns,
     );
-    const bounds = this.#boundsOf(sheet);
     return row !== undefined &&
       column !== undefined &&
       row >= 1 &&
