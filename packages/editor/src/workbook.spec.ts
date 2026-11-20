@@ -65,6 +65,7 @@ describe("DocenWorkbook", () => {
 
     const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     const viewport = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas-viewport"]');
+    expect(Number.parseFloat(canvas?.style.width ?? "0")).toBeGreaterThan(1_048_618);
     expect(Number.parseFloat(canvas?.style.height ?? "0")).toBeGreaterThan(20_000_000);
     expect(viewport?.style.width).toBe("800px");
     expect(viewport?.style.height).toBe("600px");

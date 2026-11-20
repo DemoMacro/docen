@@ -1389,17 +1389,17 @@ class DocenWorkbook extends FASTElement {
     tree.clear();
     const scrollX = grid.scrollLeft / scale;
     const scrollY = grid.scrollTop / scale;
-    tree.x = -scrollX;
-    tree.y = -scrollY;
     const width = metrics.width;
     const height = metrics.height;
-    tree.add(new Rect({ width, height, fill: "#ffffff" }));
+    tree.add(new Rect({ x: -scrollX, y: -scrollY, width, height, fill: "#ffffff" }));
     const backgroundSource = sheet.backgroundImage
       ? worksheetBackgroundSourceOf(sheet.backgroundImage)
       : undefined;
     if (backgroundSource)
       tree.add(
         new Rect({
+          x: -scrollX,
+          y: -scrollY,
           width,
           height,
           fill: { type: "image", url: backgroundSource, mode: "repeat", repeat: true },
@@ -1464,67 +1464,13 @@ class DocenWorkbook extends FASTElement {
     }
     const orderedColumns = [...renderColumns].sort((left, right) => left - right);
     const orderedRows = [...renderRows].sort((left, right) => left - right);
-    for (const column of orderedColumns) {
-      const x = column === 0 ? 0 : metrics.columnX(column);
-      const columnWidth = column === 0 ? metrics.rowHeaderWidth : metrics.columnWidth(column);
-      if (column > 0 && columnWidth === 0) continue;
-      tree.add(
-        new Rect({
-          x: x + (column === 0 ? scrollX : 0),
-          y: scrollY,
-          width: columnWidth,
-          height: metrics.headerHeight,
-          fill: this.#headings ? "#f4f6f8" : "#ffffff",
-          stroke: this.#headings ? "#d9dce1" : "#ffffff",
-          strokeWidth: this.#headings ? 1 : 0,
-        }),
-      );
-      if (column > 0 && this.#headings) {
-        tree.add(
-          new Text({
-            x: x + 5,
-            y: scrollY + 5,
-            text: columnToLetter(column),
-            fill: "#5f6368",
-            fontSize: 12,
-            width: columnWidth - 10,
-            align: "center",
-            hittable: false,
-          }),
-        );
-      }
-    }
     for (const row of orderedRows) {
-      const y = metrics.rowY(row);
+      const y = metrics.rowY(row) - scrollY;
       const rowHeight = metrics.rowHeight(row);
       if (rowHeight === 0) continue;
-      tree.add(
-        new Rect({
-          x: scrollX,
-          y,
-          width: metrics.rowHeaderWidth,
-          height: rowHeight,
-          fill: this.#headings ? "#f4f6f8" : "#ffffff",
-          stroke: this.#headings ? "#d9dce1" : "#ffffff",
-          strokeWidth: this.#headings ? 1 : 0,
-        }),
-      );
-      if (this.#headings)
-        tree.add(
-          new Text({
-            x: scrollX + 5,
-            y: y + 5,
-            text: String(row),
-            fill: "#5f6368",
-            fontSize: 12,
-            width: Math.max(0, metrics.rowHeaderWidth - 10),
-            align: "right",
-            hittable: false,
-          }),
-        );
       for (const column of orderedColumns) {
         if (column === 0) continue;
-        const x = metrics.columnX(column);
+        const x = metrics.columnX(column) - scrollX;
         const columnWidth = metrics.columnWidth(column);
         if (columnWidth === 0) continue;
         const range = this.#mergeContaining(sheet, row, column);
@@ -1660,11 +1606,11 @@ class DocenWorkbook extends FASTElement {
       }
     }
     const drawingMetrics: WorksheetDrawingMetrics = {
-      originX: metrics.rowHeaderWidth,
-      originY: metrics.headerHeight,
-      columnX: metrics.columnX,
+      originX: metrics.rowHeaderWidth - scrollX,
+      originY: metrics.headerHeight - scrollY,
+      columnX: (column) => metrics.columnX(column) - scrollX,
       columnWidth: metrics.columnWidth,
-      rowY: metrics.rowY,
+      rowY: (row) => metrics.rowY(row) - scrollY,
       rowHeight: metrics.rowHeight,
     };
     const drawings: WorksheetDrawing[] = [];
@@ -1722,6 +1668,64 @@ class DocenWorkbook extends FASTElement {
           else this.#paintWorksheetVisual(tree, visual);
         }
       }
+    }
+    for (const column of orderedColumns) {
+      const columnWidth = column === 0 ? metrics.rowHeaderWidth : metrics.columnWidth(column);
+      if (column > 0 && columnWidth === 0) continue;
+      const x = column === 0 ? 0 : metrics.columnX(column) - scrollX;
+      tree.add(
+        new Rect({
+          x,
+          y: 0,
+          width: columnWidth,
+          height: metrics.headerHeight,
+          fill: this.#headings ? "#f4f6f8" : "#ffffff",
+          stroke: this.#headings ? "#d9dce1" : "#ffffff",
+          strokeWidth: this.#headings ? 1 : 0,
+        }),
+      );
+      if (column > 0 && this.#headings)
+        tree.add(
+          new Text({
+            x: x + 5,
+            y: 5,
+            text: columnToLetter(column),
+            fill: "#5f6368",
+            fontSize: 12,
+            width: columnWidth - 10,
+            align: "center",
+            hittable: false,
+          }),
+        );
+    }
+    for (const row of orderedRows) {
+      const y = metrics.rowY(row) - scrollY;
+      const rowHeight = metrics.rowHeight(row);
+      if (rowHeight === 0) continue;
+      tree.add(
+        new Rect({
+          x: 0,
+          y,
+          width: metrics.rowHeaderWidth,
+          height: rowHeight,
+          fill: this.#headings ? "#f4f6f8" : "#ffffff",
+          stroke: this.#headings ? "#d9dce1" : "#ffffff",
+          strokeWidth: this.#headings ? 1 : 0,
+        }),
+      );
+      if (this.#headings)
+        tree.add(
+          new Text({
+            x: 5,
+            y: y + 5,
+            text: String(row),
+            fill: "#5f6368",
+            fontSize: 12,
+            width: Math.max(0, metrics.rowHeaderWidth - 10),
+            align: "right",
+            hittable: false,
+          }),
+        );
     }
     this.#app.forceRender();
   }
@@ -1958,7 +1962,9 @@ class DocenWorkbook extends FASTElement {
     rangeHeight: (startRow: number, endRow: number) => number;
   } {
     const bounds = sheet ? this.#boundsOf(sheet) : { rows: MIN_ROWS, columns: MIN_COLUMNS };
-    const rowHeaderWidth = this.#headings ? ROW_HEADER_WIDTH : 0;
+    const rowHeaderWidth = this.#headings
+      ? Math.max(ROW_HEADER_WIDTH, String(bounds.rows).length * 7 + 10)
+      : 0;
     const sheetFormat = sheet?.sheetFormat === false ? undefined : sheet?.sheetFormat;
     const defaultColumnWidth =
       sheetFormat?.defaultColWidth ??
