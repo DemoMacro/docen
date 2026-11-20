@@ -1,4 +1,4 @@
-import { type WhiteSpaceMode } from "./analysis.js";
+import { isCJK, type WhiteSpaceMode } from "./analysis.js";
 import {
   measureNaturalWidth,
   prepareWithSegments,
@@ -232,6 +232,11 @@ function wordClusterWidth(flow: InternalPreparedRichInline, startIndex: number):
   let width = 0;
   for (let index = startIndex; index < flow.items.length; index++) {
     const item = flow.items[index]!;
+    // CJK text is breakable between graphemes even when it is split across
+    // author runs. The whole-word guard is for Latin words; applying it to a
+    // CJK item makes a run jump to the next line instead of filling the
+    // remaining cells on the current line.
+    if (index === startIndex && isCJK(item.prepared.segments[0] ?? "")) return 0;
     if (index > startIndex && item.startsWhitespace) break;
 
     const itemWidth = item.gapBefore + item.firstWordWidth + item.extraWidth;

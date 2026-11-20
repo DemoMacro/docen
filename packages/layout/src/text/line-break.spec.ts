@@ -95,6 +95,11 @@ describe("packLines", () => {
     expect(lines.map(textsOf)).toEqual(["中文测试中", "文后续"]);
   });
 
+  it("continues CJK wrapping across author runs", () => {
+    const lines = pack([text("中文", cjk), text("测试中文后续", cjk)], 80.5);
+    expect(lines.map(textsOf)).toEqual(["中文测试中", "文后续"]);
+  });
+
   it("hangs a trailing closing punctuation past the right edge", () => {
     // 6 CJK = 96px; at 88px the fit takes 5 chars and the 6th (、) would start
     // the next line — forbidden (kinsoku), so without overflowPunct the break
