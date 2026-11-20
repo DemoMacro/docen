@@ -1879,8 +1879,11 @@ class DocenWorkbook extends FASTElement {
       const deltaX = distance(this.#selectionPointer.clientX, rect.left, rect.right);
       const deltaY = distance(this.#selectionPointer.clientY, rect.top, rect.bottom);
       if (deltaX === 0 && deltaY === 0) return;
+      const scrollLeft = grid.scrollLeft;
+      const scrollTop = grid.scrollTop;
       grid.scrollLeft += Math.sign(deltaX) * Math.min(48, Math.max(8, Math.abs(deltaX)));
       grid.scrollTop += Math.sign(deltaY) * Math.min(48, Math.max(8, Math.abs(deltaY)));
+      if (grid.scrollLeft === scrollLeft && grid.scrollTop === scrollTop) return;
       const cell = this.#cellAtPoint(this.#selectionPointer);
       if (cell) {
         this.#selected = this.#selectionOf(cell);

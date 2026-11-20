@@ -1219,6 +1219,73 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("stops drag auto-scroll when the worksheet has reached its scroll limit", () => {
+    const callbacks: FrameRequestCallback[] = [];
+    const requestFrame = vi.fn((callback: FrameRequestCallback) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+    vi.stubGlobal("requestAnimationFrame", requestFrame);
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      editor.setContent({ worksheets: [{ name: "Data" }] });
+      const root = editor.shadowRoot!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      let scrollLeft = 32;
+      let scrollTop = 32;
+      Object.defineProperties(grid, {
+        scrollLeft: {
+          configurable: true,
+          get: () => scrollLeft,
+          set: () => (scrollLeft = 32),
+        },
+        scrollTop: {
+          configurable: true,
+          get: () => scrollTop,
+          set: () => (scrollTop = 32),
+        },
+      });
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        right: 800,
+        bottom: 600,
+        left: 0,
+        width: 800,
+        height: 600,
+        toJSON: () => ({}),
+      });
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          clientX: 74,
+          clientY: 30,
+        }),
+      );
+      canvas.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          buttons: 1,
+          pointerId: 1,
+          clientX: 790,
+          clientY: 590,
+        }),
+      );
+      const scheduled = requestFrame.mock.calls.length;
+      callbacks.at(-1)?.(0);
+
+      expect(requestFrame).toHaveBeenCalledTimes(scheduled);
+    } finally {
+      editor.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("selects whole rows and columns from the Leafer headers", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
