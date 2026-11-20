@@ -2636,6 +2636,67 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("inserts a line break in the expanded formula bar with Alt+Enter", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "first" }] }] }],
+    });
+
+    const formula = editor.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
+    formula!.setSelectionRange(formula!.value.length, formula!.value.length);
+    formula!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }),
+    );
+
+    expect(formula!.value).toBe("first\n");
+    expect(
+      editor.shadowRoot?.querySelector<HTMLElement>('[data-role="formula-panel"]')?.dataset
+        .expanded,
+    ).toBe("true");
+    formula!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe("first\n");
+    editor.remove();
+  });
+
+  it("toggles the formula bar with Ctrl+Shift+U and its button", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+
+    const panel = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="formula-panel"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
+    const button = editor.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-formula-bar"]',
+    );
+    formula!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "u", ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(panel?.dataset.expanded).toBe("true");
+    expect(button?.getAttribute("aria-expanded")).toBe("true");
+    expect(button?.textContent).toBe("^");
+
+    button!.click();
+    expect(panel?.dataset.expanded).toBe("false");
+    expect(button?.getAttribute("aria-expanded")).toBe("false");
+    editor.remove();
+  });
+
+  it("expands the formula bar with Ctrl+Shift+U from the worksheet", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const panel = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="formula-panel"]');
+    canvas!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "U", ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+
+    expect(panel?.dataset.expanded).toBe("true");
+    editor.remove();
+  });
+
   it("returns an isolated content snapshot", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

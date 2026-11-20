@@ -486,6 +486,9 @@ const styles = css`
     border-bottom: 1px solid #d9dce1;
     background: var(--docen-color-bg, #fff);
   }
+  .formula-bar[data-expanded="true"] {
+    align-items: flex-start;
+  }
   docen-document-area {
     --docen-page-gap: 0px;
   }
@@ -499,7 +502,8 @@ const styles = css`
     overflow: hidden;
   }
   button,
-  input {
+  input,
+  textarea {
     font: inherit;
   }
   button {
@@ -527,9 +531,18 @@ const styles = css`
   .formula {
     flex: 1 1 auto;
     min-width: 100px;
+    box-sizing: border-box;
+    height: 28px;
     padding: 5px 8px;
     border: 1px solid #d5d8dd;
     border-radius: 4px;
+    resize: none;
+    font: inherit;
+    line-height: 1.25;
+  }
+  .formula-bar[data-expanded="true"] .formula {
+    height: 112px;
+    resize: vertical;
   }
   .grid-wrap {
     flex: 1 1 auto;
@@ -637,12 +650,21 @@ const template = html<DocenWorkbook>`
         <div class="formula-bar" data-role="formula-panel">
           <input class="name-box" data-role="name" aria-label="Cell reference" value="A1" />
           <span aria-hidden="true">fx</span>
-          <input
+          <textarea
             class="formula"
             data-role="formula"
             aria-label="Formula bar"
             placeholder="Enter value or formula"
-          />
+            rows="1"
+          ></textarea>
+          <button
+            type="button"
+            data-action="toggle-formula-bar"
+            aria-label="Expand formula bar"
+            aria-expanded="false"
+          >
+            v
+          </button>
         </div>
         <div class="grid-wrap" data-role="grid">
           <div class="canvas-surface" data-role="canvas" tabindex="0" aria-label="Worksheet">
@@ -743,10 +765,10 @@ class DocenWorkbook extends FASTElement {
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.addEventListener("dblclick", this.#onCanvasDoubleClick);
     this.shadowRoot
-      ?.querySelector<HTMLInputElement>('[data-role="formula"]')
+      ?.querySelector<HTMLTextAreaElement>('[data-role="formula"]')
       ?.addEventListener("change", this.#onFormulaChange);
     this.shadowRoot
-      ?.querySelector<HTMLInputElement>('[data-role="formula"]')
+      ?.querySelector<HTMLTextAreaElement>('[data-role="formula"]')
       ?.addEventListener("keydown", this.#onFormulaKeyDown);
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-status-bar")
@@ -801,10 +823,10 @@ class DocenWorkbook extends FASTElement {
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.removeEventListener("dblclick", this.#onCanvasDoubleClick);
     this.shadowRoot
-      ?.querySelector<HTMLInputElement>('[data-role="formula"]')
+      ?.querySelector<HTMLTextAreaElement>('[data-role="formula"]')
       ?.removeEventListener("change", this.#onFormulaChange);
     this.shadowRoot
-      ?.querySelector<HTMLInputElement>('[data-role="formula"]')
+      ?.querySelector<HTMLTextAreaElement>('[data-role="formula"]')
       ?.removeEventListener("keydown", this.#onFormulaKeyDown);
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-status-bar")
@@ -948,6 +970,7 @@ class DocenWorkbook extends FASTElement {
     else if (action === "undo") this.#undo();
     else if (action === "redo") this.#redoEdit();
     else if (action === "add-sheet") this.#addSheet();
+    else if (action === "toggle-formula-bar") this.#toggleFormulaBar();
     else if (target.dataset.sheet) this.#selectSheet(Number(target.dataset.sheet));
   };
 
@@ -1542,6 +1565,11 @@ class DocenWorkbook extends FASTElement {
     }
     if (target instanceof HTMLInputElement || !this.#workbook) return;
     const primaryModifier = event.ctrlKey || event.metaKey;
+    if (event.key.toLowerCase() === "u" && event.ctrlKey && event.shiftKey) {
+      event.preventDefault();
+      this.#toggleFormulaBar();
+      return;
+    }
     if (primaryModifier && event.key.toLowerCase() === "c") {
       event.preventDefault();
       this.#copyCells(false);
@@ -1830,12 +1858,29 @@ class DocenWorkbook extends FASTElement {
 
   #onFormulaChange = (event: Event): void => {
     const target = event.target;
-    if (target instanceof HTMLInputElement) this.#writeCell(target.value);
+    if (target instanceof HTMLTextAreaElement) this.#writeCell(target.value);
   };
 
   #onFormulaKeyDown = (event: KeyboardEvent): void => {
     const target = event.currentTarget;
-    if (!(target instanceof HTMLInputElement)) return;
+    if (!(target instanceof HTMLTextAreaElement)) return;
+    if (event.key.toLowerCase() === "u" && event.ctrlKey && event.shiftKey) {
+      event.preventDefault();
+      this.#toggleFormulaBar();
+      return;
+    }
+    if (event.key === "Enter" && event.altKey) {
+      event.preventDefault();
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      target.setRangeText("\n", start, end, "end");
+      if (
+        this.shadowRoot?.querySelector<HTMLElement>('[data-role="formula-panel"]')?.dataset
+          .expanded !== "true"
+      )
+        this.#toggleFormulaBar();
+      return;
+    }
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       this.#writeSelectedCells(target.value);
@@ -6227,7 +6272,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #updateFormulaBar(): void {
-    const input = this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    const input = this.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
     if (input)
       input.value =
         this.#workbook && this.activeSheet
@@ -6235,6 +6280,21 @@ class DocenWorkbook extends FASTElement {
           : "";
     const name = this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
     if (name) name.value = this.#selectionReference();
+  }
+
+  #toggleFormulaBar(): void {
+    const formula = this.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
+    const button = this.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="toggle-formula-bar"]',
+    );
+    const panel = this.shadowRoot?.querySelector<HTMLElement>('[data-role="formula-panel"]');
+    if (!formula || !button || !panel) return;
+    const expanded = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", String(expanded));
+    button.setAttribute("aria-label", expanded ? "Collapse formula bar" : "Expand formula bar");
+    button.textContent = expanded ? "^" : "v";
+    panel.dataset.expanded = String(expanded);
+    if (expanded) formula.focus();
   }
 
   #updateHistoryButtons(): void {
