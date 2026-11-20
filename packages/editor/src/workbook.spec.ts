@@ -322,6 +322,69 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("filters worksheet values with canonical autoFilter and supports undo", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Name" },
+                { reference: "B1", value: "Score" },
+              ],
+            },
+            {
+              rowNumber: 2,
+              cells: [
+                { reference: "A2", value: "Ada" },
+                { reference: "B2", value: 10 },
+              ],
+            },
+            {
+              rowNumber: 3,
+              cells: [
+                { reference: "A3", value: "Lin" },
+                { reference: "B3", value: 20 },
+              ],
+            },
+            {
+              rowNumber: 4,
+              cells: [
+                { reference: "A4", value: "Ada" },
+                { reference: "B4", value: 30 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const send = (value: string): void => {
+      root.dispatchEvent(new CustomEvent("command", { detail: { event: "filter", value } }));
+    };
+    send("toggle");
+    expect(editor.getContent()?.worksheets?.[0]?.autoFilter).toEqual({ ref: "A1:B4" });
+    send(`value:${encodeURIComponent("Lin")}`);
+    expect(editor.getContent()?.worksheets?.[0]?.autoFilter).toMatchObject({
+      ref: "A1:B4",
+      columns: [{ colId: 0, filters: { values: ["Ada"] } }],
+    });
+    const output = await generateWorkbook(editor.getContent()!);
+    const reopened = await parseWorkbook(output);
+    expect(reopened.worksheets?.[0]?.autoFilter).toMatchObject({
+      ref: "A1:B4",
+      columns: [{ colId: 0, filters: { values: ["Ada"] } }],
+    });
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.autoFilter).toEqual({ ref: "A1:B4" });
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.autoFilter).toBeUndefined();
+    editor.remove();
+  });
+
   it("inserts functions into the cell editor", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -784,6 +847,11 @@ describe("DocenWorkbook", () => {
     expect(controls).toContain('"type":"menu"');
     expect(controls).toContain('"type":"checkbox"');
     expect(controls).toContain('"type":"layout"');
+    expect(controls).toContain(
+      '"event":"auto-sum","icon":"equation","label":"AutoSum","size":"large"',
+    );
+    expect(controls).toContain('"event":"copy","icon":"copy","label":"Copy","iconOnly":true');
+    expect(controls).toContain('"event":"filter","icon":"filter","label":"Filter","size":"large"');
   });
 
   it("jumps across worksheet data boundaries with Ctrl+Arrow", () => {

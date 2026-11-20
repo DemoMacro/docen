@@ -8,6 +8,8 @@ import {
   parseWorkbook,
   type CellOptions,
   type ColumnOptions,
+  type AutoFilterOptions,
+  type FilterColumnOptions,
   type PictureOptions,
   type RichTextOptions,
   type RowOptions,
@@ -412,6 +414,27 @@ function createAxisMetrics(
       return segment.offset + (index - segment.start) * segment.size;
     },
     total: offset,
+  };
+}
+
+function filterRangeOf(filter: string | AutoFilterOptions | undefined): CellRange | undefined {
+  return typeof filter === "string"
+    ? parseRangeReference(filter)
+    : filter
+      ? parseRangeReference(filter.ref)
+      : undefined;
+}
+
+function parseRangeReference(reference: string): CellRange | undefined {
+  const [start, end = start] = reference.split(":");
+  const first = start ? parseA1Cell(start) : undefined;
+  const last = end ? parseA1Cell(end) : undefined;
+  if (!first || !last) return undefined;
+  return {
+    startRow: Math.min(first.row, last.row),
+    endRow: Math.max(first.row, last.row),
+    startColumn: Math.min(first.col, last.col),
+    endColumn: Math.max(first.col, last.col),
   };
 }
 
@@ -894,6 +917,9 @@ class DocenWorkbook extends FASTElement {
       case "sort":
         if (detail.value === "ascending" || detail.value === "descending")
           this.#sortSelected(detail.value);
+        break;
+      case "filter":
+        if (detail.value) this.#applyFilterCommand(detail.value);
         break;
       case "copy":
         this.#copyCells(false);
@@ -2078,6 +2104,200 @@ class DocenWorkbook extends FASTElement {
     this.#dispatch("docen:change");
   }
 
+  #filterMenuItems(): { text: string; value: string }[] {
+    const sheet = this.activeSheet;
+    if (!sheet) return [];
+    const range = filterRangeOf(sheet.autoFilter);
+    const items = [
+      { text: sheet.autoFilter ? "Turn off filter" : "Turn on filter", value: "toggle" },
+      { text: "Clear filters", value: "clear" },
+    ];
+    if (
+      !range ||
+      this.#selected.column < range.startColumn ||
+      this.#selected.column > range.endColumn
+    )
+      return items;
+    const columnId = this.#selected.column - range.startColumn;
+    const filter = typeof sheet.autoFilter === "string" ? undefined : sheet.autoFilter;
+    const columnFilter = filter?.columns?.find((column) => column.colId === columnId);
+    const selectedValues = columnFilter?.filters
+      ? new Set(columnFilter.filters.values ?? [])
+      : null;
+    const { values, hasBlank } = this.#filterValuesOf(sheet, range, this.#selected.column);
+    if (hasBlank) values.add("");
+    for (const value of [...values].sort((left, right) => left.localeCompare(right))) {
+      const selected =
+        value === ""
+          ? selectedValues === null || columnFilter?.filters?.blank === true
+          : selectedValues === null || selectedValues.has(value);
+      items.push({
+        text: `${selected ? "✓ " : ""}${value || "(Blanks)"}`,
+        value: `value:${encodeURIComponent(value)}`,
+      });
+    }
+    return items;
+  }
+
+  #applyFilterCommand(command: string): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (command === "toggle") {
+      if (sheet.autoFilter) {
+        this.#updateAutoFilter(sheet, undefined);
+        return;
+      }
+      const selection = this.#selectionRange();
+      const range =
+        selection.startRow === selection.endRow && selection.startColumn === selection.endColumn
+          ? this.#usedRangeContaining(sheet, this.#selected)
+          : selection;
+      if (!range || range.startRow === range.endRow) return;
+      this.#updateAutoFilter(sheet, {
+        ref: `${this.#referenceOf(range.startRow, range.startColumn)}:${this.#referenceOf(range.endRow, range.endColumn)}`,
+      });
+      return;
+    }
+    if (command === "clear") {
+      const filter = sheet.autoFilter;
+      if (typeof filter === "string" || !filter?.columns?.length) return;
+      this.#updateAutoFilter(sheet, { ...filter, columns: [] });
+      return;
+    }
+    if (!command.startsWith("value:") || !sheet.autoFilter) return;
+    const range = filterRangeOf(sheet.autoFilter);
+    if (
+      !range ||
+      this.#selected.column < range.startColumn ||
+      this.#selected.column > range.endColumn
+    )
+      return;
+    let value: string;
+    try {
+      value = decodeURIComponent(command.slice("value:".length));
+    } catch {
+      return;
+    }
+    const filter: AutoFilterOptions =
+      typeof sheet.autoFilter === "string"
+        ? { ref: sheet.autoFilter }
+        : structuredClone(sheet.autoFilter);
+    const columnId = this.#selected.column - range.startColumn;
+    const columns = filter.columns ?? [];
+    const existingIndex = columns.findIndex((column) => column.colId === columnId);
+    const existing = existingIndex < 0 ? undefined : columns[existingIndex];
+    const { values: allValues, hasBlank } = this.#filterValuesOf(
+      sheet,
+      range,
+      this.#selected.column,
+    );
+    if (hasBlank) allValues.add("");
+    const selectedValues = existing?.filters
+      ? new Set(existing.filters.values ?? [])
+      : new Set(allValues);
+    let blankSelected = existing?.filters ? existing.filters.blank === true : hasBlank;
+    if (value === "") blankSelected = !blankSelected;
+    else if (selectedValues.has(value)) selectedValues.delete(value);
+    else selectedValues.add(value);
+    const allSelected =
+      blankSelected === hasBlank &&
+      selectedValues.size === allValues.size &&
+      [...allValues].every((current) => selectedValues.has(current));
+    if (allSelected) {
+      if (existingIndex >= 0) columns.splice(existingIndex, 1);
+    } else {
+      const next: FilterColumnOptions = {
+        ...(existing ?? { colId: columnId }),
+        filters: {
+          values: [...selectedValues].filter(Boolean),
+          ...(blankSelected ? { blank: true } : {}),
+        },
+      };
+      if (existingIndex < 0) columns.push(next);
+      else columns[existingIndex] = next;
+    }
+    this.#updateAutoFilter(sheet, { ...filter, columns });
+  }
+
+  #updateAutoFilter(
+    sheet: WorksheetOptions,
+    autoFilter: string | AutoFilterOptions | undefined,
+  ): void {
+    const before = structuredClone(sheet);
+    if (autoFilter === undefined) delete sheet.autoFilter;
+    else sheet.autoFilter = autoFilter;
+    const after = structuredClone(sheet);
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #filterValuesOf(
+    sheet: WorksheetOptions,
+    range: CellRange,
+    column: number,
+  ): { values: Set<string>; hasBlank: boolean } {
+    const firstDataRow = range.startRow + 1;
+    const rows = (sheet.rows ?? []).flatMap((row, index) => {
+      const rowNumber = row.rowNumber ?? index + 1;
+      return rowNumber >= firstDataRow && rowNumber <= range.endRow ? [rowNumber] : [];
+    });
+    const values = new Set<string>();
+    let hasBlank = new Set(rows).size < Math.max(0, range.endRow - firstDataRow + 1);
+    for (const row of new Set(rows)) {
+      const value = this.#displayOf(this.#cellOf(sheet, row, column)).trim();
+      if (value) values.add(value);
+      else hasBlank = true;
+    }
+    return { values, hasBlank };
+  }
+
+  #filteredRowRanges(sheet: WorksheetOptions, maxRows: number): AxisOverride[] {
+    const filter = sheet.autoFilter;
+    if (!filter || typeof filter === "string") return [];
+    const range = filterRangeOf(filter);
+    const columns = (filter.columns ?? []).filter((column) => column.filters !== undefined);
+    if (!range || columns.length === 0) return [];
+    const start = Math.max(1, range.startRow + 1);
+    const end = Math.min(maxRows, range.endRow);
+    if (start > end) return [];
+    const matches = (rowNumber: number): boolean =>
+      columns.every((column) => {
+        const columnNumber = range.startColumn + column.colId;
+        const value = this.#displayOf(this.#cellOf(sheet, rowNumber, columnNumber)).trim();
+        const values = column.filters?.values ?? [];
+        return value === "" ? column.filters?.blank === true : values.includes(value);
+      });
+    const blankRowMatches = columns.every((column) => column.filters?.blank === true);
+    const rows = [
+      ...new Set(
+        (sheet.rows ?? [])
+          .map((row, index) => row.rowNumber ?? index + 1)
+          .filter((row) => row >= start && row <= end),
+      ),
+    ].sort((left, right) => left - right);
+    if (blankRowMatches)
+      return rows.filter((row) => !matches(row)).map((row) => ({ start: row, end: row, size: 0 }));
+    const visibleRows = rows.filter(matches);
+    const hidden: AxisOverride[] = [];
+    let next = start;
+    for (const row of visibleRows) {
+      if (next < row) hidden.push({ start: next, end: row - 1, size: 0 });
+      next = row + 1;
+    }
+    if (next <= end) hidden.push({ start: next, end, size: 0 });
+    return hidden;
+  }
+
   #insertFunction(value: string): void {
     const functions = new Set(["SUM", "AVERAGE", "COUNT", "MIN", "MAX"]);
     const name = value.trim().toUpperCase();
@@ -2765,6 +2985,8 @@ class DocenWorkbook extends FASTElement {
     setPressed("italic", style?.font?.italic === true);
     setPressed("underline", Boolean(style?.font?.underline));
     setPressed("wrap-text", style?.alignment?.wrapText === true);
+    const filterMenu = root.querySelector<HTMLElement>('docen-ribbon-menu[event="filter"]');
+    if (filterMenu) filterMenu.setAttribute("items", JSON.stringify(this.#filterMenuItems()));
     const setValue = (event: string, value: string): void => {
       root
         .querySelectorAll<HTMLElement>(`docen-ribbon-combobox[event="${event}"]`)
@@ -3581,7 +3803,7 @@ class DocenWorkbook extends FASTElement {
           : Math.max(24, Math.floor(((256 * definition.width + Math.floor(128 / 7)) / 256) * 7));
       if (start <= end) columnOverrides.push({ start, end, size: width });
     }
-    const rowOverrides: AxisOverride[] = [];
+    const rowOverrides: AxisOverride[] = sheet ? this.#filteredRowRanges(sheet, bounds.rows) : [];
     const seenRows = new Set<number>();
     for (const [index, row] of (sheet?.rows ?? []).entries()) {
       const rowNumber = row.rowNumber ?? index + 1;
