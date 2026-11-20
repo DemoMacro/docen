@@ -1089,6 +1089,26 @@ class DocenWorkbook extends FASTElement {
   };
 
   #onCanvasPointerDown = (event: PointerEvent): void => {
+    const header = this.#headerAtPoint(event);
+    if (header) {
+      if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+      const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+      if (!bounds) return;
+      if (header.kind === "corner") {
+        this.#selected = { row: 1, column: 1 };
+        this.#selectionAnchor = { row: bounds.rows, column: bounds.columns };
+      } else if (header.kind === "row") {
+        this.#selected = { row: header.index, column: 1 };
+        this.#selectionAnchor = { row: header.index, column: bounds.columns };
+      } else {
+        this.#selected = { row: 1, column: header.index };
+        this.#selectionAnchor = { row: bounds.rows, column: header.index };
+      }
+      this.#additionalSelections = [];
+      this.#updateSelection(false);
+      this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
+      return;
+    }
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
     const hyperlink = this.#hyperlinkOf(cell);
@@ -1844,6 +1864,22 @@ class DocenWorkbook extends FASTElement {
       (left, right) => Number(left <= frozenRows) - Number(right <= frozenRows) || left - right,
     );
     const selectedRange = this.#selectionRange();
+    const columnHeaderSelected = (column: number): boolean =>
+      [selectedRange, ...this.#additionalSelections].some(
+        (range) =>
+          range.startRow === 1 &&
+          range.endRow === bounds.rows &&
+          range.startColumn <= column &&
+          column <= range.endColumn,
+      );
+    const rowHeaderSelected = (row: number): boolean =>
+      [selectedRange, ...this.#additionalSelections].some(
+        (range) =>
+          range.startColumn === 1 &&
+          range.endColumn === bounds.columns &&
+          range.startRow <= row &&
+          row <= range.endRow,
+      );
     for (const row of orderedRows) {
       const y = metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY);
       const rowHeight = metrics.rowHeight(row);
@@ -2155,7 +2191,7 @@ class DocenWorkbook extends FASTElement {
           y: 0,
           width: columnWidth,
           height: metrics.headerHeight,
-          fill: this.#headings ? "#f4f6f8" : "#ffffff",
+          fill: columnHeaderSelected(column) ? "#dbeafe" : this.#headings ? "#f4f6f8" : "#ffffff",
           stroke: this.#headings ? "#d9dce1" : "#ffffff",
           strokeWidth: this.#headings ? 1 : 0,
         }),
@@ -2184,7 +2220,7 @@ class DocenWorkbook extends FASTElement {
           y,
           width: metrics.rowHeaderWidth,
           height: rowHeight,
-          fill: this.#headings ? "#f4f6f8" : "#ffffff",
+          fill: rowHeaderSelected(row) ? "#dbeafe" : this.#headings ? "#f4f6f8" : "#ffffff",
           stroke: this.#headings ? "#d9dce1" : "#ffffff",
           strokeWidth: this.#headings ? 1 : 0,
         }),
@@ -2912,6 +2948,40 @@ class DocenWorkbook extends FASTElement {
       column <= bounds.columns
       ? { row, column }
       : null;
+  }
+
+  #headerAtPoint(event: MouseEvent): { kind: "corner" | "row" | "column"; index: number } | null {
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const sheet = this.activeSheet;
+    if (!grid || !sheet || !this.#headings) return null;
+    const rect = grid.getBoundingClientRect();
+    const scale = this.#zoom / 100;
+    const metrics = this.#metricsOf(sheet);
+    const bounds = this.#boundsOf(sheet);
+    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
+    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenX = metrics.columnX(frozenColumns + 1);
+    const frozenY = metrics.rowY(frozenRows + 1);
+    const localX = (event.clientX - rect.left) / scale;
+    const localY = (event.clientY - rect.top) / scale;
+    const paneScrollX = grid.scrollLeft / scale;
+    const paneScrollY = grid.scrollTop / scale;
+    const scrollX = frozenColumns === 0 ? paneScrollX : Math.max(0, paneScrollX - frozenX);
+    const scrollY = frozenRows === 0 ? paneScrollY : Math.max(0, paneScrollY - frozenY);
+    if (localX < metrics.rowHeaderWidth && localY < metrics.headerHeight)
+      return { kind: "corner", index: 0 };
+    if (localY < metrics.headerHeight && localX >= metrics.rowHeaderWidth) {
+      const x = localX <= frozenX ? localX : localX + scrollX;
+      const column = this.#indexAtOffset(x, metrics.columnX, metrics.columnWidth, bounds.columns);
+      return column === undefined ? null : { kind: "column", index: column };
+    }
+    if (localX < metrics.rowHeaderWidth && localY >= metrics.headerHeight) {
+      const y = localY <= frozenY ? localY : localY + scrollY;
+      const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, bounds.rows);
+      return row === undefined ? null : { kind: "row", index: row };
+    }
+    return null;
   }
 
   #hyperlinkOf(cell: {

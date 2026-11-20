@@ -263,6 +263,37 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("selects whole rows and columns from the Leafer headers", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, clientX: 80, clientY: 10, bubbles: true }),
+    );
+    expect(name?.value).toBe("A1:A1048576");
+
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, clientX: 30, clientY: 30, bubbles: true }),
+    );
+    expect(name?.value).toBe("A1:XFD1");
+    editor.remove();
+  });
+
   it("keeps non-adjacent selections with Ctrl and accepts comma-separated name ranges", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
