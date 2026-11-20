@@ -54,15 +54,22 @@ export function richTextLinesOf(
         line.end = offset;
         continue;
       }
-      const width = measure(character, style);
-      if (wrap && line.width > 0 && line.width + width > maxWidth) finishLine();
+      let previous = line.segments.at(-1);
+      let width =
+        previous && sameStyle(previous, style)
+          ? measure(previous.text + character, style) - previous.width
+          : measure(character, style);
+      if (wrap && line.width > 0 && line.width + width > maxWidth) {
+        finishLine();
+        previous = undefined;
+        width = measure(character, style);
+      }
       line.advances.push(width);
       offset += character.length;
       line.end = offset;
-      const previous = line.segments.at(-1);
       if (previous && sameStyle(previous, style)) {
         previous.text += character;
-        previous.width += width;
+        previous.width = measure(previous.text, style);
       } else {
         line.segments.push({ ...style, text: character, width });
       }
@@ -71,7 +78,7 @@ export function richTextLinesOf(
     }
   }
 
-  if (line.segments.length || lines.length === 0) finishLine();
+  finishLine();
   return lines;
 }
 

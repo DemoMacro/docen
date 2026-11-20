@@ -59,6 +59,43 @@ describe("richTextLinesOf", () => {
     ]);
   });
 
+  it("keeps the empty line after a trailing line break", () => {
+    const lines = richTextLinesOf(
+      [{ text: "alpha\n" }],
+      base,
+      100,
+      false,
+      (_color, fallback) => fallback,
+      (text, style) => text.length * style.fontSize,
+    );
+
+    expect(
+      lines.map(({ start, end, segments }) => ({
+        start,
+        end,
+        text: segments.map(({ text }) => text).join(""),
+      })),
+    ).toEqual([
+      { start: 0, end: 5, text: "alpha" },
+      { start: 6, end: 6, text: "" },
+    ]);
+  });
+
+  it("uses shaped segment widths for caret advances", () => {
+    const lines = richTextLinesOf(
+      [{ text: "AV" }],
+      base,
+      100,
+      false,
+      (_color, fallback) => fallback,
+      (text, style) => (text === "AV" ? 18 : text.length * style.fontSize),
+    );
+
+    expect(lines[0]?.advances).toEqual([12, 6]);
+    expect(lines[0]?.segments[0]?.width).toBe(18);
+    expect(lines[0]?.width).toBe(18);
+  });
+
   it("keeps caret geometry aligned with rich run sizes", () => {
     const lines = richTextLinesOf(
       [{ text: "a" }, { text: "B", properties: { size: 18 } }, { text: "\nc" }],
