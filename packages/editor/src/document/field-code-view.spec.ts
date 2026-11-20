@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { projectDocument } from "@docen/docx/layout";
 import {
   fieldLabelOf,

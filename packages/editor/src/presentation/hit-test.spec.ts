@@ -1,6 +1,6 @@
+// @vitest-environment happy-dom
 import { EMU_PER_PX } from "@docen/layout";
 import type { SlideOptions } from "@docen/pptx";
-// @vitest-environment node
 import { describe, expect, it } from "vitest";
 
 import {

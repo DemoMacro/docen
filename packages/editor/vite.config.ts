@@ -3,6 +3,9 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
+  test: {
+    setupFiles: ["test/setup.ts"],
+  },
   // fast-element's reactive system relies on TS experimental decorators
   // (@customElement / @attr / @observable). Vite+'s oxc transform now lowers
   // legacy decorators automatically (oxc-project/oxc#4047; the earlier gap
