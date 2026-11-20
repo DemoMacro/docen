@@ -329,27 +329,19 @@ function rotateMemberAbout(
  *  every outer spin (innermost-first, ready for reverse-order projection). */
 function childSpaceOf(group: GroupOptions, parentSpace: MemberSpace): MemberSpace {
   const frame = groupBoxOf(group, parentSpace.xform);
-  const mirror =
-    group.flipHorizontal === true || group.flipVertical === true
-      ? {
-          h: group.flipHorizontal === true,
-          v: group.flipVertical === true,
-          ...frame,
-        }
-      : undefined;
   return {
     xform: groupXformOf(group, parentSpace.xform),
-    rotations: group.rotation
-      ? [
-          {
-            x: frame.x + frame.width / 2,
-            y: frame.y + frame.height / 2,
-            angle: group.rotation,
-          },
-          ...parentSpace.rotations,
-        ]
-      : parentSpace.rotations,
-    mirrors: mirror ? [...parentSpace.mirrors, mirror] : parentSpace.mirrors,
+    transforms: [
+      {
+        pivotX: frame.x + frame.width / 2,
+        pivotY: frame.y + frame.height / 2,
+        angle: group.rotation ?? 0,
+        h: group.flipHorizontal === true,
+        v: group.flipVertical === true,
+        ...frame,
+      },
+      ...parentSpace.transforms,
+    ],
   };
 }
 
@@ -385,15 +377,15 @@ function sourcePointInSpace(
   point: { x: number; y: number },
 ): { x: number; y: number } {
   let mapped = point;
-  for (const mirror of space.mirrors) {
-    if (mirror.h) mapped = { ...mapped, x: 2 * mirror.x + mirror.width - mapped.x };
-    if (mirror.v) mapped = { ...mapped, y: 2 * mirror.y + mirror.height - mapped.y };
+  for (const transform of [...space.transforms].reverse()) {
+    if (transform.angle)
+      mapped = rotatePoint(mapped, { x: transform.pivotX, y: transform.pivotY }, -transform.angle);
+    if (transform.h) mapped = { ...mapped, x: 2 * transform.x + transform.width - mapped.x };
+    if (transform.v) mapped = { ...mapped, y: 2 * transform.y + transform.height - mapped.y };
   }
-  let spun = mapped;
-  for (const spin of [...space.rotations].reverse()) spun = rotatePoint(spun, spin, -spin.angle);
   return {
-    x: (spun.x - space.xform.dx) / space.xform.sx,
-    y: (spun.y - space.xform.dy) / space.xform.sy,
+    x: (mapped.x - space.xform.dx) / space.xform.sx,
+    y: (mapped.y - space.xform.dy) / space.xform.sy,
   };
 }
 
@@ -402,15 +394,13 @@ function sourceVectorInSpace(
   space: MemberSpace,
   vector: { x: number; y: number },
 ): { x: number; y: number } {
-  let mirrored = vector;
-  for (const mirror of space.mirrors) {
-    if (mirror.h) mirrored = { ...mirrored, x: -mirrored.x };
-    if (mirror.v) mirrored = { ...mirrored, y: -mirrored.y };
+  let mapped = vector;
+  for (const transform of [...space.transforms].reverse()) {
+    if (transform.angle) mapped = rotatePoint(mapped, { x: 0, y: 0 }, -transform.angle);
+    if (transform.h) mapped = { ...mapped, x: -mapped.x };
+    if (transform.v) mapped = { ...mapped, y: -mapped.y };
   }
-  let spun = mirrored;
-  for (const spin of [...space.rotations].reverse())
-    spun = rotatePoint(spun, { x: 0, y: 0 }, -spin.angle);
-  return { x: spun.x / space.xform.sx, y: spun.y / space.xform.sy };
+  return { x: mapped.x / space.xform.sx, y: mapped.y / space.xform.sy };
 }
 
 function rotatePoint(
@@ -437,20 +427,23 @@ function projectHit(hit: MemberHit, space: MemberSpace): MemberHit {
     width: space.xform.sx * hit.width,
     height: space.xform.sy * hit.height,
   };
-  for (const spin of space.rotations) {
+  for (const transform of space.transforms) {
+    if (transform.h) rotated.x = 2 * transform.x + transform.width - rotated.x - rotated.width;
+    if (transform.v) rotated.y = 2 * transform.y + transform.height - rotated.y - rotated.height;
+    if (!transform.angle) continue;
     const center = { x: rotated.x + rotated.width / 2, y: rotated.y + rotated.height / 2 };
-    const point = rotatePoint(center, spin, spin.angle);
+    const point = rotatePoint(
+      center,
+      { x: transform.pivotX, y: transform.pivotY },
+      transform.angle,
+    );
     rotated = {
       ...rotated,
       x: point.x - rotated.width / 2,
       y: point.y - rotated.height / 2,
     };
-    rotated.groupRotation += spin.angle;
-    rotated.rotation += spin.angle;
-  }
-  for (const mirror of [...space.mirrors].reverse()) {
-    if (mirror.h) rotated.x = 2 * mirror.x + mirror.width - rotated.x - rotated.width;
-    if (mirror.v) rotated.y = 2 * mirror.y + mirror.height - rotated.y - rotated.height;
+    rotated.groupRotation += transform.angle;
+    rotated.rotation += transform.angle;
   }
   return rotated;
 }
@@ -480,8 +473,17 @@ export interface MemberHit {
  *  members live after them. */
 interface MemberSpace {
   xform: Xform;
-  rotations: { x: number; y: number; angle: number }[];
-  mirrors: { h: boolean; v: boolean; x: number; y: number; width: number; height: number }[];
+  transforms: {
+    x: number;
+    y: number;
+    pivotX: number;
+    pivotY: number;
+    angle: number;
+    h: boolean;
+    v: boolean;
+    width: number;
+    height: number;
+  }[];
 }
 
 const contains = (
@@ -594,9 +596,7 @@ function ownRotationOf(child: SlideChild): number {
  *  contains the point but no member of its own does reads as the group. */
 export function memberAt(child: SlideChild, x: number, y: number): MemberHit | null {
   if (!("group" in child)) return null;
-  return (
-    hitGroupAt(child.group, { xform: IDENTITY, rotations: [], mirrors: [] }, x, y, [])?.hit ?? null
-  );
+  return hitGroupAt(child.group, { xform: IDENTITY, transforms: [] }, x, y, [])?.hit ?? null;
 }
 
 function hitMemberIn(
@@ -664,7 +664,7 @@ function memberSpaceByPath(
   path: readonly number[],
 ): { node: SlideChild; space: MemberSpace } | null {
   let group = root.group;
-  let parentSpace: MemberSpace = { xform: IDENTITY, rotations: [], mirrors: [] };
+  let parentSpace: MemberSpace = { xform: IDENTITY, transforms: [] };
   for (let depth = 0; depth < path.length; depth++) {
     const space = childSpaceOf(group, parentSpace);
     const node = group.children?.[path[depth]!];
