@@ -3,7 +3,13 @@ import type { JSONContent } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 
 import { ORDERED_REFERENCE_PREFIX, buildListLevels } from "../extensions/list-numbering";
-import { compileDocument, docxExtensions, resolveDocument } from "../index";
+import {
+  compileDocument,
+  docxExtensions,
+  generateDOCXSync,
+  parseDOCXSync,
+  resolveDocument,
+} from "../index";
 
 /**
  * Compile-side persistence guarantees for the document-level attrs:
@@ -75,6 +81,37 @@ describe("compileDocument numbering persistence", () => {
 });
 
 describe("office-open model fidelity", () => {
+  it("round-trips editor equations through DOCX generation", () => {
+    const equation = {
+      fraction: { numerator: [{ text: "x" }], denominator: [{ text: "2" }] },
+    };
+    const source: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "inlinePassthrough",
+              attrs: { data: JSON.stringify({ math: { equations: [[equation]] } }) },
+            },
+          ],
+        },
+      ],
+    };
+
+    const bytes = generateDOCXSync(source);
+    const parsed = parseDOCXSync(bytes);
+    const passthrough = parsed.content?.[0]?.content?.find(
+      (child) => child.type === "inlinePassthrough",
+    );
+    const data = JSON.parse(String(passthrough?.attrs?.data ?? "{}"));
+
+    expect(data.math.equations[0][0].fraction.numerator).toEqual(["x"]);
+    expect(data.math.equations[0][0].fraction.denominator).toEqual(["2"]);
+    expect(data.math).not.toHaveProperty("children");
+  });
+
   it("keeps odd header/footer content and source part names through the editor model", () => {
     const source: DocumentOptions = {
       sections: [
