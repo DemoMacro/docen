@@ -64,7 +64,7 @@ import { projectTable } from "./table";
 // ── section-child dispatch ──
 
 /** One body child → layout block. Unsupported shapes become placeholder
- *  boxes; plain-text alternative chunks become normal flow paragraphs; zero-height
+ *  boxes; text and HTML alternative chunks become normal flow paragraphs; zero-height
  *  markers (bookmarks) vanish — both OOXML-faithful. */
 export function projectChild(
   child: SectionChild,
@@ -75,7 +75,7 @@ export function projectChild(
   if ("toc" in child) return projectToc(child.toc, ctx);
   if ("sdt" in child) return projectSdt(child.sdt, ctx);
   if ("textbox" in child) return projectTextbox(child.textbox, ctx);
-  if ("altChunk" in child) return projectPlainTextAltChunk(child.altChunk, ctx);
+  if ("altChunk" in child) return projectAltChunk(child.altChunk, ctx);
   if ("customXml" in child) return projectChildStream(child.customXml, "customXml", ctx);
   if ("bookmarkStart" in child || "bookmarkEnd" in child) return null;
   // Unsupported altChunk formats and rawXml → a labeled box.
@@ -83,18 +83,59 @@ export function projectChild(
   return { kind: "placeholder", heightPx: PLACEHOLDER_PX, label };
 }
 
-function projectPlainTextAltChunk(
+function projectAltChunk(
   chunk: Extract<SectionChild, { altChunk: unknown }>["altChunk"],
   ctx: ProjectContext,
 ): LayoutBlock[] | LayoutBlock {
-  if (chunk.contentType !== "text/plain")
+  if (chunk.contentType !== "text/plain" && chunk.contentType !== "text/html")
     return { kind: "placeholder", heightPx: PLACEHOLDER_PX, label: "altChunk" };
   const text =
     typeof chunk.data === "string" ? chunk.data : new TextDecoder("utf-8").decode(chunk.data);
-  return text
+  const content = chunk.contentType === "text/html" ? textFromHtmlAltChunk(text) : text;
+  return content
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => projectParagraph(line, ctx));
+}
+
+function textFromHtmlAltChunk(html: string): string {
+  const withoutNonVisual = html.replace(/<\s*(script|style)\b[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, "");
+  const withBreaks = withoutNonVisual
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<\s*br\b[^>]*\/?\s*>/gi, "\n")
+    .replace(/<\s*\/\s*(p|div|h[1-6]|tr|table|section|article|blockquote|li)\b[^>]*>/gi, "\n")
+    .replace(/<\s*(p|div|h[1-6]|tr|table|section|article|blockquote)\b[^>]*>/gi, "")
+    .replace(/<\s*li\b[^>]*>/gi, "• ")
+    .replace(/<[^>]*>/g, "");
+  return decodeHtmlEntities(withBreaks)
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .trim();
+}
+
+function decodeHtmlEntities(value: string): string {
+  const entities: Record<string, string> = {
+    amp: "&",
+    apos: "'",
+    gt: ">",
+    lt: "<",
+    nbsp: " ",
+    quot: '"',
+  };
+  return value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (match, token: string) => {
+    if (token.startsWith("#x") || token.startsWith("#X")) {
+      const codePoint = Number.parseInt(token.slice(2), 16);
+      return validCodePoint(codePoint) ? String.fromCodePoint(codePoint) : match;
+    }
+    if (token.startsWith("#")) {
+      const codePoint = Number.parseInt(token.slice(1), 10);
+      return validCodePoint(codePoint) ? String.fromCodePoint(codePoint) : match;
+    }
+    return entities[token.toLowerCase()] ?? match;
+  });
+}
+
+function validCodePoint(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 0x10ffff;
 }
 
 /** Children of a transparent container → plain blocks (recursed through the

@@ -95,6 +95,31 @@ describe("projectDocument style cascade", () => {
     ).toEqual(["first", "second"]);
   });
 
+  it("projects HTML altChunks as flow paragraphs with block breaks", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          altChunk: {
+            data: "<h1>Title</h1><p>Hello <strong>Ada</strong><br>world &amp; team</p><ul><li>One</li><li>Two</li></ul>",
+            contentType: "text/html",
+            extension: "html",
+          },
+        },
+      ]),
+    );
+
+    expect(
+      blocks
+        .filter((block) => block.kind === "paragraph")
+        .map((block) =>
+          block.inline
+            .filter((item) => item.kind === "text")
+            .map((item) => item.text)
+            .join(""),
+        ),
+    ).toEqual(["Title", "Hello Ada", "world & team", "• One", "• Two"]);
+  });
+
   it("projects transparent inline containers as their visible runs", () => {
     const { blocks } = oneSection(
       doc([
