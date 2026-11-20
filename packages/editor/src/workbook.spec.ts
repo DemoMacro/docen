@@ -1175,48 +1175,204 @@ describe("DocenWorkbook", () => {
   });
 
   it("scrolls the worksheet while dragging a selection at a viewport edge", () => {
+    const callbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
     const editor = new DocenWorkbook();
-    document.body.append(editor);
-    editor.setContent({ worksheets: [{ name: "Data" }] });
-    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
-    let scrollLeft = 0;
-    let scrollTop = 0;
-    Object.defineProperties(grid!, {
-      scrollLeft: {
-        configurable: true,
-        get: () => scrollLeft,
-        set: (value) => (scrollLeft = value),
-      },
-      scrollTop: { configurable: true, get: () => scrollTop, set: (value) => (scrollTop = value) },
-    });
-    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
-      x: 0,
-      y: 0,
-      top: 0,
-      right: 800,
-      bottom: 600,
-      left: 0,
-      width: 800,
-      height: 600,
-      toJSON: () => ({}),
-    });
+    try {
+      document.body.append(editor);
+      editor.setContent({ worksheets: [{ name: "Data" }] });
+      const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+      const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+      let scrollLeft = 0;
+      let scrollTop = 0;
+      Object.defineProperties(grid!, {
+        scrollLeft: {
+          configurable: true,
+          get: () => scrollLeft,
+          set: (value) => (scrollLeft = value),
+        },
+        scrollTop: {
+          configurable: true,
+          get: () => scrollTop,
+          set: (value) => (scrollTop = value),
+        },
+      });
+      vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        right: 800,
+        bottom: 600,
+        left: 0,
+        width: 800,
+        height: 600,
+        toJSON: () => ({}),
+      });
 
-    canvas?.dispatchEvent(
-      new MouseEvent("pointerdown", { button: 0, clientX: 74, clientY: 30, bubbles: true }),
-    );
-    canvas?.dispatchEvent(
-      new MouseEvent("pointermove", {
-        buttons: 1,
-        clientX: 790,
-        clientY: 590,
-        bubbles: true,
-      }),
-    );
+      canvas?.dispatchEvent(
+        new MouseEvent("pointerdown", { button: 0, clientX: 74, clientY: 30, bubbles: true }),
+      );
+      canvas?.dispatchEvent(
+        new MouseEvent("pointermove", {
+          buttons: 1,
+          clientX: 790,
+          clientY: 590,
+          bubbles: true,
+        }),
+      );
+      callbacks.at(-1)?.(0);
 
-    expect(scrollLeft).toBe(32);
-    expect(scrollTop).toBe(32);
-    editor.remove();
+      expect(scrollLeft).toBeGreaterThan(0);
+      expect(scrollTop).toBeGreaterThan(0);
+    } finally {
+      editor.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("auto-scrolls while dragging a whole column header", () => {
+    const callbacks: FrameRequestCallback[] = [];
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      editor.setContent({ worksheets: [{ name: "Data" }] });
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+        callbacks.push(callback);
+        return callbacks.length;
+      });
+      const root = editor.shadowRoot!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      let scrollLeft = 0;
+      let scrollTop = 0;
+      Object.defineProperties(grid, {
+        scrollLeft: {
+          configurable: true,
+          get: () => scrollLeft,
+          set: (value) => (scrollLeft = value),
+        },
+        scrollTop: {
+          configurable: true,
+          get: () => scrollTop,
+          set: (value) => (scrollTop = value),
+        },
+      });
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        right: 800,
+        bottom: 600,
+        left: 0,
+        width: 800,
+        height: 600,
+        toJSON: () => ({}),
+      });
+
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          clientX: 80,
+          clientY: 10,
+        }),
+      );
+      canvas.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          buttons: 1,
+          pointerId: 1,
+          clientX: 790,
+          clientY: 590,
+        }),
+      );
+      expect(callbacks.length).toBeGreaterThan(0);
+      callbacks[0]?.(0);
+
+      expect(scrollLeft).toBeGreaterThan(0);
+      expect(scrollTop).toBe(0);
+      expect(
+        editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value,
+      ).toMatch(/^A1:[A-Z]+1048576$/);
+    } finally {
+      editor.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("auto-scrolls vertically while dragging a whole row header", () => {
+    const callbacks: FrameRequestCallback[] = [];
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      editor.setContent({ worksheets: [{ name: "Data" }] });
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+        callbacks.push(callback);
+        return callbacks.length;
+      });
+      const root = editor.shadowRoot!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      let scrollLeft = 0;
+      let scrollTop = 0;
+      Object.defineProperties(grid, {
+        scrollLeft: {
+          configurable: true,
+          get: () => scrollLeft,
+          set: (value) => (scrollLeft = value),
+        },
+        scrollTop: {
+          configurable: true,
+          get: () => scrollTop,
+          set: (value) => (scrollTop = value),
+        },
+      });
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        right: 800,
+        bottom: 600,
+        left: 0,
+        width: 800,
+        height: 600,
+        toJSON: () => ({}),
+      });
+
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          clientX: 20,
+          clientY: 30,
+        }),
+      );
+      canvas.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          buttons: 1,
+          pointerId: 1,
+          clientX: 790,
+          clientY: 590,
+        }),
+      );
+      expect(callbacks.length).toBeGreaterThan(0);
+      callbacks[0]?.(0);
+
+      expect(scrollLeft).toBe(0);
+      expect(scrollTop).toBeGreaterThan(0);
+      expect(
+        editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value,
+      ).toMatch(/^A1:XFD\d+$/);
+    } finally {
+      editor.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("stops drag auto-scroll when the worksheet has reached its scroll limit", () => {

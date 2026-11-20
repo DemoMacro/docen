@@ -1859,14 +1859,47 @@ class DocenWorkbook extends FASTElement {
     );
   }
 
+  #clampPointerToGrid(position: PointerPosition): PointerPosition {
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    if (!grid) return position;
+    const rect = grid.getBoundingClientRect();
+    return {
+      clientX: Math.min(rect.right - 1, Math.max(rect.left + 1, position.clientX)),
+      clientY: Math.min(rect.bottom - 1, Math.max(rect.top + 1, position.clientY)),
+    };
+  }
+
+  #updateHeaderSelection(position: PointerPosition): void {
+    if (!this.#headerSelection) return;
+    const header = this.#headerAtPoint(position);
+    const cell = header ? undefined : this.#cellAtPoint(this.#clampPointerToGrid(position));
+    const index =
+      header?.kind === this.#headerSelection.kind
+        ? header.index
+        : this.#headerSelection.kind === "row"
+          ? cell?.row
+          : cell?.column;
+    const sheet = this.activeSheet;
+    if (!sheet || index === undefined) return;
+    const bounds = this.#boundsOf(sheet);
+    if (this.#headerSelection.kind === "row") {
+      this.#selected = { row: Math.min(bounds.rows, Math.max(1, index)), column: 1 };
+      this.#selectionAnchor = { row: this.#headerSelection.anchor, column: bounds.columns };
+    } else {
+      this.#selected = { row: 1, column: Math.min(bounds.columns, Math.max(1, index)) };
+      this.#selectionAnchor = { row: bounds.rows, column: this.#headerSelection.anchor };
+    }
+    this.#additionalSelections = structuredClone(this.#headerSelection.additional);
+    this.#updateSelection(false);
+  }
+
   #scheduleSelectionAutoScroll(position: PointerPosition): void {
     this.#selectionPointer = { clientX: position.clientX, clientY: position.clientY };
-    if (!this.#draggingSelection || this.#headerSelection || this.#selectionScrollFrame !== null)
-      return;
+    if (!this.#draggingSelection || this.#selectionScrollFrame !== null) return;
     if (typeof requestAnimationFrame !== "function") return;
     const tick = (): void => {
       this.#selectionScrollFrame = null;
-      if (!this.#draggingSelection || this.#headerSelection || !this.#selectionPointer) return;
+      if (!this.#draggingSelection || !this.#selectionPointer) return;
       const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
       if (!grid) return;
       const rect = grid.getBoundingClientRect();
@@ -1878,16 +1911,21 @@ class DocenWorkbook extends FASTElement {
       };
       const deltaX = distance(this.#selectionPointer.clientX, rect.left, rect.right);
       const deltaY = distance(this.#selectionPointer.clientY, rect.top, rect.bottom);
-      if (deltaX === 0 && deltaY === 0) return;
+      const scrollX = this.#headerSelection?.kind === "row" ? 0 : deltaX;
+      const scrollY = this.#headerSelection?.kind === "column" ? 0 : deltaY;
+      if (scrollX === 0 && scrollY === 0) return;
       const scrollLeft = grid.scrollLeft;
       const scrollTop = grid.scrollTop;
-      grid.scrollLeft += Math.sign(deltaX) * Math.min(48, Math.max(8, Math.abs(deltaX)));
-      grid.scrollTop += Math.sign(deltaY) * Math.min(48, Math.max(8, Math.abs(deltaY)));
+      grid.scrollLeft += Math.sign(scrollX) * Math.min(48, Math.max(8, Math.abs(scrollX)));
+      grid.scrollTop += Math.sign(scrollY) * Math.min(48, Math.max(8, Math.abs(scrollY)));
       if (grid.scrollLeft === scrollLeft && grid.scrollTop === scrollTop) return;
-      const cell = this.#cellAtPoint(this.#selectionPointer);
-      if (cell) {
-        this.#selected = this.#selectionOf(cell);
-        this.#updateSelection(false);
+      if (this.#headerSelection) this.#updateHeaderSelection(this.#selectionPointer);
+      else {
+        const cell = this.#cellAtPoint(this.#clampPointerToGrid(this.#selectionPointer));
+        if (cell) {
+          this.#selected = this.#selectionOf(cell);
+          this.#updateSelection(false);
+        }
       }
       this.#selectionScrollFrame = requestAnimationFrame(tick);
     };
@@ -2140,6 +2178,8 @@ class DocenWorkbook extends FASTElement {
             };
       if (this.#headerSelection) {
         const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+        this.#stopSelectionAutoScroll();
+        this.#draggingSelection = event.button === 0;
         canvas?.setPointerCapture?.(event.pointerId);
       }
       this.#updateSelection(false);
@@ -2221,27 +2261,8 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (this.#headerSelection) {
-      const header = this.#headerAtPoint(event);
-      const cell = header ? undefined : this.#cellAtPoint(event);
-      const index =
-        header?.kind === this.#headerSelection.kind
-          ? header.index
-          : this.#headerSelection.kind === "row"
-            ? cell?.row
-            : cell?.column;
-      const sheet = this.activeSheet;
-      if (sheet && index !== undefined) {
-        const bounds = this.#boundsOf(sheet);
-        if (this.#headerSelection.kind === "row") {
-          this.#selected = { row: Math.min(bounds.rows, Math.max(1, index)), column: 1 };
-          this.#selectionAnchor = { row: this.#headerSelection.anchor, column: bounds.columns };
-        } else {
-          this.#selected = { row: 1, column: Math.min(bounds.columns, Math.max(1, index)) };
-          this.#selectionAnchor = { row: bounds.rows, column: this.#headerSelection.anchor };
-        }
-        this.#additionalSelections = structuredClone(this.#headerSelection.additional);
-        this.#updateSelection(false);
-      }
+      this.#updateHeaderSelection(event);
+      this.#scheduleSelectionAutoScroll(event);
       return;
     }
     const fillHandle = this.#fillHandleAtPoint(event);
@@ -2256,15 +2277,6 @@ class DocenWorkbook extends FASTElement {
             ? "row-resize"
             : "";
     if (!this.#draggingSelection || (event.buttons !== 1 && event.pointerType !== "touch")) return;
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    if (grid) {
-      const rect = grid.getBoundingClientRect();
-      const edge = 24;
-      if (event.clientX < rect.left + edge) grid.scrollLeft -= 32;
-      else if (event.clientX > rect.right - edge) grid.scrollLeft += 32;
-      if (event.clientY < rect.top + edge) grid.scrollTop -= 32;
-      else if (event.clientY > rect.bottom - edge) grid.scrollTop += 32;
-    }
     this.#scheduleSelectionAutoScroll(event);
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
@@ -5352,7 +5364,9 @@ class DocenWorkbook extends FASTElement {
       : null;
   }
 
-  #headerAtPoint(event: MouseEvent): { kind: "corner" | "row" | "column"; index: number } | null {
+  #headerAtPoint(
+    event: PointerPosition,
+  ): { kind: "corner" | "row" | "column"; index: number } | null {
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     const sheet = this.activeSheet;
     if (!grid || !sheet || !this.#headings) return null;
