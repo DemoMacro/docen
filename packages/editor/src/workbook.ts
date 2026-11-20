@@ -35,6 +35,7 @@ import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
 import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
 import { registerComponents } from "./ui/registry";
+import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
 import {
   worksheetBackgroundSourceOf,
   worksheetDrawingBoxOf,
@@ -362,99 +363,6 @@ interface WorkbookMatch {
   cell: CellOptions;
   rowOptions: RowOptions;
   value: string;
-}
-
-interface AxisOverride {
-  start: number;
-  end: number;
-  size: number;
-}
-
-interface AxisSegment extends AxisOverride {
-  offset: number;
-}
-
-interface AxisMetrics {
-  sizeAt(index: number): number;
-  offsetAt(index: number): number;
-  total: number;
-}
-
-function createAxisMetrics(
-  max: number,
-  defaultSize: number,
-  overrides: readonly AxisOverride[],
-): AxisMetrics {
-  if (overrides.every((override) => override.start === override.end)) {
-    const points = [...overrides].sort((left, right) => left.start - right.start);
-    const deltas = [0];
-    for (const point of points) deltas.push(deltas.at(-1)! + point.size - defaultSize);
-    const pointIndexAt = (index: number): number => {
-      let low = 0;
-      let high = points.length;
-      while (low < high) {
-        const middle = Math.floor((low + high) / 2);
-        if (points[middle]!.start < index) low = middle + 1;
-        else high = middle;
-      }
-      return low;
-    };
-    return {
-      sizeAt(index) {
-        if (index < 1) return 0;
-        const pointIndex = pointIndexAt(index);
-        const point = points[pointIndex];
-        return point?.start === index ? point.size : defaultSize;
-      },
-      offsetAt(index) {
-        if (index <= 1) return 0;
-        if (index > max + 1) return max * defaultSize + deltas.at(-1)!;
-        const pointIndex = pointIndexAt(index);
-        return (index - 1) * defaultSize + deltas[pointIndex]!;
-      },
-      total: max * defaultSize + deltas.at(-1)!,
-    };
-  }
-  const boundaries = new Set<number>([1, max + 1]);
-  for (const override of overrides) {
-    boundaries.add(override.start);
-    boundaries.add(override.end + 1);
-  }
-  const points = [...boundaries].sort((left, right) => left - right);
-  const segments: AxisSegment[] = [];
-  let offset = 0;
-  for (let index = 0; index < points.length - 1; index += 1) {
-    const start = points[index]!;
-    const end = points[index + 1]! - 1;
-    const override = overrides.find((item) => item.start <= start && item.end >= end);
-    const size = override?.size ?? defaultSize;
-    segments.push({ start, end, size, offset });
-    offset += (end - start + 1) * size;
-  }
-  const segmentAt = (index: number): AxisSegment => {
-    let low = 0;
-    let high = segments.length - 1;
-    while (low <= high) {
-      const middle = Math.floor((low + high) / 2);
-      const segment = segments[middle]!;
-      if (index < segment.start) high = middle - 1;
-      else if (index > segment.end) low = middle + 1;
-      else return segment;
-    }
-    return index < 1 ? segments[0]! : segments[segments.length - 1]!;
-  };
-  return {
-    sizeAt(index) {
-      return index < 1 ? 0 : index > max ? defaultSize : segmentAt(index).size;
-    },
-    offsetAt(index) {
-      if (index <= 1) return 0;
-      if (index > max) return offset;
-      const segment = segmentAt(index);
-      return segment.offset + (index - segment.start) * segment.size;
-    },
-    total: offset,
-  };
 }
 
 function filterRangeOf(filter: string | AutoFilterOptions | undefined): CellRange | undefined {
