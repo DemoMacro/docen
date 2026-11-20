@@ -5776,6 +5776,34 @@ class DocenWorkbook extends FASTElement {
       }
       return text.length * fontSize * 0.55;
     };
+    const richLinesOf = (cell: CellOptions, style: CellStyle | undefined, width: number) => {
+      const text = this.#displayOf(cell, style);
+      const richText = this.#richTextOf(cell);
+      const runs =
+        richText?.runs?.length && richText.runs.map((run) => run.text).join("") === text
+          ? richText.runs
+          : [{ text }];
+      return richTextLinesOf(
+        runs,
+        {
+          fontSize: ptToPx(style?.font?.size ?? 11),
+          fontFamily: style?.font?.font,
+          fontWeight: style?.font?.bold ? "bold" : "normal",
+          fontStyle: style?.font?.italic ? "italic" : "normal",
+          fill: this.#textColorOf(style),
+        },
+        width,
+        style?.alignment?.wrapText === true,
+        (color, fallback) => this.#colorOf(color, fallback),
+        (value, segment) => {
+          if (measureContext) {
+            measureContext.font = `${segment.fontStyle} ${segment.fontWeight} ${segment.fontSize}px ${segment.fontFamily ?? "Arial"}`;
+            return measureContext.measureText(value).width;
+          }
+          return value.length * segment.fontSize * 0.55;
+        },
+      );
+    };
 
     if (axis === "column") {
       let width = measure(columnToLetter(index), undefined) + 14;
@@ -5790,7 +5818,8 @@ class DocenWorkbook extends FASTElement {
         if (!cell) continue;
         const style = this.#styleOf(cell, sheet, rowNumber, index);
         if (style?.alignment?.wrapText) continue;
-        width = Math.max(width, measure(this.#displayOf(cell, style), style) + 14);
+        const lines = richLinesOf(cell, style, Number.POSITIVE_INFINITY);
+        for (const line of lines) width = Math.max(width, line.width + 14);
       }
       this.#setColumnWidth(
         sheet,
@@ -5807,34 +5836,8 @@ class DocenWorkbook extends FASTElement {
         const position = cell.reference ? parseA1Cell(cell.reference) : undefined;
         const column = position?.col ?? cellIndex + 1;
         const style = this.#styleOf(cell, sheet, index, column);
-        const fontSize = ptToPx(style?.font?.size ?? 11);
-        const text = this.#displayOf(cell, style);
         const columnWidth = Math.max(MIN_COLUMN_SIZE, metrics.columnWidth(column) - 14);
-        const richText = this.#richTextOf(cell);
-        const runs =
-          richText?.runs?.length && richText.runs.map((run) => run.text).join("") === text
-            ? richText.runs
-            : [{ text }];
-        const lines = richTextLinesOf(
-          runs,
-          {
-            fontSize,
-            fontFamily: style?.font?.font,
-            fontWeight: style?.font?.bold ? "bold" : "normal",
-            fontStyle: style?.font?.italic ? "italic" : "normal",
-            fill: this.#textColorOf(style),
-          },
-          columnWidth,
-          style?.alignment?.wrapText === true,
-          (color, fallback) => this.#colorOf(color, fallback),
-          (value, segment) => {
-            if (measureContext) {
-              measureContext.font = `${segment.fontStyle} ${segment.fontWeight} ${segment.fontSize}px ${segment.fontFamily ?? "Arial"}`;
-              return measureContext.measureText(value).width;
-            }
-            return value.length * segment.fontSize * 0.55;
-          },
-        );
+        const lines = richLinesOf(cell, style, columnWidth);
         const textHeight = lines.reduce((total, line) => total + line.height, 0);
         height = Math.max(height, textHeight + 6);
       }
