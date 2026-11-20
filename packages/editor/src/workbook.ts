@@ -2012,24 +2012,37 @@ class DocenWorkbook extends FASTElement {
     const rowOffsets = new Map(rows.map((row, index) => [row, index]));
     const columnOffsets = new Map(columns.map((column, index) => [column, index]));
     const cells: WorkbookClipboardCell[] = [];
-    for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
-      const rowNumber = row.rowNumber ?? rowIndex + 1;
-      if (rowNumber < bounds.startRow || rowNumber > bounds.endRow) continue;
-      for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
-        const reference = cell.reference ?? this.#referenceOf(rowNumber, cellIndex + 1);
-        const position = parseA1Cell(reference);
-        if (!position) continue;
-        if (!ranges.some((selected) => this.#contains(selected, position.row, position.col)))
-          continue;
-        cells.push({
-          rowOffset: compact ? (rowOffsets.get(position.row) ?? 0) : position.row - bounds.startRow,
-          columnOffset: compact
-            ? (columnOffsets.get(position.col) ?? 0)
-            : position.col - bounds.startColumn,
-          sourceRow: position.row,
-          sourceColumn: position.col,
-          cell: structuredClone(cell),
-        });
+    if (compact) {
+      for (const row of rows) {
+        for (const column of columns) {
+          const cell = this.#findCell(sheet, row, column);
+          cells.push({
+            rowOffset: rowOffsets.get(row) ?? 0,
+            columnOffset: columnOffsets.get(column) ?? 0,
+            sourceRow: row,
+            sourceColumn: column,
+            cell: structuredClone(cell ?? { reference: this.#referenceOf(row, column) }),
+          });
+        }
+      }
+    } else {
+      for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
+        const rowNumber = row.rowNumber ?? rowIndex + 1;
+        if (rowNumber < bounds.startRow || rowNumber > bounds.endRow) continue;
+        for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
+          const reference = cell.reference ?? this.#referenceOf(rowNumber, cellIndex + 1);
+          const position = parseA1Cell(reference);
+          if (!position) continue;
+          if (!ranges.some((selected) => this.#contains(selected, position.row, position.col)))
+            continue;
+          cells.push({
+            rowOffset: position.row - bounds.startRow,
+            columnOffset: position.col - bounds.startColumn,
+            sourceRow: position.row,
+            sourceColumn: position.col,
+            cell: structuredClone(cell),
+          });
+        }
       }
     }
     const text = this.#clipboardTextOf(

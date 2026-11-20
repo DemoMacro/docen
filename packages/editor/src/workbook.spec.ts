@@ -1708,6 +1708,55 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("clears destination cells corresponding to blank copied cells", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              rowNumber: 1,
+              cells: [
+                { reference: "A1", value: "top" },
+                { reference: "C1", value: "old top" },
+              ],
+            },
+            { rowNumber: 2, cells: [{ reference: "C2", value: "old middle" }] },
+            {
+              rowNumber: 3,
+              cells: [
+                { reference: "A3", value: "bottom" },
+                { reference: "C3", value: "old bottom" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1:A3";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+    name!.value = "C1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }));
+
+    const cells =
+      editor.getContent()?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? []) ?? [];
+    expect(cells).toContainEqual(expect.objectContaining({ reference: "C1", value: "top" }));
+    expect(cells.find((cell) => cell.reference === "C2")?.value).toBeUndefined();
+    expect(cells).toContainEqual(expect.objectContaining({ reference: "C3", value: "bottom" }));
+
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells).toContainEqual(
+      expect.objectContaining({ reference: "C2", value: "old middle" }),
+    );
+    editor.remove();
+  });
+
   it("copies every area of a non-contiguous selection", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
