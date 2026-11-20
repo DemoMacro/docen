@@ -349,6 +349,62 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("sorts selected worksheet rows while moving formulas with their rows", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Name" },
+                { reference: "B1", value: "Score" },
+              ],
+            },
+            {
+              rowNumber: 2,
+              cells: [
+                { reference: "A2", value: "Bob" },
+                { reference: "B2", value: 2 },
+                { reference: "C2", formula: "A2" },
+              ],
+            },
+            {
+              rowNumber: 3,
+              cells: [
+                { reference: "A3", value: "Ada" },
+                { reference: "B3", value: 1 },
+                { reference: "C3", formula: "A3" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "B2:B3";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    root.dispatchEvent(
+      new CustomEvent("command", { detail: { event: "sort", value: "ascending" } }),
+    );
+    const rows = editor.getContent()?.worksheets?.[0]?.rows ?? [];
+    expect(rows.find((row) => row.rowNumber === 2)?.cells).toMatchObject([
+      { reference: "A2", value: "Ada" },
+      { reference: "B2", value: 1 },
+      { reference: "C2", formula: "A2", value: "Ada" },
+    ]);
+    expect(editor.getContent()?.worksheets?.[0]?.sortState).toMatchObject({
+      ref: "A1:C3",
+      conditions: [{ ref: "B2:B3", descending: false }],
+    });
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]?.value).toBe("Bob");
+    editor.remove();
+  });
+
   it("keeps the drawing viewport bounded for cells at the sheet limits", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

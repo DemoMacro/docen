@@ -325,7 +325,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             event: "sort",
             icon: "sort",
             label: "Sort",
-            disabled: true,
             items: [
               { text: "Sort ascending", value: "ascending" },
               { text: "Sort descending", value: "descending" },

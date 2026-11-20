@@ -891,6 +891,10 @@ class DocenWorkbook extends FASTElement {
       case "insert-table":
         this.#insertTable();
         break;
+      case "sort":
+        if (detail.value === "ascending" || detail.value === "descending")
+          this.#sortSelected(detail.value);
+        break;
       case "copy":
         this.#copyCells(false);
         break;
@@ -1951,7 +1955,12 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    const selected = this.#selectionRange();
+    const selection = this.#selectionRange();
+    const inferred =
+      selection.startColumn === selection.endColumn
+        ? this.#usedRangeContaining(sheet, this.#selected)
+        : undefined;
+    const selected = inferred ?? selection;
     const containing = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
     const range = mode === "unmerge" && containing ? containing : selected;
     const reference = `${this.#referenceOf(range.startRow, range.startColumn)}:${this.#referenceOf(range.endRow, range.endColumn)}`;
@@ -2080,6 +2089,111 @@ class DocenWorkbook extends FASTElement {
     if (!functions.has(name)) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     this.#startCellEdit(`=${name}(`);
+  }
+
+  #sortSelected(direction: "ascending" | "descending"): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const selection = this.#selectionRange();
+    const sortColumn = this.#selected.column;
+    const selected =
+      selection.startColumn === selection.endColumn
+        ? (this.#usedRangeContaining(sheet, this.#selected) ?? selection)
+        : selection;
+    if (selected.startRow === selected.endRow) return;
+    const reference = `${this.#referenceOf(selected.startRow, selected.startColumn)}:${this.#referenceOf(selected.endRow, selected.endColumn)}`;
+    const table = (sheet.tables ?? []).find((item) => item.ref === reference);
+    const hasHeader = table ? table.headerRowCount !== 0 : selected.startRow === 1;
+    const dataStart = hasHeader ? selected.startRow + 1 : selected.startRow;
+    if (dataStart > selected.endRow) return;
+    const rowOf = (rowNumber: number): RowOptions | undefined =>
+      sheet.rows?.find((row, index) => (row.rowNumber ?? index + 1) === rowNumber);
+    const sourceRows = Array.from({ length: selected.endRow - dataStart + 1 }, (_, index) => {
+      const rowNumber = dataStart + index;
+      const row = rowOf(rowNumber);
+      const cells = (row?.cells ?? []).flatMap((cell, cellIndex) => {
+        const parsed = cell.reference
+          ? parseA1Cell(cell.reference)
+          : { row: rowNumber, col: cellIndex + 1 };
+        return parsed && parsed.col >= selected.startColumn && parsed.col <= selected.endColumn
+          ? [{ column: parsed.col, cell: structuredClone(cell) }]
+          : [];
+      });
+      return { rowNumber, row, cells };
+    });
+    const valueOf = (row: (typeof sourceRows)[number]): number | string => {
+      const cell = row.cells.find((item) => item.column === sortColumn)?.cell;
+      if (typeof cell?.value === "number") return cell.value;
+      return this.#displayOf(cell ?? this.#cellOf(sheet, row.rowNumber, sortColumn))
+        .trim()
+        .toLocaleLowerCase();
+    };
+    const sortedRows = [...sourceRows].sort((left, right) => {
+      const leftValue = valueOf(left);
+      const rightValue = valueOf(right);
+      if (typeof leftValue === "number" && typeof rightValue === "number")
+        return direction === "ascending" ? leftValue - rightValue : rightValue - leftValue;
+      if (typeof leftValue === "number") return direction === "ascending" ? -1 : 1;
+      if (typeof rightValue === "number") return direction === "ascending" ? 1 : -1;
+      const result = leftValue.localeCompare(rightValue);
+      return direction === "ascending" ? result : -result;
+    });
+    const before = structuredClone(sheet);
+    for (const [index, target] of sortedRows.entries()) {
+      const targetRowNumber = dataStart + index;
+      const targetRow =
+        rowOf(targetRowNumber) ??
+        (() => {
+          const created: RowOptions = { rowNumber: targetRowNumber, cells: [] };
+          (sheet.rows ??= []).push(created);
+          return created;
+        })();
+      const outside = (targetRow.cells ?? []).filter((cell, cellIndex) => {
+        const parsed = cell.reference
+          ? parseA1Cell(cell.reference)
+          : { row: targetRowNumber, col: cellIndex + 1 };
+        return !parsed || parsed.col < selected.startColumn || parsed.col > selected.endColumn;
+      });
+      const moved = target.cells.map(({ column, cell }) => {
+        cell.reference = this.#referenceOf(targetRowNumber, column);
+        if (cell.formula !== undefined)
+          cell.formula = shiftFormula(cell.formula, targetRowNumber - target.rowNumber, 0);
+        return cell;
+      });
+      targetRow.cells = [...outside, ...moved];
+      if (targetRow.cells.length === 0) delete targetRow.cells;
+    }
+    sheet.rows?.sort(
+      (left, right) =>
+        (left.rowNumber ?? sheet.rows!.indexOf(left) + 1) -
+        (right.rowNumber ?? sheet.rows!.indexOf(right) + 1),
+    );
+    const sortState = {
+      ref: reference,
+      conditions: [
+        {
+          ref: `${this.#referenceOf(dataStart, sortColumn)}:${this.#referenceOf(selected.endRow, sortColumn)}`,
+          descending: direction === "descending",
+        },
+      ],
+    };
+    if (table) table.sortState = sortState;
+    else sheet.sortState = sortState;
+    const after = structuredClone(sheet);
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#recalculate(true);
+    this.#render();
+    this.#dispatch("docen:change");
   }
 
   #clearCells(range: CellRange): void {
