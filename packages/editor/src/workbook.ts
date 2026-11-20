@@ -147,6 +147,8 @@ interface WorksheetEdit {
 interface WorkbookClipboardCell {
   rowOffset: number;
   columnOffset: number;
+  sourceRow: number;
+  sourceColumn: number;
   cell: CellOptions;
 }
 
@@ -1992,40 +1994,71 @@ class DocenWorkbook extends FASTElement {
     if (!sheet) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     const ranges = [this.#selectionRange(), ...this.#additionalSelections];
-    const range = ranges.reduce((bounds, current) => ({
+    const bounds = ranges.reduce((bounds, current) => ({
       startRow: Math.min(bounds.startRow, current.startRow),
       endRow: Math.max(bounds.endRow, current.endRow),
       startColumn: Math.min(bounds.startColumn, current.startColumn),
       endColumn: Math.max(bounds.endColumn, current.endColumn),
     }));
+    const rows = this.#selectionAxis(ranges, "row");
+    const columns = this.#selectionAxis(ranges, "column");
+    const compact = this.#completeSelection(ranges, rows, columns);
+    const range = compact
+      ? { startRow: 1, endRow: rows.length, startColumn: 1, endColumn: columns.length }
+      : bounds;
+    const rowOffsets = new Map(rows.map((row, index) => [row, index]));
+    const columnOffsets = new Map(columns.map((column, index) => [column, index]));
     const cells: WorkbookClipboardCell[] = [];
     for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
       const rowNumber = row.rowNumber ?? rowIndex + 1;
-      if (rowNumber < range.startRow || rowNumber > range.endRow) continue;
+      if (rowNumber < bounds.startRow || rowNumber > bounds.endRow) continue;
       for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
         const reference = cell.reference ?? this.#referenceOf(rowNumber, cellIndex + 1);
         const position = parseA1Cell(reference);
         if (!position) continue;
-        if (
-          position.row < range.startRow ||
-          position.row > range.endRow ||
-          position.col < range.startColumn ||
-          position.col > range.endColumn ||
-          !ranges.some((selected) => this.#contains(selected, position.row, position.col))
-        )
+        if (!ranges.some((selected) => this.#contains(selected, position.row, position.col)))
           continue;
         cells.push({
-          rowOffset: position.row - range.startRow,
-          columnOffset: position.col - range.startColumn,
+          rowOffset: compact ? (rowOffsets.get(position.row) ?? 0) : position.row - bounds.startRow,
+          columnOffset: compact
+            ? (columnOffsets.get(position.col) ?? 0)
+            : position.col - bounds.startColumn,
+          sourceRow: position.row,
+          sourceColumn: position.col,
           cell: structuredClone(cell),
         });
       }
     }
-    const text = this.#clipboardTextOf(ranges, sheet);
+    const text = this.#clipboardTextOf(
+      ranges,
+      sheet,
+      compact ? rows : undefined,
+      compact ? columns : undefined,
+    );
     this.#clipboard = { range, cells, text, sheet, cut };
     if (text && typeof navigator !== "undefined" && navigator.clipboard)
       void navigator.clipboard.writeText(text).catch(() => undefined);
     if (cut) this.#clearSelectedContents();
+  }
+
+  #selectionAxis(ranges: readonly CellRange[], axis: "row" | "column"): number[] {
+    const values = new Set<number>();
+    for (const range of ranges) {
+      const start = axis === "row" ? range.startRow : range.startColumn;
+      const end = axis === "row" ? range.endRow : range.endColumn;
+      for (let value = start; value <= end; value += 1) values.add(value);
+    }
+    return [...values].sort((left, right) => left - right);
+  }
+
+  #completeSelection(
+    ranges: readonly CellRange[],
+    rows: readonly number[],
+    columns: readonly number[],
+  ): boolean {
+    return rows.every((row) =>
+      columns.every((column) => ranges.some((range) => this.#contains(range, row, column))),
+    );
   }
 
   async #pasteCells(mode: "all" | "values" | "formulas"): Promise<void> {
@@ -2060,7 +2093,13 @@ class DocenWorkbook extends FASTElement {
           reference: this.#referenceOf(rowIndex + 1, columnIndex + 1),
         };
         this.#applyEntry(cell, value);
-        cells.push({ rowOffset: rowIndex, columnOffset: columnIndex, cell });
+        cells.push({
+          rowOffset: rowIndex,
+          columnOffset: columnIndex,
+          sourceRow: rowIndex + 1,
+          sourceColumn: columnIndex + 1,
+          cell,
+        });
       }
     }
     return {
@@ -2081,13 +2120,13 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     const target = this.#selectionRange();
-    const rowDelta = target.startRow - clipboard.range.startRow;
-    const columnDelta = target.startColumn - clipboard.range.startColumn;
     const entries: CellChangeEntry[] = [];
     const bounds = this.#boundsOf(sheet);
     for (const item of clipboard.cells) {
       const row = target.startRow + item.rowOffset;
       const column = target.startColumn + item.columnOffset;
+      const rowDelta = row - item.sourceRow;
+      const columnDelta = column - item.sourceColumn;
       if (row > bounds.rows || column > bounds.columns) continue;
       const reference = this.#referenceOf(row, column);
       const source = item.cell;
@@ -2772,26 +2811,43 @@ class DocenWorkbook extends FASTElement {
     delete cell.sharedIndex;
   }
 
-  #clipboardTextOf(ranges: readonly CellRange[], sheet: WorksheetOptions): string {
+  #clipboardTextOf(
+    ranges: readonly CellRange[],
+    sheet: WorksheetOptions,
+    selectedRows?: readonly number[],
+    selectedColumns?: readonly number[],
+  ): string {
     const range = ranges.reduce((bounds, current) => ({
       startRow: Math.min(bounds.startRow, current.startRow),
       endRow: Math.max(bounds.endRow, current.endRow),
       startColumn: Math.min(bounds.startColumn, current.startColumn),
       endColumn: Math.max(bounds.endColumn, current.endColumn),
     }));
-    const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
+    const rows =
+      selectedRows ??
+      Array.from(
+        { length: range.endRow - range.startRow + 1 },
+        (_, index) => range.startRow + index,
+      );
+    const columns =
+      selectedColumns ??
+      Array.from(
+        { length: range.endColumn - range.startColumn + 1 },
+        (_, index) => range.startColumn + index,
+      );
+    const area = rows.length * columns.length;
     if (area > 10_000) return "";
-    return Array.from({ length: range.endRow - range.startRow + 1 }, (_, rowIndex) =>
-      Array.from({ length: range.endColumn - range.startColumn + 1 }, (_, columnIndex) =>
-        ranges.some((selected) =>
-          this.#contains(selected, range.startRow + rowIndex, range.startColumn + columnIndex),
-        )
-          ? this.#displayOf(
-              this.#cellOf(sheet, range.startRow + rowIndex, range.startColumn + columnIndex),
-            )
-          : "",
-      ).join("\t"),
-    ).join("\n");
+    return rows
+      .map((row) =>
+        columns
+          .map((column) =>
+            ranges.some((selected) => this.#contains(selected, row, column))
+              ? this.#displayOf(this.#cellOf(sheet, row, column))
+              : "",
+          )
+          .join("\t"),
+      )
+      .join("\n");
   }
 
   #contains(range: CellRange, row: number, column: number): boolean {

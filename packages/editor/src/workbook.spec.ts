@@ -1636,7 +1636,7 @@ describe("DocenWorkbook", () => {
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ reference: "E1", value: "first" }),
-        expect.objectContaining({ reference: "G1", value: "third" }),
+        expect.objectContaining({ reference: "F1", value: "third" }),
       ]),
     );
     editor.remove();
