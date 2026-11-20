@@ -1955,12 +1955,7 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    const selection = this.#selectionRange();
-    const inferred =
-      selection.startColumn === selection.endColumn
-        ? this.#usedRangeContaining(sheet, this.#selected)
-        : undefined;
-    const selected = inferred ?? selection;
+    const selected = this.#selectionRange();
     const containing = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
     const range = mode === "unmerge" && containing ? containing : selected;
     const reference = `${this.#referenceOf(range.startRow, range.startColumn)}:${this.#referenceOf(range.endRow, range.endColumn)}`;
