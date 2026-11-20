@@ -1576,6 +1576,7 @@ class DocenWorkbook extends FASTElement {
   #mergeSelectedCells(mode: "merge" | "unmerge"): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     const selected = this.#selectionRange();
     const containing = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
     const range = mode === "unmerge" && containing ? containing : selected;
@@ -1592,6 +1593,17 @@ class DocenWorkbook extends FASTElement {
       if (range.startRow === range.endRow && range.startColumn === range.endColumn) return;
       const merges = sheet.mergeCells ?? [];
       if (merges.some((merge) => this.#rangesOverlap(this.#parseRange(merge.ref), range))) return;
+      const discarded = this.#existingCellsInRange(sheet, range).filter((coordinate) => {
+        if (coordinate.row === range.startRow && coordinate.column === range.startColumn)
+          return false;
+        const cell = this.#findCell(sheet, coordinate.row, coordinate.column);
+        return cell !== undefined && this.#entryOf(cell).trim() !== "";
+      });
+      if (
+        discarded.length > 0 &&
+        !window.confirm("Only the upper-left cell's content will be kept. Merge anyway?")
+      )
+        return;
       for (const coordinate of this.#existingCellsInRange(sheet, range)) {
         if (coordinate.row === range.startRow && coordinate.column === range.startColumn) continue;
         const cell = this.#findCell(sheet, coordinate.row, coordinate.column);

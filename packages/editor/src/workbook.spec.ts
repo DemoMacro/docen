@@ -604,6 +604,8 @@ describe("DocenWorkbook", () => {
   });
 
   it("merges and unmerges a selected range through the workbook ribbon", () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("confirm", confirm);
     const editor = new DocenWorkbook();
     document.body.append(editor);
     editor.setContent({
@@ -651,6 +653,7 @@ describe("DocenWorkbook", () => {
     );
     expect(editor.getContent()?.worksheets?.[0]?.mergeCells).toBeUndefined();
     editor.remove();
+    vi.unstubAllGlobals();
   });
 
   it("persists worksheet view controls and restores them per sheet", () => {
