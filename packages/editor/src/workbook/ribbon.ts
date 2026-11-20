@@ -464,7 +464,12 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             event: "new-comment",
             icon: "comment-add",
             label: "New comment",
-            disabled: true,
+          },
+          {
+            type: "button",
+            event: "show-comments",
+            icon: "comment",
+            label: "Show comments",
           },
         ],
       },

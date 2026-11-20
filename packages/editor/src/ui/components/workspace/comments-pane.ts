@@ -50,6 +50,14 @@ const styles = css`
     padding: 14px 8px;
     text-align: center;
   }
+  .compose {
+    flex: 0 0 auto;
+    padding: 6px;
+    border-bottom: 1px solid var(--docen-color-divider, #e2e2e2);
+  }
+  .compose > fluent-button {
+    width: 100%;
+  }
   .card {
     display: grid;
     grid-template-columns: 28px 1fr auto;
@@ -173,7 +181,10 @@ const styles = css`
   }
 `;
 
-const template = html<DocenCommentsPane>`<div class="list" ${ref("listEl")}></div>`;
+const template = html<DocenCommentsPane>`
+  <div class="compose" ${ref("composeEl")}></div>
+  <div class="list" ${ref("listEl")}></div>
+`;
 
 /** `<docen-comments-pane comments active-id>` — Word's comments sidebar: one
  *  card per comment (initials avatar, author, timestamp, body) and an inline
@@ -181,16 +192,21 @@ const template = html<DocenCommentsPane>`<div class="list" ${ref("listEl")}></di
  *  host computed (document order); `active-id` highlights the card whose
  *  anchored range the selection sits in. Interactions emit `comment:select
  *  {id}` (card click — the host scrolls to the range), `comment:update
- *  {id,text}` and `comment:delete {id}`. New comments compose in the floating
- *  box beside the selection (host-owned), not in this pane. */
+ *  {id,text}` and `comment:delete {id}`. Hosts that set `compose-label` also
+ *  get an inline composer that emits `comment:create {text}`. */
 @customElement({ name: "docen-comments-pane", template, styles })
 class DocenCommentsPane extends FASTElement {
   /** JSON CommentCard[] — the document's comments, ordered by the host. */
   @attr comments?: string;
   /** The comment id whose range covers the selection ("" = none). */
   @attr({ attribute: "active-id" }) activeId?: string;
+  /** Hide thread-only actions when the host exposes single-cell notes. */
+  @attr({ mode: "boolean" }) simple?: boolean;
+  /** Adds a host-owned single comment composer when set. */
+  @attr({ attribute: "compose-label" }) composeLabel?: string;
 
   @observable listEl?: HTMLElement;
+  @observable composeEl?: HTMLElement;
   #unsubscribe?: () => void;
 
   commentsChanged(): void {
@@ -199,6 +215,14 @@ class DocenCommentsPane extends FASTElement {
 
   activeIdChanged(): void {
     this.#highlightActive();
+  }
+
+  composeLabelChanged(): void {
+    this.#renderComposer();
+  }
+
+  showComposer(): void {
+    if (this.composeEl) this.#beginCompose(this.composeEl);
   }
 
   connectedCallback(): void {
@@ -243,10 +267,12 @@ class DocenCommentsPane extends FASTElement {
     author.textContent = comment.author;
     const when = document.createElement("span");
     when.className = "when";
-    try {
-      when.textContent = new Date(comment.date).toLocaleString();
-    } catch {
-      when.textContent = comment.date;
+    if (comment.date) {
+      try {
+        when.textContent = new Date(comment.date).toLocaleString();
+      } catch {
+        when.textContent = comment.date;
+      }
     }
     meta.append(author, when);
     if (comment.resolved) {
@@ -259,7 +285,7 @@ class DocenCommentsPane extends FASTElement {
 
     const actions = document.createElement("div");
     actions.className = "actions";
-    if (!isReply) {
+    if (!isReply && !this.simple) {
       const reply = document.createElement("fluent-button");
       reply.setAttribute("appearance", "subtle");
       reply.setAttribute("size", "small");
@@ -422,6 +448,7 @@ class DocenCommentsPane extends FASTElement {
   #renderList(): void {
     const list = this.listEl;
     if (!list) return;
+    this.#renderComposer();
     list.replaceChildren();
     let cards: CommentCard[] = [];
     try {
@@ -447,6 +474,66 @@ class DocenCommentsPane extends FASTElement {
     }
     list.append(frag);
     this.#highlightActive();
+  }
+
+  #renderComposer(): void {
+    const host = this.composeEl;
+    if (!host) return;
+    host.replaceChildren();
+    if (!this.composeLabel) return;
+    const button = document.createElement("fluent-button");
+    button.setAttribute("appearance", "accent");
+    button.textContent = this.composeLabel;
+    button.addEventListener("click", () => this.#beginCompose(host));
+    host.append(button);
+  }
+
+  #beginCompose(host: HTMLElement): void {
+    if (host.querySelector(".replybox")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "replybox";
+    const area = document.createElement("fluent-textarea") as HTMLTextAreaElement & HTMLElement;
+    area.setAttribute("block", "");
+    area.setAttribute("rows", "3");
+    area.setAttribute("placeholder", t("comments.placeholder", this));
+    const row = document.createElement("div");
+    row.className = "row";
+    const cancel = document.createElement("fluent-button");
+    cancel.setAttribute("appearance", "neutral");
+    cancel.textContent = t("comments.cancel", this);
+    cancel.addEventListener("click", () => this.#renderComposer());
+    const post = document.createElement("fluent-button");
+    post.setAttribute("appearance", "accent");
+    post.textContent = t("comments.post", this);
+    post.addEventListener("click", () => {
+      const text = (area.value ?? "").trim();
+      if (text)
+        this.dispatchEvent(
+          new CustomEvent("comment:create", {
+            bubbles: true,
+            composed: true,
+            detail: { text },
+          }),
+        );
+      this.#renderComposer();
+    });
+    area.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        post.click();
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        this.#renderComposer();
+      }
+    });
+    row.append(cancel, post);
+    wrap.append(area, row);
+    host.replaceChildren(wrap);
+    requestAnimationFrame(() => {
+      const input = (area.shadowRoot?.querySelector("textarea") ?? area) as HTMLElement | null;
+      input?.focus();
+    });
   }
 
   /** Paint the active card and bring it into the pane's viewport — the scroll

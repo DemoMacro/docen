@@ -18,10 +18,11 @@ describe("DocenWorkbook", () => {
     try {
       document.body.append(editor);
       const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+      const scheduledBeforeScroll = requestFrame.mock.calls.length;
       grid?.dispatchEvent(new Event("scroll"));
       grid?.dispatchEvent(new Event("scroll"));
 
-      expect(requestFrame).toHaveBeenCalledTimes(1);
+      expect(requestFrame).toHaveBeenCalledTimes(scheduledBeforeScroll + 1);
       callbacks[0]?.(0);
     } finally {
       editor.remove();
@@ -2882,6 +2883,57 @@ describe("DocenWorkbook", () => {
     const input = canvas?.querySelector<HTMLInputElement>("input.editor");
     expect(input?.style.width).toBe("128px");
     expect(input?.style.height).toBe("40px");
+    editor.remove();
+  });
+
+  it("edits worksheet comments through the shared comments pane", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          comments: [{ cell: "B2", author: "Alice", text: "Needs review" }],
+        },
+      ],
+    });
+    const pane = editor.shadowRoot?.querySelector<HTMLElement>("docen-comments-pane");
+    expect(
+      JSON.parse((pane as (HTMLElement & { comments?: string }) | null)?.comments ?? "[]"),
+    ).toMatchObject([{ id: 0, author: "Alice", text: "Needs review" }]);
+
+    pane?.dispatchEvent(
+      new CustomEvent("comment:select", {
+        bubbles: true,
+        composed: true,
+        detail: { id: 0 },
+      }),
+    );
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "B2",
+    );
+
+    pane?.dispatchEvent(
+      new CustomEvent("comment:update", {
+        bubbles: true,
+        composed: true,
+        detail: { id: 0, text: "Reviewed" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.comments?.[0]?.text).toBe("Reviewed");
+
+    pane?.dispatchEvent(
+      new CustomEvent("comment:delete", {
+        bubbles: true,
+        composed: true,
+        detail: { id: 0 },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.comments).toBeUndefined();
+
+    editor.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.comments?.[0]?.text).toBe("Reviewed");
+
     editor.remove();
   });
 });

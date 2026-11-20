@@ -8,6 +8,7 @@ import {
   parseA1Cell,
   parseWorkbook,
   type CellOptions,
+  type CommentOptions,
   type ColumnOptions,
   type AutoFilterOptions,
   type FilterColumnOptions,
@@ -28,12 +29,15 @@ import "./ui/components/workspace/document-area";
 import "./ui/components/workspace/command-search";
 import "./ui/components/workspace/find-replace-dialog";
 import "./ui/components/workspace/link-dialog";
+import "./ui/components/workspace/task-pane";
+import "./ui/components/workspace/comments-pane";
 import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
 import { wordWildcardToRegExp } from "./search/wildcard";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
 import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
+import type { CommentCard } from "./ui/components/workspace/comments-pane";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
 import { registerComponents } from "./ui/registry";
 import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
@@ -350,6 +354,11 @@ interface WorkbookMatch {
   value: string;
 }
 
+interface WorkbookCommentEvent {
+  id?: number;
+  text?: string;
+}
+
 function filterRangeOf(filter: string | AutoFilterOptions | undefined): CellRange | undefined {
   return typeof filter === "string"
     ? parseRangeReference(filter)
@@ -556,6 +565,9 @@ const template = html<DocenWorkbook>`
         </div>
       </div>
     </docen-document-area>
+    <docen-task-pane slot="task-pane-end" position="end" title="Comments" data-role="comments-pane">
+      <docen-comments-pane simple compose-label="New comment"></docen-comments-pane>
+    </docen-task-pane>
     <docen-status-bar slot="status" message="Open an XLSX workbook" zoom="100"></docen-status-bar>
   </docen-workspace>
   <input data-role="file" type="file" accept=".xlsx" hidden />
@@ -608,6 +620,10 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.addEventListener("change", this.#onChange);
     this.shadowRoot?.addEventListener("find-replace:action", this.#onFindReplace);
     this.shadowRoot?.addEventListener("link:ok", this.#onLinkOk);
+    this.shadowRoot?.addEventListener("comment:create", this.#onCommentCreate);
+    this.shadowRoot?.addEventListener("comment:select", this.#onCommentSelect);
+    this.shadowRoot?.addEventListener("comment:update", this.#onCommentUpdate);
+    this.shadowRoot?.addEventListener("comment:delete", this.#onCommentDelete);
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     grid?.addEventListener("scroll", this.#onGridScroll);
     if (grid && typeof ResizeObserver === "function") {
@@ -656,6 +672,10 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.removeEventListener("change", this.#onChange);
     this.shadowRoot?.removeEventListener("find-replace:action", this.#onFindReplace);
     this.shadowRoot?.removeEventListener("link:ok", this.#onLinkOk);
+    this.shadowRoot?.removeEventListener("comment:create", this.#onCommentCreate);
+    this.shadowRoot?.removeEventListener("comment:select", this.#onCommentSelect);
+    this.shadowRoot?.removeEventListener("comment:update", this.#onCommentUpdate);
+    this.shadowRoot?.removeEventListener("comment:delete", this.#onCommentDelete);
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="grid"]')
       ?.removeEventListener("scroll", this.#onGridScroll);
@@ -1067,6 +1087,12 @@ class DocenWorkbook extends FASTElement {
           this.#dispatch("docen:change");
         }
         break;
+      case "new-comment":
+        this.#showCommentsPane(true);
+        break;
+      case "show-comments":
+        this.#showCommentsPane(false);
+        break;
       case "open":
         this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="file"]')?.click();
         break;
@@ -1197,6 +1223,60 @@ class DocenWorkbook extends FASTElement {
     this.#recalculate(true);
     this.#render();
     this.#dispatch("docen:change");
+  };
+
+  #onCommentCreate = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const detail = event.detail as { text?: unknown } | null;
+    if (typeof detail?.text !== "string" || detail.text.trim() === "") return;
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const before = structuredClone(sheet);
+    const comments = (sheet.comments ??= []);
+    comments.push({
+      cell: this.#selectedReference(),
+      author: "You",
+      text: detail.text.trim(),
+    });
+    this.#recordWorksheetChange(sheet, before);
+  };
+
+  #onCommentSelect = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const detail = event.detail as WorkbookCommentEvent | null;
+    if (typeof detail?.id !== "number") return;
+    const comment = this.activeSheet?.comments?.[detail.id];
+    if (!comment) return;
+    const position = parseA1Cell(comment.cell);
+    if (!position) return;
+    this.#selected = this.#selectionOf({ row: position.row, column: position.col });
+    this.#selectionAnchor = { ...this.#selected };
+    this.#additionalSelections = [];
+    this.#updateSelection();
+  };
+
+  #onCommentUpdate = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const detail = event.detail as WorkbookCommentEvent | null;
+    if (typeof detail?.id !== "number" || typeof detail.text !== "string") return;
+    const sheet = this.activeSheet;
+    const comment = sheet?.comments?.[detail.id];
+    if (!sheet || !comment || detail.text.trim() === "") return;
+    const before = structuredClone(sheet);
+    comment.text = detail.text.trim();
+    this.#recordWorksheetChange(sheet, before);
+  };
+
+  #onCommentDelete = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const detail = event.detail as WorkbookCommentEvent | null;
+    if (typeof detail?.id !== "number") return;
+    const sheet = this.activeSheet;
+    if (!sheet?.comments?.[detail.id]) return;
+    const before = structuredClone(sheet);
+    sheet.comments.splice(detail.id, 1);
+    if (sheet.comments.length === 0) delete sheet.comments;
+    this.#recordWorksheetChange(sheet, before);
   };
 
   #runFindReplace(request: WorkbookFindRequest): void {
@@ -3254,6 +3334,22 @@ class DocenWorkbook extends FASTElement {
     Object.assign(sheet, structuredClone(snapshot));
   }
 
+  #recordWorksheetChange(sheet: WorksheetOptions, before: WorksheetOptions): void {
+    const after = structuredClone(sheet);
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
   #undoCellChangeEntry(entry: CellChangeEntry): void {
     if (entry.cellCreated) {
       entry.row.cells = entry.row.cells?.filter((cell) => cell !== entry.cell);
@@ -3477,6 +3573,46 @@ class DocenWorkbook extends FASTElement {
     this.#updateHistoryButtons();
     this.#updateFormulaBar();
     this.#syncRibbonState();
+    this.#syncCommentsPane();
+  }
+
+  #showCommentsPane(compose: boolean): void {
+    const pane = this.shadowRoot?.querySelector<HTMLElement & { show?: () => void }>(
+      '[data-role="comments-pane"]',
+    );
+    pane?.show?.();
+    if (compose) {
+      const comments = this.shadowRoot?.querySelector<HTMLElement & { showComposer?: () => void }>(
+        '[data-role="comments-pane"] docen-comments-pane',
+      );
+      comments?.showComposer?.();
+    }
+  }
+
+  #syncCommentsPane(): void {
+    const sheet = this.activeSheet;
+    const pane = this.shadowRoot?.querySelector<
+      HTMLElement & { comments?: string; activeId?: string }
+    >('[data-role="comments-pane"] docen-comments-pane');
+    if (!pane) return;
+    const comments = sheet?.comments ?? [];
+    const cards: CommentCard[] = comments.map((comment, id) => ({
+      id,
+      author: comment.author,
+      initials: comment.author.slice(0, 2).toUpperCase(),
+      date: "",
+      text: this.#commentTextOf(comment),
+    }));
+    const selectedReference = this.#selectedReference();
+    const activeId = comments.findIndex((comment) => comment.cell === selectedReference);
+    pane.comments = JSON.stringify(cards);
+    pane.activeId = activeId >= 0 ? String(activeId) : "";
+  }
+
+  #commentTextOf(comment: CommentOptions): string {
+    return typeof comment.text === "string"
+      ? comment.text
+      : (comment.text.text ?? comment.text.runs?.map((run) => run.text).join("") ?? "");
   }
 
   #syncRibbonState(): void {
@@ -5487,6 +5623,7 @@ class DocenWorkbook extends FASTElement {
         `${this.activeSheet.name ?? "Sheet"} · ${this.#selectionReference()}`,
       );
     this.#syncRibbonState();
+    this.#syncCommentsPane();
   }
 
   #updateFormulaBar(): void {
