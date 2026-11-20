@@ -2106,6 +2106,25 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("shifts lowercase formula references when filling a selection", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    name!.value = "A1:A2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "=b1";
+    formula!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+    );
+
+    expect(
+      editor.getContent()?.worksheets?.[0]?.rows?.map((row) => row.cells?.[0]?.formula),
+    ).toEqual(["B1", "B2"]);
+    editor.remove();
+  });
+
   it("extends row-header selection while dragging across rows", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

@@ -195,7 +195,7 @@ function shiftFormulaReferences(formula: string, rowDelta: number, columnDelta: 
       index += 1;
       continue;
     }
-    const match = /(?<columnAbsolute>\$?)(?<column>[A-Z]{1,3})(?<rowAbsolute>\$?)(?<row>\d+)/y;
+    const match = /(?<columnAbsolute>\$?)(?<column>[A-Za-z]{1,3})(?<rowAbsolute>\$?)(?<row>\d+)/y;
     match.lastIndex = index;
     const result = match.exec(formula);
     if (!result?.groups) {
@@ -217,7 +217,7 @@ function shiftFormulaReferences(formula: string, rowDelta: number, columnDelta: 
       continue;
     }
     const columnAbsolute = result.groups.columnAbsolute === "$";
-    const column = result.groups.column!;
+    const column = result.groups.column!.toUpperCase();
     const rowAbsolute = result.groups.rowAbsolute === "$";
     const row = Number(result.groups.row);
     const sourceColumn = column
