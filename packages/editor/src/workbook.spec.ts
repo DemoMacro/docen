@@ -1632,6 +1632,36 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("does not clear the system clipboard when a copied range exceeds the text limit", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      editor.setContent({
+        worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "keep" }] }] }],
+      });
+      const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+      const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+      name!.value = "A1:A10001";
+      name!.dispatchEvent(new Event("change", { bubbles: true }));
+
+      canvas?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+      );
+
+      expect(writeText).not.toHaveBeenCalled();
+    } finally {
+      editor.remove();
+      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("recalculates formula caches through office-open", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

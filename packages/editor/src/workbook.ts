@@ -2016,7 +2016,7 @@ class DocenWorkbook extends FASTElement {
     }
     const text = this.#clipboardTextOf(range, sheet);
     this.#clipboard = { range, cells, text, sheet, cut };
-    if (typeof navigator !== "undefined" && navigator.clipboard)
+    if (text && typeof navigator !== "undefined" && navigator.clipboard)
       void navigator.clipboard.writeText(text).catch(() => undefined);
     if (cut) this.#clearCells(range);
   }
