@@ -1160,6 +1160,16 @@ class DocenWorkbook extends FASTElement {
 
   #onCanvasPointerMove = (event: PointerEvent): void => {
     if (!this.#draggingSelection || (event.buttons !== 1 && event.pointerType !== "touch")) return;
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    if (grid) {
+      const rect = grid.getBoundingClientRect();
+      const edge = 24;
+      const scrollStep = 32;
+      if (event.clientX < rect.left + edge) grid.scrollLeft -= scrollStep;
+      else if (event.clientX > rect.right - edge) grid.scrollLeft += scrollStep;
+      if (event.clientY < rect.top + edge) grid.scrollTop -= scrollStep;
+      else if (event.clientY > rect.bottom - edge) grid.scrollTop += scrollStep;
+    }
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
     this.#selected = this.#selectionOf(cell);

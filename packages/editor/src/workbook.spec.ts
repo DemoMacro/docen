@@ -263,6 +263,51 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("scrolls the worksheet while dragging a selection at a viewport edge", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    let scrollLeft = 0;
+    let scrollTop = 0;
+    Object.defineProperties(grid!, {
+      scrollLeft: {
+        configurable: true,
+        get: () => scrollLeft,
+        set: (value) => (scrollLeft = value),
+      },
+      scrollTop: { configurable: true, get: () => scrollTop, set: (value) => (scrollTop = value) },
+    });
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, clientX: 74, clientY: 30, bubbles: true }),
+    );
+    canvas?.dispatchEvent(
+      new MouseEvent("pointermove", {
+        buttons: 1,
+        clientX: 790,
+        clientY: 590,
+        bubbles: true,
+      }),
+    );
+
+    expect(scrollLeft).toBe(32);
+    expect(scrollTop).toBe(32);
+    editor.remove();
+  });
+
   it("selects whole rows and columns from the Leafer headers", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
