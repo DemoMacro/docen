@@ -145,6 +145,9 @@ importers:
       '@microsoft/fast-element':
         specifier: 3.0.3
         version: 3.0.3
+      '@office-open/formula':
+        specifier: 0.15.3
+        version: 0.15.3
       '@office-open/xlsx':
         specifier: 0.15.3
         version: 0.15.3

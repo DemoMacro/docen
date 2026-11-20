@@ -2549,6 +2549,26 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("shifts whole-column formula references when filling a selection", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    name!.value = "A1:B1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "=SUM(A:A)";
+    formula!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual([
+      { reference: "A1", formula: "SUM(A:A)" },
+      { reference: "B1", formula: "SUM(B:B)" },
+    ]);
+    editor.remove();
+  });
+
   it("extends row-header selection while dragging across rows", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

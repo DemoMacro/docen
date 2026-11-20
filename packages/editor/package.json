@@ -76,6 +76,7 @@
     "@leafer-in/animate": "2.3.2",
     "@leafer-in/color": "2.3.2",
     "@microsoft/fast-element": "3.0.3",
+    "@office-open/formula": "0.15.3",
     "@office-open/xlsx": "0.15.3",
     "@tiptap/extension-bubble-menu": "3.31.3",
     "@tiptap/extension-list": "3.31.3",

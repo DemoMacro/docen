@@ -1,6 +1,7 @@
 import { lineEndMembersOf, strokePropsOf } from "@docen/core/geometry";
 import { ptToPx } from "@docen/layout";
 import { attr, css, customElement, FASTElement, html } from "@microsoft/fast-element";
+import { shiftFormula as shiftOfficeFormula } from "@office-open/formula";
 import {
   columnToLetter,
   generateWorkbook,
@@ -211,65 +212,17 @@ interface SheetEdit {
 
 type WorkbookEdit = CellEdit | CellChangesEdit | SheetEdit | WorksheetEdit;
 
-function shiftFormulaReferences(formula: string, rowDelta: number, columnDelta: number): string {
-  let output = "";
-  let quoted = false;
-  for (let index = 0; index < formula.length;) {
-    const character = formula[index]!;
-    if (character === '"') {
-      quoted = !quoted;
-      output += character;
-      index += 1;
-      continue;
-    }
-    if (quoted) {
-      output += character;
-      index += 1;
-      continue;
-    }
-    const match = /(?<columnAbsolute>\$?)(?<column>[A-Za-z]{1,3})(?<rowAbsolute>\$?)(?<row>\d+)/y;
-    match.lastIndex = index;
-    const result = match.exec(formula);
-    if (!result?.groups) {
-      output += character;
-      index += 1;
-      continue;
-    }
-    const end = index + result[0].length;
-    const before = formula[index - 1];
-    const after = formula[end];
-    if (before && /[A-Z0-9_]/i.test(before)) {
-      output += character;
-      index += 1;
-      continue;
-    }
-    if (after === "!" || after === "(" || (after && /[A-Z0-9_]/i.test(after))) {
-      output += character;
-      index += 1;
-      continue;
-    }
-    const columnAbsolute = result.groups.columnAbsolute === "$";
-    const column = result.groups.column!.toUpperCase();
-    const rowAbsolute = result.groups.rowAbsolute === "$";
-    const row = Number(result.groups.row);
-    const sourceColumn = column
-      .split("")
-      .reduce((value, current) => value * 26 + current.charCodeAt(0) - 64, 0);
-    const nextColumn = columnAbsolute ? sourceColumn : Math.max(1, sourceColumn + columnDelta);
-    const nextRow = rowAbsolute ? row : Math.max(1, row + rowDelta);
-    output += `${columnAbsolute ? "$" : ""}${columnToLetter(nextColumn)}${rowAbsolute ? "$" : ""}${nextRow}`;
-    index = end;
-  }
-  return output;
-}
-
 function shiftFormula(
   formula: NonNullable<CellOptions["formula"]>,
   rowDelta: number,
   columnDelta: number,
 ): NonNullable<CellOptions["formula"]> {
-  if (typeof formula === "string") return shiftFormulaReferences(formula, rowDelta, columnDelta);
-  return { ...formula, formula: shiftFormulaReferences(formula.formula, rowDelta, columnDelta) };
+  if (typeof formula === "string")
+    return shiftOfficeFormula(formula, { rows: rowDelta, columns: columnDelta });
+  return {
+    ...formula,
+    formula: shiftOfficeFormula(formula.formula, { rows: rowDelta, columns: columnDelta }),
+  };
 }
 
 interface FormulaCacheSnapshot {
@@ -3054,7 +3007,7 @@ class DocenWorkbook extends FASTElement {
       const deltaRow = coordinate.row - this.#selected.row;
       const deltaColumn = coordinate.column - this.#selected.column;
       const targetEntry = entry.startsWith("=")
-        ? `=${shiftFormulaReferences(entry.slice(1), deltaRow, deltaColumn)}`
+        ? `=${shiftOfficeFormula(entry.slice(1), { rows: deltaRow, columns: deltaColumn })}`
         : entry;
       this.#applyEntry(cell, targetEntry);
       const after = structuredClone(cell);
