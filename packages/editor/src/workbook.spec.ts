@@ -2695,6 +2695,127 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("supports Shift and Ctrl selection on worksheet headers", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 74, clientY: 10 }),
+    );
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: 138,
+        clientY: 10,
+        shiftKey: true,
+      }),
+    );
+    expect(name?.value).toBe("A1:B1048576");
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        clientX: 202,
+        clientY: 10,
+        ctrlKey: true,
+      }),
+    );
+    expect(name?.value).toBe("C1:C1048576,A1:B1048576");
+    editor.remove();
+  });
+
+  it("fills a numeric series through the worksheet fill handle", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              rowNumber: 1,
+              cells: [
+                { reference: "A1", value: 1 },
+                { reference: "B1", value: 2 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    name!.value = "A1:B1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    grid!.scrollLeft = 0;
+    grid!.scrollTop = 0;
+    expect(name?.value).toBe("A1:B1");
+
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: 187,
+        clientY: 40,
+      }),
+    );
+    expect(name?.value).toBe("A1:B1");
+    canvas?.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        pointerId: 1,
+        clientX: 300,
+        clientY: 30,
+      }),
+    );
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        pointerId: 1,
+        clientX: 300,
+        clientY: 30,
+      }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual([
+      { reference: "A1", value: 1 },
+      { reference: "B1", value: 2 },
+      { reference: "C1", value: 3 },
+      { reference: "D1", value: 4 },
+    ]);
+    editor.remove();
+  });
+
   it("does not treat ribbon controls as cell editing targets", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
