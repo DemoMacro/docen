@@ -475,6 +475,7 @@ class DocenWorkbook extends FASTElement {
   #workbook: WorkbookOptions | null = null;
   #sheetIndex = 0;
   #selected = { row: 1, column: 1 };
+  #selectionAnchor = { row: 1, column: 1 };
   #openGeneration = 0;
   #history: WorkbookEdit[] = [];
   #redo: WorkbookEdit[] = [];
@@ -621,6 +622,7 @@ class DocenWorkbook extends FASTElement {
     this.#workbook = structuredClone(content);
     this.#sheetIndex = this.#firstVisibleSheetIndex(content) ?? 0;
     this.#selected = { row: 1, column: 1 };
+    this.#selectionAnchor = { ...this.#selected };
     this.#syncViewFromSheet();
     this.#clearHistory();
     this.#render();
@@ -923,10 +925,10 @@ class DocenWorkbook extends FASTElement {
     ) {
       event.preventDefault();
       this.#startCellEdit(event.key);
-    } else if (event.key === "ArrowDown") this.#moveSelection(1, 0);
-    else if (event.key === "ArrowUp") this.#moveSelection(-1, 0);
-    else if (event.key === "ArrowLeft") this.#moveSelection(0, -1);
-    else if (event.key === "ArrowRight") this.#moveSelection(0, 1);
+    } else if (event.key === "ArrowDown") this.#moveSelection(1, 0, event.shiftKey);
+    else if (event.key === "ArrowUp") this.#moveSelection(-1, 0, event.shiftKey);
+    else if (event.key === "ArrowLeft") this.#moveSelection(0, -1, event.shiftKey);
+    else if (event.key === "ArrowRight") this.#moveSelection(0, 1, event.shiftKey);
   };
 
   #onChange = (event: Event): void => {
@@ -978,6 +980,7 @@ class DocenWorkbook extends FASTElement {
     }
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     this.#selected = this.#selectionOf(cell);
+    if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
     this.#updateSelection();
     this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
   };
@@ -991,6 +994,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     this.#selected = this.#selectionOf(cell);
+    this.#selectionAnchor = { ...this.#selected };
     this.#updateSelection();
     this.#startCellEdit();
   };
@@ -1001,6 +1005,7 @@ class DocenWorkbook extends FASTElement {
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     this.#sheetIndex = index;
     this.#selected = { row: 1, column: 1 };
+    this.#selectionAnchor = { ...this.#selected };
     this.#syncViewFromSheet();
     this.#render();
   }
@@ -1023,6 +1028,7 @@ class DocenWorkbook extends FASTElement {
     worksheets.push(sheet);
     this.#sheetIndex = worksheets.length - 1;
     this.#selected = { row: 1, column: 1 };
+    this.#selectionAnchor = { ...this.#selected };
     this.#syncViewFromSheet();
     this.#history.push({
       kind: "sheet",
@@ -1268,7 +1274,7 @@ class DocenWorkbook extends FASTElement {
     this.#redo = [];
   }
 
-  #moveSelection(rowDelta: number, columnDelta: number): void {
+  #moveSelection(rowDelta: number, columnDelta: number, extend = false): void {
     const sheet = this.activeSheet;
     const range = sheet
       ? this.#mergeContaining(sheet, this.#selected.row, this.#selected.column)
@@ -1316,7 +1322,17 @@ class DocenWorkbook extends FASTElement {
       column: Math.max(1, column),
     };
     this.#selected = this.#selectionOf(this.#selected);
+    if (!extend) this.#selectionAnchor = { ...this.#selected };
     this.#updateSelection();
+  }
+
+  #selectionRange(): CellRange {
+    return {
+      startRow: Math.min(this.#selectionAnchor.row, this.#selected.row),
+      endRow: Math.max(this.#selectionAnchor.row, this.#selected.row),
+      startColumn: Math.min(this.#selectionAnchor.column, this.#selected.column),
+      endColumn: Math.max(this.#selectionAnchor.column, this.#selected.column),
+    };
   }
 
   #selectionOf(cell: { row: number; column: number }): { row: number; column: number } {
@@ -1540,9 +1556,13 @@ class DocenWorkbook extends FASTElement {
         const cell = this.#cellOf(sheet, row, column);
         const hyperlink = this.#hyperlinkOf({ row, column });
         const hyperlinkColor = hyperlink ? "#0563c1" : undefined;
+        const selectedRange = this.#selectionRange();
         const selected =
-          this.#mergeContains(range, this.#selected.row, this.#selected.column) ||
-          (this.#selected.row === row && this.#selected.column === column);
+          row >= selectedRange.startRow &&
+          row <= selectedRange.endRow &&
+          column >= selectedRange.startColumn &&
+          column <= selectedRange.endColumn;
+        const active = row === this.#selected.row && column === this.#selected.column;
         const style = this.#conditionalStyleOf(
           sheet,
           row,
@@ -1557,8 +1577,14 @@ class DocenWorkbook extends FASTElement {
             width: cellWidth,
             height: cellHeight,
             fill: selected ? "#eef6ff" : this.#fillOf(style, backgroundSource !== undefined),
-            stroke: selected ? "#0f6cbd" : this.#gridlines ? this.#borderColorOf(style) : "#ffffff",
-            strokeWidth: selected ? 2 : this.#gridlines ? 1 : 0,
+            stroke: active
+              ? "#0f6cbd"
+              : selected
+                ? "#7db7e8"
+                : this.#gridlines
+                  ? this.#borderColorOf(style)
+                  : "#ffffff",
+            strokeWidth: active ? 2 : selected ? 1 : this.#gridlines ? 1 : 0,
           }),
         );
         if (!selected) {
@@ -2608,6 +2634,7 @@ class DocenWorkbook extends FASTElement {
       if (target && targetSheetIndex !== undefined && targetSheetIndex >= 0) {
         if (targetSheetIndex !== this.#sheetIndex) this.#selectSheet(targetSheetIndex);
         this.#selected = this.#selectionOf({ row: target.row, column: target.col });
+        this.#selectionAnchor = { ...this.#selected };
         this.#updateSelection();
         return;
       }
@@ -2649,6 +2676,13 @@ class DocenWorkbook extends FASTElement {
 
   #selectedReference(): string {
     return this.#referenceOf(this.#selected.row, this.#selected.column);
+  }
+
+  #selectionReference(): string {
+    const range = this.#selectionRange();
+    const start = this.#referenceOf(range.startRow, range.startColumn);
+    const end = this.#referenceOf(range.endRow, range.endColumn);
+    return start === end ? start : `${start}:${end}`;
   }
 
   #argbOf(value: string): string {
@@ -2965,7 +2999,7 @@ class DocenWorkbook extends FASTElement {
     if (status && this.activeSheet)
       status.setAttribute(
         "message",
-        `${this.activeSheet.name ?? "Sheet"} · ${this.#selectedReference()}`,
+        `${this.activeSheet.name ?? "Sheet"} · ${this.#selectionReference()}`,
       );
   }
 
@@ -2977,7 +3011,7 @@ class DocenWorkbook extends FASTElement {
           ? this.#entryOf(this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column))
           : "";
     const name = this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
-    if (name) name.value = this.#selectedReference();
+    if (name) name.value = this.#selectionReference();
   }
 
   #updateHistoryButtons(): void {

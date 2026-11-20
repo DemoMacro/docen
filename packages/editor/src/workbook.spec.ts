@@ -192,6 +192,40 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("extends the worksheet selection with Shift and keeps the active cell in the formula bar", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            { cells: [{ reference: "A1", value: 1 }] },
+            { cells: [{ reference: "A2", value: 2 }] },
+            { cells: [{ reference: "A3", value: 3 }] },
+          ],
+        },
+      ],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    canvas?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true }),
+    );
+    canvas?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true }),
+    );
+
+    expect(name?.value).toBe("A1:A3");
+    expect(editor.shadowRoot?.querySelector("docen-status-bar")?.getAttribute("message")).toContain(
+      "Data · A1:A3",
+    );
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]')?.value).toBe(
+      "3",
+    );
+    editor.remove();
+  });
+
   it("routes shared ribbon commands to workbook actions", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
