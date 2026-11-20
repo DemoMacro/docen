@@ -25,7 +25,13 @@ const cmd = (name: string): string => `ppt.ribbon.cmd.${name}`;
 const btn = (
   event: string,
   label: string,
-  opts: { value?: string; icon?: string; size?: RibbonControlSize; iconOnly?: boolean } = {},
+  opts: {
+    value?: string;
+    icon?: string;
+    size?: RibbonControlSize;
+    iconOnly?: boolean;
+    toggle?: boolean;
+  } = {},
 ): RibbonButton => ({ type: "button", event, label, ...opts });
 
 const splitBtn = (
@@ -656,9 +662,9 @@ export function presentationRibbonTabs(): RibbonTab[] {
       label: "ppt.ribbon.tab.draw",
       groups: [
         group("tools", [
-          btn("draw-select", cmd("draw-select"), { icon: "cursor", size: "large" }),
-          btn("draw-pen", cmd("draw-pen"), { icon: "action-pen", size: "large" }),
-          btn("draw-eraser", cmd("draw-eraser"), { icon: "eraser", size: "large" }),
+          btn("draw-select", cmd("draw-select"), { icon: "cursor", size: "large", toggle: true }),
+          btn("draw-pen", cmd("draw-pen"), { icon: "action-pen", size: "large", toggle: true }),
+          btn("draw-eraser", cmd("draw-eraser"), { icon: "eraser", size: "large", toggle: true }),
         ]),
       ],
     },

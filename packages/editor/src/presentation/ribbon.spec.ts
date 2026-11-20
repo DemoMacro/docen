@@ -53,6 +53,26 @@ describe("pptx ribbon icons", () => {
     }
   });
 
+  it("marks drawing tools as ribbon toggles", () => {
+    const controls = tabs()
+      .flatMap((tab) => tab.groups)
+      .filter((group) => group.id === "tools")
+      .flatMap((group) => controlsOf(group.controls));
+
+    expect(
+      controls
+        .filter((control) => "event" in control && control.event?.startsWith("draw-"))
+        .map((control) => ({
+          event: "event" in control ? control.event : undefined,
+          toggle: "toggle" in control ? control.toggle : undefined,
+        })),
+    ).toEqual([
+      { event: "draw-select", toggle: true },
+      { event: "draw-pen", toggle: true },
+      { event: "draw-eraser", toggle: true },
+    ]);
+  });
+
   it("previews every built-in pptx table style", () => {
     const tab = tableDesignTab();
     const controls = tab.groups.flatMap((group) => controlsOf(group.controls));

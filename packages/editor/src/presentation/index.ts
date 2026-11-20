@@ -971,6 +971,7 @@ class DocenPresentation extends AddinHost {
     this.#contextTabIds.clear();
     this.notesEditor?.setAttribute("placeholder", t("ppt.notes.placeholder", this));
     this.#applyRibbonGreying();
+    this.#syncDrawTool();
     this.#syncContextTabs();
   }
 
@@ -3482,6 +3483,21 @@ class DocenPresentation extends AddinHost {
     this.#drawTool = tool;
     this.#shapeDrawer?.disarm();
     this.#stage.style.cursor = tool === "eraser" ? "cell" : tool === "pen" ? "crosshair" : "";
+    this.#syncDrawTool();
+  }
+
+  #syncDrawTool(): void {
+    for (const [tool, event] of [
+      ["select", "draw-select"],
+      ["pen", "draw-pen"],
+      ["eraser", "draw-eraser"],
+    ] as const) {
+      const button = this.shadowRoot?.querySelector<HTMLElement>(`[event="${event}"]`);
+      button?.toggleAttribute(
+        "pressed",
+        this.#drawTool === tool || (tool === "select" && this.#drawTool === null),
+      );
+    }
   }
 
   /** Pen captures a literal point sequence and commits one OOXML custGeom
