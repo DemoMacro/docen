@@ -1538,6 +1538,7 @@ class DocenWorkbook extends FASTElement {
     const orderedRows = [...renderRows].sort(
       (left, right) => Number(left <= frozenRows) - Number(right <= frozenRows) || left - right,
     );
+    const selectedRange = this.#selectionRange();
     for (const row of orderedRows) {
       const y = metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY);
       const rowHeight = metrics.rowHeight(row);
@@ -1556,7 +1557,6 @@ class DocenWorkbook extends FASTElement {
         const cell = this.#cellOf(sheet, row, column);
         const hyperlink = this.#hyperlinkOf({ row, column });
         const hyperlinkColor = hyperlink ? "#0563c1" : undefined;
-        const selectedRange = this.#selectionRange();
         const selected =
           row >= selectedRange.startRow &&
           row <= selectedRange.endRow &&
