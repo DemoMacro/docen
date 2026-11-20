@@ -167,6 +167,65 @@ describe("table grid", () => {
     expect(table.fill).toBe("FF0000");
   });
 
+  it("mirrors RTL table side and diagonal borders with their cells", () => {
+    const { slides } = project({
+      slides: [
+        {
+          children: [
+            {
+              table: {
+                x: 0,
+                y: 0,
+                width: 1371600,
+                height: 914400,
+                rightToLeft: true,
+                columnWidths: [914400, 457200],
+                rows: [
+                  {
+                    cells: [
+                      {
+                        text: "logical first",
+                        borders: {
+                          left: { width: 12700, color: "FF0000" },
+                          right: { width: 12700, color: "00FF00" },
+                          diagonalTopLeftToBottomRight: { width: 12700, color: "0000FF" },
+                        },
+                      },
+                      {
+                        text: "logical last",
+                        borders: {
+                          left: { width: 12700, color: "FFFF00" },
+                          right: { width: 12700, color: "FF00FF" },
+                          diagonalBottomLeftToTopRight: { width: 12700, color: "00FFFF" },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const member = slides[0]!.members[0]!;
+    if (member.kind !== "table") throw new Error("expected a table member");
+    const table = member.table as {
+      rows: { cells: { sourceCol?: number; borders?: Record<string, { color?: string }> }[] }[];
+    };
+    const cells = table.rows[0]!.cells;
+    expect(cells.find((cell) => cell.sourceCol === 0)?.borders).toMatchObject({
+      left: { color: "00FF00" },
+      right: { color: "FF0000" },
+      diagonalBottomLeftToTopRight: { color: "0000FF" },
+    });
+    expect(cells.find((cell) => cell.sourceCol === 1)?.borders).toMatchObject({
+      left: { color: "FF00FF" },
+      right: { color: "FFFF00" },
+      diagonalTopLeftToBottomRight: { color: "00FFFF" },
+    });
+  });
+
   it("projects a table frame's outer shadow", () => {
     const { slides } = project({
       slides: [

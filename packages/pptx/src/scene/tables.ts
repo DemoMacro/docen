@@ -335,6 +335,26 @@ export function tableMember(
             : {}),
         };
         const borders = Object.fromEntries(Object.entries(edges).filter(([, v]) => v));
+        const paintedBorders = table.rightToLeft
+          ? (() => {
+              const mirrored = { ...borders };
+              const left = mirrored.left;
+              const right = mirrored.right;
+              const diagonalTopLeftToBottomRight = mirrored.diagonalTopLeftToBottomRight;
+              const diagonalBottomLeftToTopRight = mirrored.diagonalBottomLeftToTopRight;
+              delete mirrored.left;
+              delete mirrored.right;
+              delete mirrored.diagonalTopLeftToBottomRight;
+              delete mirrored.diagonalBottomLeftToTopRight;
+              if (right !== undefined) mirrored.left = right;
+              if (left !== undefined) mirrored.right = left;
+              if (diagonalBottomLeftToTopRight !== undefined)
+                mirrored.diagonalTopLeftToBottomRight = diagonalBottomLeftToTopRight;
+              if (diagonalTopLeftToBottomRight !== undefined)
+                mirrored.diagonalBottomLeftToTopRight = diagonalTopLeftToBottomRight;
+              return mirrored;
+            })()
+          : borders;
         const m = (v: unknown, def: number) => emuToPx(measureEmu(v) ?? def);
         return {
           col,
@@ -345,7 +365,7 @@ export function tableMember(
           spanH,
           ...(fill ? { fill } : {}),
           ...(opacity != null ? { opacity } : {}),
-          ...(Object.keys(borders).length > 0 ? { borders } : {}),
+          ...(Object.keys(paintedBorders).length > 0 ? { borders: paintedBorders } : {}),
           ...(cell.verticalAlign === "center" || cell.verticalAlign === "bottom"
             ? { anchor: cell.verticalAlign }
             : {}),
