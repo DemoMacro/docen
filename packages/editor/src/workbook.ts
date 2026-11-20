@@ -4692,7 +4692,7 @@ class DocenWorkbook extends FASTElement {
           let textBoxWidth = availableWidth;
           if (canOverflow && textWidth > availableWidth) {
             for (let nextColumn = column + 1; nextColumn <= bounds.columns; nextColumn += 1) {
-              if (this.#entryOf(this.#cellOf(sheet, row, nextColumn)).trim() !== "") break;
+              if (this.#displayOf(this.#cellOf(sheet, row, nextColumn)).trim() !== "") break;
               const nextWidth = metrics.columnWidth(nextColumn);
               if (nextWidth === 0) break;
               textBoxWidth += nextWidth;
