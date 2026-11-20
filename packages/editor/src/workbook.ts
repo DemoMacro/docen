@@ -9,6 +9,7 @@ import {
   type CellOptions,
   type ColumnOptions,
   type PictureOptions,
+  type RichTextOptions,
   type RowOptions,
   type SheetViewOptions,
   type WorkbookOptions,
@@ -39,6 +40,7 @@ import {
   type WorksheetShapeVisual,
 } from "./workbook/drawings";
 import { workbookRibbonTabs } from "./workbook/ribbon";
+import { richTextLinesOf, type RichTextStyle } from "./workbook/rich-text";
 
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
 const ROW_HEIGHT = 20;
@@ -1383,6 +1385,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     const { App, Image, Line, Rect, Text } = this.#leafer;
+    const measureContext = document.createElement("canvas").getContext("2d");
     this.#app ??= new App({
       view: viewport,
       fill: "#ffffff",
@@ -1585,7 +1588,76 @@ class DocenWorkbook extends FASTElement {
           : sheet.sheetView?.showZeros === false && cell.value === 0
             ? ""
             : this.#displayOf(cell, style);
-        if (text)
+        const richText = sheet.sheetView?.showFormulas ? undefined : this.#richTextOf(cell);
+        if (richText?.runs?.length) {
+          const baseFontSize = ptToPx(style?.font?.size ?? 11);
+          const availableWidth = cellWidth - 14;
+          const fontFor = (segment: RichTextStyle): string =>
+            `${segment.fontStyle} ${segment.fontWeight} ${segment.fontSize}px ${segment.fontFamily ?? "Arial"}`;
+          const measure = (value: string, segment: RichTextStyle): number => {
+            if (!measureContext) return value.length * segment.fontSize * 0.55;
+            measureContext.font = fontFor(segment);
+            return measureContext.measureText(value).width;
+          };
+          const baseSegment: RichTextStyle = {
+            fontSize: baseFontSize,
+            fontFamily: style?.font?.font,
+            fontWeight: style?.font?.bold ? "bold" : "normal",
+            fontStyle: style?.font?.italic ? "italic" : "normal",
+            fill: cell.formula ? "#215e9b" : this.#textColorOf(style),
+          };
+          const lines = richTextLinesOf(
+            richText.runs,
+            baseSegment,
+            availableWidth,
+            style?.alignment?.wrapText === true,
+            (color, fallback) => this.#colorOf(color, fallback),
+            measure,
+          );
+          const totalHeight = lines.reduce((height, current) => height + current.height, 0);
+          let lineY =
+            style?.alignment?.vertical === "center"
+              ? y + Math.max(2, (cellHeight - totalHeight) / 2)
+              : style?.alignment?.vertical === "bottom"
+                ? y + Math.max(2, cellHeight - totalHeight - 3)
+                : y + 5;
+          for (const current of lines) {
+            const alignOffset =
+              style?.alignment?.horizontal === "center"
+                ? Math.max(0, (availableWidth - current.width) / 2)
+                : style?.alignment?.horizontal === "right"
+                  ? Math.max(0, availableWidth - current.width)
+                  : 0;
+            let segmentX = x + 7 + alignOffset;
+            for (const segment of current.segments) {
+              tree.add(
+                new Text({
+                  x: segmentX,
+                  y:
+                    lineY +
+                    (segment.verticalAlign === "superscript"
+                      ? -current.height * 0.2
+                      : segment.verticalAlign === "subscript"
+                        ? current.height * 0.15
+                        : 0),
+                  text: segment.text,
+                  fill: segment.fill,
+                  fontSize: segment.fontSize,
+                  fontFamily: segment.fontFamily,
+                  fontWeight: segment.fontWeight,
+                  fontStyle: segment.fontStyle,
+                  ...(segment.textDecoration ? { textDecoration: segment.textDecoration } : {}),
+                  width: segment.width,
+                  height: current.height,
+                  overflow: "show",
+                  hittable: false,
+                }),
+              );
+              segmentX += segment.width;
+            }
+            lineY += current.height;
+          }
+        } else if (text)
           tree.add(
             new Text({
               x: x + 7,
@@ -2373,6 +2445,12 @@ class DocenWorkbook extends FASTElement {
 
   #textColorOf(style: CellStyle | undefined): string {
     return this.#colorOf(style?.font?.color, "#242424");
+  }
+
+  #richTextOf(cell: CellOptions): RichTextOptions | undefined {
+    if (typeof cell.value !== "object" || cell.value === null || cell.value instanceof Date)
+      return undefined;
+    return "runs" in cell.value ? cell.value : undefined;
   }
 
   #cellAt(sheet: WorksheetOptions | null, rowNumber: number, column: number): CellOptions {

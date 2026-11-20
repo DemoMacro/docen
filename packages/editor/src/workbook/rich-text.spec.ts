@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+
+import { richTextLinesOf } from "./rich-text";
+
+const base = {
+  fontSize: 12,
+  fontFamily: "Aptos",
+  fontWeight: "normal" as const,
+  fontStyle: "normal" as const,
+  fill: "#000000",
+};
+
+describe("richTextLinesOf", () => {
+  it("retains run styling and joins adjacent equivalent runs", () => {
+    const lines = richTextLinesOf(
+      [
+        { text: "A", properties: { bold: true } },
+        { text: "B", properties: { bold: true } },
+        { text: "C", properties: { color: { rgb: "FFFF0000" }, underline: "single" } },
+      ],
+      base,
+      100,
+      false,
+      (color, fallback) => (color?.rgb ? `#${color.rgb.slice(-6)}` : fallback),
+      (text, style) => text.length * style.fontSize,
+    );
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.segments).toEqual([
+      expect.objectContaining({ text: "AB", fontWeight: "bold", fontFamily: "Aptos" }),
+      expect.objectContaining({ text: "C", fill: "#FF0000", textDecoration: "under" }),
+    ]);
+  });
+
+  it("wraps by measured character width and preserves explicit line breaks", () => {
+    const lines = richTextLinesOf(
+      [{ text: "abcd\nef" }],
+      base,
+      24,
+      true,
+      (_color, fallback) => fallback,
+      (text, style) => text.length * style.fontSize,
+    );
+
+    expect(lines.map((line) => line.segments.map((segment) => segment.text).join(""))).toEqual([
+      "ab",
+      "cd",
+      "ef",
+    ]);
+  });
+
+  it("applies run size and vertical alignment", () => {
+    const lines = richTextLinesOf(
+      [{ text: "x", properties: { size: 18, vertAlign: "superscript", strike: true } }],
+      base,
+      100,
+      false,
+      (_color, fallback) => fallback,
+      (text, style) => text.length * style.fontSize,
+    );
+
+    expect(lines[0]?.segments[0]).toMatchObject({
+      fontSize: 24,
+      verticalAlign: "superscript",
+      textDecoration: "delete",
+    });
+  });
+});
