@@ -1991,7 +1991,13 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    const range = this.#selectionRange();
+    const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    const range = ranges.reduce((bounds, current) => ({
+      startRow: Math.min(bounds.startRow, current.startRow),
+      endRow: Math.max(bounds.endRow, current.endRow),
+      startColumn: Math.min(bounds.startColumn, current.startColumn),
+      endColumn: Math.max(bounds.endColumn, current.endColumn),
+    }));
     const cells: WorkbookClipboardCell[] = [];
     for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
       const rowNumber = row.rowNumber ?? rowIndex + 1;
@@ -2004,7 +2010,8 @@ class DocenWorkbook extends FASTElement {
           position.row < range.startRow ||
           position.row > range.endRow ||
           position.col < range.startColumn ||
-          position.col > range.endColumn
+          position.col > range.endColumn ||
+          !ranges.some((selected) => this.#contains(selected, position.row, position.col))
         )
           continue;
         cells.push({
@@ -2014,11 +2021,11 @@ class DocenWorkbook extends FASTElement {
         });
       }
     }
-    const text = this.#clipboardTextOf(range, sheet);
+    const text = this.#clipboardTextOf(ranges, sheet);
     this.#clipboard = { range, cells, text, sheet, cut };
     if (text && typeof navigator !== "undefined" && navigator.clipboard)
       void navigator.clipboard.writeText(text).catch(() => undefined);
-    if (cut) this.#clearCells(range);
+    if (cut) this.#clearSelectedContents();
   }
 
   async #pasteCells(mode: "all" | "values" | "formulas"): Promise<void> {
@@ -2711,42 +2718,6 @@ class DocenWorkbook extends FASTElement {
     this.#dispatch("docen:change");
   }
 
-  #clearCells(range: CellRange): void {
-    const sheet = this.activeSheet;
-    if (!sheet) return;
-    const entries: CellChangeEntry[] = [];
-    for (const coordinate of this.#existingCellsInRange(sheet, range)) {
-      const cell = this.#findCell(sheet, coordinate.row, coordinate.column);
-      if (!cell) continue;
-      const row = sheet.rows?.find(
-        (item, index) => (item.rowNumber ?? index + 1) === coordinate.row,
-      );
-      if (!row) continue;
-      const before = structuredClone(cell);
-      const after: CellOptions = {
-        reference: cell.reference ?? this.#referenceOf(coordinate.row, coordinate.column),
-      };
-      this.#restoreCell(cell, after);
-      entries.push({
-        sheet,
-        row,
-        cell,
-        before,
-        after,
-        rowCreated: false,
-        cellCreated: false,
-        rowsPresent: true,
-        cellsPresent: true,
-      });
-    }
-    if (entries.length === 0) return;
-    this.#history.push({ kind: "cells", entries });
-    this.#redo = [];
-    this.#recalculate(true);
-    this.#render();
-    this.#dispatch("docen:change");
-  }
-
   #clearSelectedContents(): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
@@ -2801,16 +2772,35 @@ class DocenWorkbook extends FASTElement {
     delete cell.sharedIndex;
   }
 
-  #clipboardTextOf(range: CellRange, sheet: WorksheetOptions): string {
+  #clipboardTextOf(ranges: readonly CellRange[], sheet: WorksheetOptions): string {
+    const range = ranges.reduce((bounds, current) => ({
+      startRow: Math.min(bounds.startRow, current.startRow),
+      endRow: Math.max(bounds.endRow, current.endRow),
+      startColumn: Math.min(bounds.startColumn, current.startColumn),
+      endColumn: Math.max(bounds.endColumn, current.endColumn),
+    }));
     const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
     if (area > 10_000) return "";
     return Array.from({ length: range.endRow - range.startRow + 1 }, (_, rowIndex) =>
       Array.from({ length: range.endColumn - range.startColumn + 1 }, (_, columnIndex) =>
-        this.#displayOf(
-          this.#cellOf(sheet, range.startRow + rowIndex, range.startColumn + columnIndex),
-        ),
+        ranges.some((selected) =>
+          this.#contains(selected, range.startRow + rowIndex, range.startColumn + columnIndex),
+        )
+          ? this.#displayOf(
+              this.#cellOf(sheet, range.startRow + rowIndex, range.startColumn + columnIndex),
+            )
+          : "",
       ).join("\t"),
     ).join("\n");
+  }
+
+  #contains(range: CellRange, row: number, column: number): boolean {
+    return (
+      row >= range.startRow &&
+      row <= range.endRow &&
+      column >= range.startColumn &&
+      column <= range.endColumn
+    );
   }
 
   #writeCell(entry: string): void {

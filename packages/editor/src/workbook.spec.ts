@@ -1606,6 +1606,42 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("copies every area of a non-contiguous selection", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "first" },
+                { reference: "C1", value: "third" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1,C1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+    name!.value = "E1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ reference: "E1", value: "first" }),
+        expect.objectContaining({ reference: "G1", value: "third" }),
+      ]),
+    );
+    editor.remove();
+  });
+
   it("cuts and pastes cell values while keeping each operation undoable", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
