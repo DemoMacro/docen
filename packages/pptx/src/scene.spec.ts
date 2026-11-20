@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import "./scene/walk.setup";
 import { EMU_PER_PX, ptToPx } from "@docen/layout";
 import type { LayoutDrawingMember } from "@docen/layout";
 import { generatePresentation, parsePresentation, tableGridOf } from "@docen/pptx";

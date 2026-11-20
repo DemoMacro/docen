@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import "./walk.setup";
 import { describe, expect, it } from "vitest";
 
 import { outlineLineOf } from "./shape-fill";
