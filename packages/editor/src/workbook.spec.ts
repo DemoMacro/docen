@@ -2861,6 +2861,61 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("places the caret on the clicked visual line of multiline cell text", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              height: 40,
+              cells: [
+                {
+                  reference: "A1",
+                  value: "first\nsecond",
+                  style: { alignment: { wrapText: true } },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(HTMLTextAreaElement.prototype, "getBoundingClientRect").mockReturnValue({
+      x: 42,
+      y: 20,
+      top: 20,
+      right: 106,
+      bottom: 60,
+      left: 42,
+      width: 64,
+      height: 40,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(new MouseEvent("dblclick", { clientX: 100, clientY: 50 }));
+
+    expect(
+      editor.shadowRoot?.querySelector<HTMLTextAreaElement>("textarea.editor")?.selectionStart,
+    ).toBe("first\nsecond".length);
+    editor.remove();
+  });
+
   it("commits with Tab and moves across columns", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

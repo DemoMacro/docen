@@ -2476,7 +2476,8 @@ class DocenWorkbook extends FASTElement {
     this.#additionalSelections = [];
     this.#updateSelection();
     this.#startCellEdit();
-    if (this.#activeEditor) this.#setEditorCaretAtPoint(this.#activeEditor, event.clientX);
+    if (this.#activeEditor)
+      this.#setEditorCaretAtPoint(this.#activeEditor, event.clientX, event.clientY);
   };
 
   #selectSheet(index: number): void {
@@ -2551,7 +2552,7 @@ class DocenWorkbook extends FASTElement {
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
-  #setEditorCaretAtPoint(input: CellEditor, clientX: number): void {
+  #setEditorCaretAtPoint(input: CellEditor, clientX: number, clientY: number): void {
     const rect = input.getBoundingClientRect();
     if (rect.width <= 0 || input.value.length === 0) return;
     const sheet = this.activeSheet;
@@ -2569,20 +2570,52 @@ class DocenWorkbook extends FASTElement {
     const fontStyle = style?.font?.italic ? "italic " : "";
     if (context) context.font = `${fontStyle}${fontWeight}${fontSize}px ${fontFamily}`;
     const scale = this.#zoom / 100;
+    const lineHeight = fontSize * 1.25;
+    const wrap = input instanceof HTMLTextAreaElement;
+    const wrapWidth = Math.max(1, rect.width / scale - 14);
+    const widthOf = (value: string): number =>
+      context ? context.measureText(value).width : value.length * fontSize * 0.55;
+    const lines: Array<{ start: number; end: number }> = [{ start: 0, end: 0 }];
+    let lineWidth = 0;
+    let offset = 0;
+    for (const character of input.value) {
+      const current = lines.at(-1)!;
+      if (character === "\n") {
+        current.end = offset;
+        offset += character.length;
+        lines.push({ start: offset, end: offset });
+        lineWidth = 0;
+        continue;
+      }
+      const characterWidth = widthOf(character);
+      if (wrap && current.end > current.start && lineWidth + characterWidth > wrapWidth) {
+        lines.push({ start: offset, end: offset });
+        lineWidth = 0;
+      }
+      const next = lines.at(-1)!;
+      offset += character.length;
+      next.end = offset;
+      lineWidth += characterWidth;
+    }
+    const line = Math.min(
+      lines.length - 1,
+      Math.max(
+        0,
+        Math.floor((clientY - rect.top + (input.scrollTop ?? 0) - 2) / (lineHeight * scale)),
+      ),
+    );
+    const selectedLine = lines[line]!;
     const target = Math.max(0, (clientX - rect.left - 7) / scale);
-    let position = 0;
-    for (let index = 1; index <= input.value.length; index += 1) {
-      const width = context
-        ? context.measureText(input.value.slice(0, index)).width
-        : index * fontSize * 0.55;
+    let position = selectedLine.start;
+    for (const character of input.value.slice(selectedLine.start, selectedLine.end)) {
+      const next = position + character.length;
+      const width = widthOf(input.value.slice(selectedLine.start, next));
+      const previous = widthOf(input.value.slice(selectedLine.start, position));
       if (width > target) {
-        const previous = context
-          ? context.measureText(input.value.slice(0, index - 1)).width
-          : (index - 1) * fontSize * 0.55;
-        position = target - previous < width - target ? index - 1 : index;
+        position = target - previous < width - target ? position : next;
         break;
       }
-      position = index;
+      position = next;
     }
     input.setSelectionRange(position, position);
   }
