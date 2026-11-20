@@ -116,47 +116,51 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "alignment",
         label: "Alignment",
         controls: [
-          row([
-            {
-              type: "menu",
-              event: "horizontal-align",
-              icon: "align-left",
-              label: "Alignment",
-              items: [
-                { text: "Align left", value: "left", icon: "align-left" },
-                { text: "Center", value: "center", icon: "align-center" },
-                { text: "Align right", value: "right", icon: "align-right" },
-              ],
-            },
-            {
-              type: "menu",
-              event: "vertical-align",
-              icon: "align-middle",
-              label: "Vertical alignment",
-              items: [
-                { text: "Top", value: "top" },
-                { text: "Middle", value: "center" },
-                { text: "Bottom", value: "bottom" },
-              ],
-            },
-            {
-              type: "button",
-              event: "wrap-text",
-              icon: "wrap",
-              label: "Wrap text",
-              iconOnly: true,
-              toggle: true,
-            },
-            {
-              type: "menu",
-              event: "merge-cells",
-              icon: "merge-cells",
-              label: "Merge",
-              items: [
-                { text: "Merge cells", value: "merge" },
-                { text: "Unmerge cells", value: "unmerge" },
-              ],
-            },
+          column([
+            row([
+              {
+                type: "menu",
+                event: "horizontal-align",
+                icon: "align-left",
+                label: "Alignment",
+                items: [
+                  { text: "Align left", value: "left", icon: "align-left" },
+                  { text: "Center", value: "center", icon: "align-center" },
+                  { text: "Align right", value: "right", icon: "align-right" },
+                ],
+              },
+              {
+                type: "menu",
+                event: "vertical-align",
+                icon: "align-middle",
+                label: "Vertical alignment",
+                items: [
+                  { text: "Top", value: "top" },
+                  { text: "Middle", value: "center" },
+                  { text: "Bottom", value: "bottom" },
+                ],
+              },
+            ]),
+            row([
+              {
+                type: "button",
+                event: "wrap-text",
+                icon: "wrap",
+                label: "Wrap text",
+                iconOnly: true,
+                toggle: true,
+              },
+              {
+                type: "menu",
+                event: "merge-cells",
+                icon: "merge-cells",
+                label: "Merge",
+                items: [
+                  { text: "Merge cells", value: "merge" },
+                  { text: "Unmerge cells", value: "unmerge" },
+                ],
+              },
+            ]),
           ]),
         ],
       },
@@ -164,33 +168,37 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "number",
         label: "Number",
         controls: [
-          row([
-            {
-              type: "combobox",
-              event: "number-format",
-              value: "General",
-              items: [
-                { text: "General", value: "General" },
-                { text: "Number", value: "#,##0.00" },
-                { text: "Currency", value: "$#,##0.00" },
-                { text: "Percent", value: "0.00%" },
-                { text: "Date", value: "m/d/yy" },
-              ],
-            },
-            {
-              type: "button",
-              event: "percent-style",
-              icon: "number-symbol",
-              label: "Percent",
-              iconOnly: true,
-            },
-            {
-              type: "button",
-              event: "comma-style",
-              icon: "number-symbol",
-              label: "Comma",
-              iconOnly: true,
-            },
+          column([
+            row([
+              {
+                type: "combobox",
+                event: "number-format",
+                value: "General",
+                items: [
+                  { text: "General", value: "General" },
+                  { text: "Number", value: "#,##0.00" },
+                  { text: "Currency", value: "$#,##0.00" },
+                  { text: "Percent", value: "0.00%" },
+                  { text: "Date", value: "m/d/yy" },
+                ],
+              },
+            ]),
+            row([
+              {
+                type: "button",
+                event: "percent-style",
+                icon: "number-symbol",
+                label: "Percent",
+                iconOnly: true,
+              },
+              {
+                type: "button",
+                event: "comma-style",
+                icon: "number-symbol",
+                label: "Comma",
+                iconOnly: true,
+              },
+            ]),
           ]),
         ],
       },

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import DocenWorkbook from "./workbook";
 import { workbookRibbonTabs } from "./workbook/ribbon";
-import { physicalScrollOffset } from "./workbook/scroll";
+import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
 
 describe("DocenWorkbook", () => {
   it("coalesces worksheet scroll rendering to one frame", () => {
@@ -23,6 +23,44 @@ describe("DocenWorkbook", () => {
 
       expect(requestFrame).toHaveBeenCalledTimes(1);
       callbacks[0]?.(0);
+    } finally {
+      editor.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the active cell editor aligned while scrolling", () => {
+    const callbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+      const root = editor.shadowRoot!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      Object.defineProperties(grid, {
+        clientWidth: { configurable: true, value: 800 },
+        clientHeight: { configurable: true, value: 600 },
+        scrollTop: { configurable: true, writable: true, value: 0 },
+      });
+      name.value = "A3";
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      root
+        .querySelector<HTMLElement>('[data-role="canvas"]')
+        ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+
+      const input = root.querySelector<HTMLInputElement>("input.editor")!;
+      const before = Number.parseFloat(input.style.top);
+      grid.scrollTop = 20;
+      grid.dispatchEvent(new Event("scroll"));
+      callbacks.at(-1)?.(0);
+
+      const logicalScroll = logicalScrollOffset(20, 8_000_000, 600, 20_971_540, 600);
+      expect(Number.parseFloat(input.style.top)).toBeCloseTo(before - logicalScroll + 20);
     } finally {
       editor.remove();
       vi.unstubAllGlobals();
@@ -923,6 +961,41 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("selects the current region before the whole worksheet with Ctrl+A", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Name" },
+                { reference: "B1", value: "Value" },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A2", value: "Ada" },
+                { reference: "B2", value: 42 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+    expect(name?.value).toBe("A1:B2");
+
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+    expect(name?.value).toBe("A1:XFD1048576");
+    editor.remove();
+  });
+
   it("selects a dragged rectangular range", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -1146,6 +1219,31 @@ describe("DocenWorkbook", () => {
     );
     expect(controls).toContain('"event":"copy","icon":"copy","label":"Copy","iconOnly":true');
     expect(controls).toContain('"event":"filter","icon":"filter","label":"Filter","size":"large"');
+  });
+
+  it("stacks alignment and number controls in Office-style ribbon rows", () => {
+    const groups = Object.fromEntries(
+      workbookRibbonTabs()[0]!.groups.map((group) => [group.id, group]),
+    );
+    const alignment = groups.alignment!.controls[0];
+    const number = groups.number!.controls[0];
+
+    expect(alignment).toMatchObject({
+      type: "layout",
+      layout: "column",
+      controls: [
+        { type: "layout", layout: "row" },
+        { type: "layout", layout: "row" },
+      ],
+    });
+    expect(number).toMatchObject({
+      type: "layout",
+      layout: "column",
+      controls: [
+        { type: "layout", layout: "row" },
+        { type: "layout", layout: "row" },
+      ],
+    });
   });
 
   it("jumps across worksheet data boundaries with Ctrl+Arrow", () => {
@@ -2308,9 +2406,12 @@ describe("DocenWorkbook", () => {
     editor.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
-    const editorTop = Number.parseFloat(
-      editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor")?.style.top ?? "NaN",
-    );
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const editorTop =
+      Number.parseFloat(
+        editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor")?.style.top ?? "NaN",
+      ) -
+      (grid?.scrollTop ?? 0) / (editor.getZoom() / 100);
     expect(editorTop).toBeGreaterThanOrEqual(0);
     expect(editorTop).toBeLessThan(600);
     editor.remove();
@@ -2341,8 +2442,8 @@ describe("DocenWorkbook", () => {
       ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
 
     const input = editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor");
-    expect(Number.parseFloat(input?.style.left ?? "NaN")).toBeLessThan(800);
-    expect(Number.parseFloat(input?.style.top ?? "NaN")).toBeLessThan(600);
+    expect(Number.parseFloat(input?.style.left ?? "NaN") - grid!.scrollLeft).toBeLessThan(800);
+    expect(Number.parseFloat(input?.style.top ?? "NaN") - grid!.scrollTop).toBeLessThan(600);
     editor.remove();
   });
 

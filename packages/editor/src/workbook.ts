@@ -592,6 +592,7 @@ class DocenWorkbook extends FASTElement {
   #selected = { row: 1, column: 1 };
   #selectionAnchor = { row: 1, column: 1 };
   #additionalSelections: CellRange[] = [];
+  #lastSelectAllRange: CellRange | null = null;
   #draggingSelection = false;
   #headerSelection: { kind: "row" | "column"; anchor: number } | null = null;
   #openGeneration = 0;
@@ -1382,10 +1383,25 @@ class DocenWorkbook extends FASTElement {
       const sheet = this.activeSheet;
       if (!sheet) return;
       const bounds = this.#boundsOf(sheet);
-      this.#selected = { row: 1, column: 1 };
-      this.#selectionAnchor = { row: bounds.rows, column: bounds.columns };
+      const current = this.#selectionRange();
+      const repeated =
+        this.#lastSelectAllRange !== null &&
+        current.startRow === this.#lastSelectAllRange.startRow &&
+        current.endRow === this.#lastSelectAllRange.endRow &&
+        current.startColumn === this.#lastSelectAllRange.startColumn &&
+        current.endColumn === this.#lastSelectAllRange.endColumn;
+      const region = repeated ? undefined : this.#usedRangeContaining(sheet, this.#selected);
+      const selection = region ?? {
+        startRow: 1,
+        endRow: bounds.rows,
+        startColumn: 1,
+        endColumn: bounds.columns,
+      };
+      this.#selected = { row: selection.startRow, column: selection.startColumn };
+      this.#selectionAnchor = { row: selection.endRow, column: selection.endColumn };
       this.#additionalSelections = [];
       this.#updateSelection();
+      this.#lastSelectAllRange = region ?? null;
     } else if (primaryModifier && event.key === "Home") {
       event.preventDefault();
       this.#selected = this.#selectionOf({ row: 1, column: 1 });
@@ -1918,9 +1934,21 @@ class DocenWorkbook extends FASTElement {
     input.value = initialValue ?? this.#entryOf(cell);
     input.dataset.reference = this.#selectedReference();
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (!canvas) return;
     input.style.position = "absolute";
+    canvas.append(input);
+    this.#activeEditor = input;
+    this.#positionCellEditor(input);
+    input.focus();
+    if (initialValue === undefined) input.select();
+    else input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  #positionCellEditor(input: HTMLInputElement): void {
+    if (this.#activeEditor !== input) return;
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
     const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
@@ -1934,6 +1962,8 @@ class DocenWorkbook extends FASTElement {
     const scrollY = grid ? this.#scrollOffset(grid, "y", canvasHeight) : 0;
     const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
     const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
+    const physicalScrollX = (grid?.scrollLeft ?? 0) / (this.#zoom / 100);
+    const physicalScrollY = (grid?.scrollTop ?? 0) / (this.#zoom / 100);
     const range = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
     const width = range
       ? metrics.rangeWidth(range.startColumn, range.endColumn)
@@ -1941,15 +1971,10 @@ class DocenWorkbook extends FASTElement {
     const height = range
       ? metrics.rangeHeight(range.startRow, range.endRow)
       : metrics.rowHeight(this.#selected.row);
-    input.style.left = `${metrics.columnX(this.#selected.column) - (this.#selected.column <= frozenColumns ? 0 : contentScrollX)}px`;
-    input.style.top = `${metrics.rowY(this.#selected.row) - (this.#selected.row <= frozenRows ? 0 : contentScrollY)}px`;
+    input.style.left = `${metrics.columnX(this.#selected.column) - (this.#selected.column <= frozenColumns ? 0 : contentScrollX) + physicalScrollX}px`;
+    input.style.top = `${metrics.rowY(this.#selected.row) - (this.#selected.row <= frozenRows ? 0 : contentScrollY) + physicalScrollY}px`;
     input.style.width = `${width}px`;
     input.style.height = `${height}px`;
-    canvas.append(input);
-    this.#activeEditor = input;
-    input.focus();
-    if (initialValue === undefined) input.select();
-    else input.setSelectionRange(input.value.length, input.value.length);
   }
 
   #commitCellEdit(input: HTMLInputElement): void {
@@ -3426,6 +3451,7 @@ class DocenWorkbook extends FASTElement {
     viewport.style.width = `${(grid.clientWidth > 0 ? grid.clientWidth : 800) / scale}px`;
     viewport.style.height = `${(grid.clientHeight > 0 ? grid.clientHeight : 600) / scale}px`;
     if (!this.#leafer) {
+      if (this.#activeEditor) this.#positionCellEditor(this.#activeEditor);
       void this.#loadLeafer();
       return;
     }
@@ -3935,6 +3961,7 @@ class DocenWorkbook extends FASTElement {
         );
     }
     this.#app.forceRender();
+    if (this.#activeEditor) this.#positionCellEditor(this.#activeEditor);
   }
 
   async #loadLeafer(): Promise<void> {
@@ -5226,6 +5253,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #updateSelection(ensureVisible = true): void {
+    this.#lastSelectAllRange = null;
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (grid && this.activeSheet) {
       const metrics = this.#metricsOf(this.activeSheet);
