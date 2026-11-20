@@ -29,6 +29,32 @@ describe("workbook scroll mapping", () => {
     ).toBe(physicalHeight - physicalViewport);
   });
 
+  it("maps the horizontal scroll track across all worksheet columns", () => {
+    const logicalWidth = 16_384 * 64 + 42;
+    const logicalViewport = 1_200;
+    const physicalWidth = logicalWidth;
+    const physicalViewport = 1_200;
+
+    expect(
+      logicalScrollOffset(
+        physicalWidth - physicalViewport,
+        physicalWidth,
+        physicalViewport,
+        logicalWidth,
+        logicalViewport,
+      ),
+    ).toBe(logicalWidth - logicalViewport);
+    expect(
+      physicalScrollOffset(
+        logicalWidth - logicalViewport,
+        physicalWidth,
+        physicalViewport,
+        logicalWidth,
+        logicalViewport,
+      ),
+    ).toBe(physicalWidth - physicalViewport);
+  });
+
   it("keeps ordinary-size worksheets at a one-to-one scroll scale", () => {
     expect(logicalScrollOffset(250, 1_000, 400, 1_000, 400)).toBe(250);
     expect(physicalScrollOffset(250, 1_000, 400, 1_000, 400)).toBe(250);

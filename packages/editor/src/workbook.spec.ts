@@ -149,6 +149,48 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("resizes columns and rows from their headers and supports undo", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "cell" }] }] }],
+    });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(new MouseEvent("pointerdown", { clientX: 122, clientY: 10 }));
+    canvas?.dispatchEvent(new MouseEvent("pointermove", { clientX: 162, clientY: 10 }));
+    canvas?.dispatchEvent(new MouseEvent("pointerup", { clientX: 162, clientY: 10 }));
+    expect(editor.getContent()?.worksheets?.[0]?.columns?.[0]).toMatchObject({
+      min: 1,
+      max: 1,
+      customWidth: true,
+    });
+    expect(editor.getContent()?.worksheets?.[0]?.columns?.[0]?.width).toBeCloseTo(14.36, 2);
+
+    canvas?.dispatchEvent(new MouseEvent("pointerdown", { clientX: 20, clientY: 39 }));
+    canvas?.dispatchEvent(new MouseEvent("pointermove", { clientX: 20, clientY: 59 }));
+    canvas?.dispatchEvent(new MouseEvent("pointerup", { clientX: 20, clientY: 59 }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.height).toBeCloseTo(30, 2);
+
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.height).toBeUndefined();
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.columns).toBeUndefined();
+    editor.remove();
+  });
+
   it("keeps frozen rows and columns fixed and hit-testable while scrolling", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

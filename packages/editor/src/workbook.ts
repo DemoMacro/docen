@@ -51,6 +51,11 @@ const ROW_HEADER_WIDTH = 42;
 const MAX_ROWS = 1_048_576;
 const MAX_COLUMNS = 16_384;
 const MAX_SCROLL_SIZE = 8_000_000;
+const RESIZE_HANDLE_SIZE = 5;
+const MIN_COLUMN_SIZE = 24;
+const MAX_COLUMN_SIZE = 1_800;
+const MIN_ROW_SIZE = 12;
+const MAX_ROW_SIZE = 545;
 
 interface CellEdit {
   kind: "cell";
@@ -103,6 +108,14 @@ interface WorkbookClipboard {
   text: string;
   sheet: WorksheetOptions;
   cut: boolean;
+}
+
+interface AxisResize {
+  axis: "column" | "row";
+  index: number;
+  origin: number;
+  size: number;
+  before: WorksheetOptions;
 }
 
 interface SheetEdit {
@@ -596,6 +609,7 @@ class DocenWorkbook extends FASTElement {
   #gridResizeObserver: ResizeObserver | null = null;
   #activeEditor: HTMLInputElement | null = null;
   #clipboard: WorkbookClipboard | null = null;
+  #axisResize: AxisResize | null = null;
   #gridlines = true;
   #headings = true;
   #zoom = 100;
@@ -749,6 +763,7 @@ class DocenWorkbook extends FASTElement {
     this.#selectionAnchor = { ...this.#selected };
     this.#additionalSelections = [];
     this.#clipboard = null;
+    this.#axisResize = null;
     this.#draggingSelection = false;
     this.#syncViewFromSheet();
     this.#clearHistory();
@@ -1217,6 +1232,22 @@ class DocenWorkbook extends FASTElement {
   };
 
   #onCanvasPointerDown = (event: PointerEvent): void => {
+    const resize = this.#resizeHandleAtPoint(event);
+    if (resize) {
+      if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+      const sheet = this.activeSheet;
+      if (!sheet) return;
+      this.#axisResize = {
+        ...resize,
+        origin: resize.axis === "column" ? event.clientX : event.clientY,
+        before: structuredClone(sheet),
+      };
+      this.shadowRoot
+        ?.querySelector<HTMLElement>('[data-role="canvas"]')
+        ?.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     const header = this.#headerAtPoint(event);
     if (header) {
       if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
@@ -1287,6 +1318,28 @@ class DocenWorkbook extends FASTElement {
   };
 
   #onCanvasPointerMove = (event: PointerEvent): void => {
+    if (this.#axisResize) {
+      const sheet = this.activeSheet;
+      if (!sheet) return;
+      const scale = this.#zoom / 100;
+      const delta =
+        ((this.#axisResize.axis === "column" ? event.clientX : event.clientY) -
+          this.#axisResize.origin) /
+        scale;
+      const size =
+        this.#axisResize.axis === "column"
+          ? Math.max(MIN_COLUMN_SIZE, Math.min(MAX_COLUMN_SIZE, this.#axisResize.size + delta))
+          : Math.max(MIN_ROW_SIZE, Math.min(MAX_ROW_SIZE, this.#axisResize.size + delta));
+      if (this.#axisResize.axis === "column")
+        this.#setColumnWidth(sheet, this.#axisResize.index, size);
+      else this.#setRowHeight(sheet, this.#axisResize.index, size);
+      this.#renderGrid(sheet);
+      return;
+    }
+    const resize = this.#resizeHandleAtPoint(event);
+    const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    if (canvas)
+      canvas.style.cursor = resize?.axis === "column" ? "col-resize" : resize ? "row-resize" : "";
     if (!this.#draggingSelection || (event.buttons !== 1 && event.pointerType !== "touch")) return;
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (grid) {
@@ -1304,7 +1357,33 @@ class DocenWorkbook extends FASTElement {
     this.#updateSelection(false);
   };
 
-  #onCanvasPointerUp = (): void => {
+  #onCanvasPointerUp = (event: PointerEvent): void => {
+    if (this.#axisResize) {
+      const resize = this.#axisResize;
+      const sheet = this.activeSheet;
+      this.#axisResize = null;
+      const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+      if (canvas) {
+        canvas.style.cursor = "";
+        if (canvas.hasPointerCapture?.(event.pointerId))
+          canvas.releasePointerCapture?.(event.pointerId);
+      }
+      if (!sheet) return;
+      const after = structuredClone(sheet);
+      if (JSON.stringify(resize.before) === JSON.stringify(after)) return;
+      this.#history.push({
+        kind: "worksheet",
+        sheet,
+        before: resize.before,
+        after,
+        previousSelected: { ...this.#selected },
+        nextSelected: { ...this.#selected },
+      });
+      this.#redo = [];
+      this.#render();
+      this.#dispatch("docen:change");
+      return;
+    }
     this.#draggingSelection = false;
   };
 
@@ -3457,6 +3536,95 @@ class DocenWorkbook extends FASTElement {
       return row === undefined ? null : { kind: "row", index: row };
     }
     return null;
+  }
+
+  #resizeHandleAtPoint(
+    event: PointerEvent,
+  ): { axis: "column" | "row"; index: number; size: number } | null {
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const sheet = this.activeSheet;
+    if (!grid || !sheet || !this.#headings) return null;
+    const rect = grid.getBoundingClientRect();
+    const scale = this.#zoom / 100;
+    const metrics = this.#metricsOf(sheet);
+    const bounds = this.#boundsOf(sheet);
+    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
+    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenX = metrics.columnX(frozenColumns + 1);
+    const frozenY = metrics.rowY(frozenRows + 1);
+    const scrollX = this.#scrollOffset(
+      grid,
+      "x",
+      metrics.width + (frozenColumns > 0 ? frozenX : 0),
+    );
+    const scrollY = this.#scrollOffset(grid, "y", metrics.height + (frozenRows > 0 ? frozenY : 0));
+    const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
+    const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
+    const localX = (event.clientX - rect.left) / scale;
+    const localY = (event.clientY - rect.top) / scale;
+
+    if (localY < metrics.headerHeight && localX >= metrics.rowHeaderWidth) {
+      const x = localX <= frozenX ? localX : localX + contentScrollX;
+      const column = this.#indexAtOffset(x, metrics.columnX, metrics.columnWidth, bounds.columns);
+      if (column !== undefined && metrics.columnWidth(column) > 0) {
+        const edge =
+          metrics.columnX(column) +
+          metrics.columnWidth(column) -
+          (column <= frozenColumns ? 0 : contentScrollX);
+        if (Math.abs(localX - edge) <= RESIZE_HANDLE_SIZE)
+          return { axis: "column", index: column, size: metrics.columnWidth(column) };
+      }
+    }
+    if (localX < metrics.rowHeaderWidth && localY >= metrics.headerHeight) {
+      const y = localY <= frozenY ? localY : localY + contentScrollY;
+      const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, bounds.rows);
+      if (row !== undefined && metrics.rowHeight(row) > 0) {
+        const edge =
+          metrics.rowY(row) + metrics.rowHeight(row) - (row <= frozenRows ? 0 : contentScrollY);
+        if (Math.abs(localY - edge) <= RESIZE_HANDLE_SIZE)
+          return { axis: "row", index: row, size: metrics.rowHeight(row) };
+      }
+    }
+    return null;
+  }
+
+  #setColumnWidth(sheet: WorksheetOptions, column: number, size: number): void {
+    const width = Math.max(0, Number((size / 7 - 0.5).toFixed(2)));
+    const columns: ColumnOptions[] = [];
+    let applied = false;
+    for (const definition of sheet.columns ?? []) {
+      if (column < definition.min || column > definition.max) {
+        columns.push(definition);
+        continue;
+      }
+      if (definition.min < column) columns.push({ ...definition, max: column - 1 });
+      const target: ColumnOptions = {
+        ...definition,
+        min: column,
+        max: column,
+        width,
+        customWidth: true,
+      };
+      delete target.widthRaw;
+      columns.push(target);
+      if (column < definition.max) columns.push({ ...definition, min: column + 1 });
+      applied = true;
+    }
+    if (!applied) columns.push({ min: column, max: column, width, customWidth: true });
+    sheet.columns = columns;
+  }
+
+  #setRowHeight(sheet: WorksheetOptions, rowNumber: number, size: number): void {
+    const height = Number(((size * 72) / 96).toFixed(2));
+    const rows = (sheet.rows ??= []);
+    const row = rows.find((item, index) => (item.rowNumber ?? index + 1) === rowNumber);
+    if (row) {
+      row.height = height;
+      row.customHeight = true;
+      return;
+    }
+    rows.push({ rowNumber, height, customHeight: true });
   }
 
   #hyperlinkOf(cell: {
