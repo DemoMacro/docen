@@ -180,7 +180,7 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             label: "New sheet",
             size: "large",
           },
-          { type: "button", event: "insert-table", icon: "table", label: "Table", disabled: true },
+          { type: "button", event: "insert-table", icon: "table", label: "Table" },
         ],
       },
       {

@@ -12,6 +12,7 @@ import {
   type RichTextOptions,
   type RowOptions,
   type SheetViewOptions,
+  type TableOptions,
   type WorkbookOptions,
   type WorksheetOptions,
 } from "@office-open/xlsx";
@@ -883,6 +884,9 @@ class DocenWorkbook extends FASTElement {
         break;
       case "insert-link":
         this.#openLinkDialog();
+        break;
+      case "insert-table":
+        this.#insertTable();
         break;
       case "copy":
         this.#copyCells(false);
@@ -1993,6 +1997,80 @@ class DocenWorkbook extends FASTElement {
     this.#dispatch("docen:change");
   }
 
+  #insertTable(): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const selected = this.#selectionRange();
+    const range =
+      selected.startRow === selected.endRow && selected.startColumn === selected.endColumn
+        ? this.#usedRangeContaining(sheet, this.#selected)
+        : selected;
+    if (!range) return;
+    const reference = `${this.#referenceOf(range.startRow, range.startColumn)}:${this.#referenceOf(range.endRow, range.endColumn)}`;
+    const tables = sheet.tables ?? [];
+    if (
+      tables.some(
+        (table) =>
+          this.#parseRange(table.ref) && this.#rangesOverlap(this.#parseRange(table.ref), range),
+      )
+    )
+      return;
+    const existingIds = (this.#workbook?.worksheets ?? [])
+      .flatMap((worksheet) => worksheet.tables ?? [])
+      .map((table) => table.id ?? 0);
+    const existingNames = new Set(
+      (this.#workbook?.worksheets ?? [])
+        .flatMap((worksheet) => worksheet.tables ?? [])
+        .flatMap((table) => [table.name, table.displayName])
+        .filter((name): name is string => Boolean(name))
+        .map((name) => name.toLocaleLowerCase()),
+    );
+    let tableIndex = 1;
+    while (existingNames.has(`table${tableIndex}`.toLocaleLowerCase())) tableIndex += 1;
+    const name = `Table${tableIndex}`;
+    const columnNames = new Set<string>();
+    const columns = Array.from(
+      { length: range.endColumn - range.startColumn + 1 },
+      (_, index): TableOptions["columns"][number] => {
+        const column = range.startColumn + index;
+        const value = this.#entryOf(this.#cellOf(sheet, range.startRow, column)).trim();
+        const base = value || `Column${index + 1}`;
+        let columnName = base;
+        let suffix = 2;
+        while (columnNames.has(columnName)) {
+          columnName = `${base}${suffix}`;
+          suffix += 1;
+        }
+        columnNames.add(columnName);
+        return { id: index + 1, name: columnName };
+      },
+    );
+    const table: TableOptions = {
+      id: Math.max(0, ...existingIds) + 1,
+      name,
+      displayName: name,
+      ref: reference,
+      columns,
+      autoFilter: reference,
+      style: { name: "TableStyleMedium2", showRowStripes: true },
+    };
+    const before = structuredClone(sheet);
+    sheet.tables = [...tables, table];
+    const after = structuredClone(sheet);
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
   #clearCells(range: CellRange): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
@@ -2458,6 +2536,52 @@ class DocenWorkbook extends FASTElement {
       startColumn: Math.min(this.#selectionAnchor.column, this.#selected.column),
       endColumn: Math.max(this.#selectionAnchor.column, this.#selected.column),
     };
+  }
+
+  #usedRangeContaining(
+    sheet: WorksheetOptions,
+    cell: { row: number; column: number },
+  ): CellRange | undefined {
+    const occupied = new Set(
+      (sheet.rows ?? []).flatMap((row, rowIndex) => {
+        const rowNumber = row.rowNumber ?? rowIndex + 1;
+        return (row.cells ?? []).flatMap((item, cellIndex) => {
+          if (this.#entryOf(item).trim() === "") return [];
+          const reference = item.reference ?? this.#referenceOf(rowNumber, cellIndex + 1);
+          const parsed = parseA1Cell(reference);
+          return parsed ? [`${parsed.row}:${parsed.col}`] : [];
+        });
+      }),
+    );
+    const keyOf = (row: number, column: number): string => `${row}:${column}`;
+    const start = keyOf(cell.row, cell.column);
+    if (!occupied.has(start)) return undefined;
+    let range: CellRange = {
+      startRow: cell.row,
+      endRow: cell.row,
+      startColumn: cell.column,
+      endColumn: cell.column,
+    };
+    const pending = [cell];
+    occupied.delete(start);
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      range.startRow = Math.min(range.startRow, current.row);
+      range.endRow = Math.max(range.endRow, current.row);
+      range.startColumn = Math.min(range.startColumn, current.column);
+      range.endColumn = Math.max(range.endColumn, current.column);
+      for (const neighbor of [
+        { row: current.row - 1, column: current.column },
+        { row: current.row + 1, column: current.column },
+        { row: current.row, column: current.column - 1 },
+        { row: current.row, column: current.column + 1 },
+      ]) {
+        const key = keyOf(neighbor.row, neighbor.column);
+        if (!occupied.delete(key)) continue;
+        pending.push(neighbor);
+      }
+    }
+    return range;
   }
 
   #selectionOf(cell: { row: number; column: number }): { row: number; column: number } {

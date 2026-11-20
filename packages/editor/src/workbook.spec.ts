@@ -270,6 +270,58 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("inserts an XLSX table from the selected data range and preserves it on round-trip", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Name" },
+                { reference: "B1", value: "Score" },
+              ],
+            },
+            {
+              rowNumber: 2,
+              cells: [
+                { reference: "A2", value: "Ada" },
+                { reference: "B2", value: 10 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    root.dispatchEvent(new CustomEvent("command", { detail: { event: "insert-table" } }));
+    expect(editor.getContent()?.worksheets?.[0]?.tables).toMatchObject([
+      {
+        id: 1,
+        name: "Table1",
+        displayName: "Table1",
+        ref: "A1:B2",
+        autoFilter: "A1:B2",
+        columns: [
+          { id: 1, name: "Name" },
+          { id: 2, name: "Score" },
+        ],
+      },
+    ]);
+    const output = await generateWorkbook(editor.getContent()!);
+    const reopened = await parseWorkbook(output);
+    expect(reopened.worksheets?.[0]?.tables?.[0]).toMatchObject({
+      name: "Table1",
+      ref: "A1:B2",
+      autoFilter: "A1:B2",
+    });
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.tables).toBeUndefined();
+    editor.remove();
+  });
+
   it("keeps the drawing viewport bounded for cells at the sheet limits", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
