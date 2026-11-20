@@ -885,6 +885,9 @@ class DocenWorkbook extends FASTElement {
       case "insert-link":
         this.#openLinkDialog();
         break;
+      case "insert-function":
+        if (detail.value) this.#insertFunction(detail.value);
+        break;
       case "insert-table":
         this.#insertTable();
         break;
@@ -2069,6 +2072,14 @@ class DocenWorkbook extends FASTElement {
     this.#redo = [];
     this.#render();
     this.#dispatch("docen:change");
+  }
+
+  #insertFunction(value: string): void {
+    const functions = new Set(["SUM", "AVERAGE", "COUNT", "MIN", "MAX"]);
+    const name = value.trim().toUpperCase();
+    if (!functions.has(name)) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    this.#startCellEdit(`=${name}(`);
   }
 
   #clearCells(range: CellRange): void {

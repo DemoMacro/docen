@@ -322,6 +322,33 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("inserts functions into the cell editor", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            { cells: [{ reference: "A1", value: "Amount" }] },
+            { rowNumber: 2, cells: [{ reference: "A2", value: 10 }] },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    root.dispatchEvent(
+      new CustomEvent("command", { detail: { event: "insert-function", value: "sum" } }),
+    );
+    expect(root.querySelector<HTMLInputElement>('[data-role="canvas"] input.editor')?.value).toBe(
+      "=SUM(",
+    );
+    root
+      .querySelector<HTMLInputElement>('[data-role="canvas"] input.editor')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    editor.remove();
+  });
+
   it("keeps the drawing viewport bounded for cells at the sheet limits", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

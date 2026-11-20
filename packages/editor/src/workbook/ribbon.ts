@@ -282,11 +282,17 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         label: "Function library",
         controls: [
           {
-            type: "button",
+            type: "menu",
             event: "insert-function",
             icon: "equation",
             label: "Insert function",
-            disabled: true,
+            items: [
+              { text: "SUM", value: "SUM" },
+              { text: "AVERAGE", value: "AVERAGE" },
+              { text: "COUNT", value: "COUNT" },
+              { text: "MIN", value: "MIN" },
+              { text: "MAX", value: "MAX" },
+            ],
           },
           { type: "button", event: "auto-sum", icon: "equation", label: "AutoSum" },
         ],
