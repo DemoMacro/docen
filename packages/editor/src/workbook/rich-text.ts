@@ -19,6 +19,9 @@ export interface RichTextLine {
   segments: RichTextSegment[];
   width: number;
   height: number;
+  start: number;
+  end: number;
+  advances: number[];
 }
 
 export function richTextLinesOf(
@@ -33,21 +36,29 @@ export function richTextLinesOf(
   measure: (text: string, style: RichTextStyle) => number,
 ): RichTextLine[] {
   const lines: RichTextLine[] = [];
-  let line = newLine(base.fontSize);
+  let offset = 0;
+  let line = newLine(base.fontSize, offset);
   const finishLine = (): void => {
     lines.push(line);
-    line = newLine(base.fontSize);
+    line = newLine(base.fontSize, offset);
   };
 
   for (const run of runs) {
     const style = styleOf(run, base, colorOf);
     for (const character of run.text) {
       if (character === "\n") {
+        line.end = offset;
         finishLine();
+        offset += character.length;
+        line.start = offset;
+        line.end = offset;
         continue;
       }
       const width = measure(character, style);
       if (wrap && line.width > 0 && line.width + width > maxWidth) finishLine();
+      line.advances.push(width);
+      offset += character.length;
+      line.end = offset;
       const previous = line.segments.at(-1);
       if (previous && sameStyle(previous, style)) {
         previous.text += character;
@@ -64,8 +75,8 @@ export function richTextLinesOf(
   return lines;
 }
 
-function newLine(fontSize: number): RichTextLine {
-  return { segments: [], width: 0, height: fontSize * 1.2 };
+function newLine(fontSize: number, start: number): RichTextLine {
+  return { segments: [], width: 0, height: fontSize * 1.2, start, end: start, advances: [] };
 }
 
 function styleOf(

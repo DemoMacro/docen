@@ -47,6 +47,38 @@ describe("richTextLinesOf", () => {
       "cd",
       "ef",
     ]);
+    expect(lines.map(({ start, end }) => [start, end])).toEqual([
+      [0, 2],
+      [2, 4],
+      [5, 7],
+    ]);
+    expect(lines.map((line) => line.advances)).toEqual([
+      [12, 12],
+      [12, 12],
+      [12, 12],
+    ]);
+  });
+
+  it("keeps caret geometry aligned with rich run sizes", () => {
+    const lines = richTextLinesOf(
+      [{ text: "a" }, { text: "B", properties: { size: 18 } }, { text: "\nc" }],
+      base,
+      20,
+      true,
+      (_color, fallback) => fallback,
+      (text, style) => text.length * style.fontSize,
+    );
+
+    expect(lines.map(({ start, end, advances }) => ({ start, end, advances }))).toEqual([
+      { start: 0, end: 1, advances: [12] },
+      { start: 1, end: 2, advances: [24] },
+      { start: 3, end: 4, advances: [12] },
+    ]);
+    expect(lines.map((line) => line.height)).toEqual([
+      expect.closeTo(14.4),
+      expect.closeTo(28.8),
+      expect.closeTo(14.4),
+    ]);
   });
 
   it("applies run size and vertical alignment", () => {

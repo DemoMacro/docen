@@ -2566,56 +2566,75 @@ class DocenWorkbook extends FASTElement {
     const context = document.createElement("canvas").getContext("2d");
     const fontSize = ptToPx(style?.font?.size ?? 11);
     const fontFamily = style?.font?.font ?? "Arial";
-    const fontWeight = style?.font?.bold ? "bold " : "";
-    const fontStyle = style?.font?.italic ? "italic " : "";
-    if (context) context.font = `${fontStyle}${fontWeight}${fontSize}px ${fontFamily}`;
     const scale = this.#zoom / 100;
-    const lineHeight = fontSize * 1.25;
     const wrap = input instanceof HTMLTextAreaElement;
     const wrapWidth = Math.max(1, rect.width / scale - 14);
-    const widthOf = (value: string): number =>
-      context ? context.measureText(value).width : value.length * fontSize * 0.55;
-    const lines: Array<{ start: number; end: number }> = [{ start: 0, end: 0 }];
-    let lineWidth = 0;
-    let offset = 0;
-    for (const character of input.value) {
-      const current = lines.at(-1)!;
-      if (character === "\n") {
-        current.end = offset;
-        offset += character.length;
-        lines.push({ start: offset, end: offset });
-        lineWidth = 0;
-        continue;
+    const measure = (value: string, segment: RichTextStyle): number => {
+      const segmentFont = `${segment.fontStyle} ${segment.fontWeight} ${segment.fontSize}px ${segment.fontFamily ?? "Arial"}`;
+      if (context) {
+        context.font = segmentFont;
+        return context.measureText(value).width;
       }
-      const characterWidth = widthOf(character);
-      if (wrap && current.end > current.start && lineWidth + characterWidth > wrapWidth) {
-        lines.push({ start: offset, end: offset });
-        lineWidth = 0;
-      }
-      const next = lines.at(-1)!;
-      offset += character.length;
-      next.end = offset;
-      lineWidth += characterWidth;
-    }
-    const line = Math.min(
-      lines.length - 1,
-      Math.max(
-        0,
-        Math.floor((clientY - rect.top + (input.scrollTop ?? 0) - 2) / (lineHeight * scale)),
-      ),
+      return value.length * segment.fontSize * 0.55;
+    };
+    const base: RichTextStyle = {
+      fontSize,
+      fontFamily,
+      fontWeight: style?.font?.bold ? "bold" : "normal",
+      fontStyle: style?.font?.italic ? "italic" : "normal",
+      fill: "",
+    };
+    const cell = this.#cellOf(sheet, this.#selected.row, this.#selected.column);
+    const richText = this.#richTextOf(cell);
+    const runs =
+      richText?.runs?.length && richText.runs.map((run) => run.text).join("") === input.value
+        ? richText.runs
+        : [{ text: input.value }];
+    const lines = richTextLinesOf(
+      runs,
+      base,
+      wrapWidth,
+      wrap,
+      (_color, fallback) => fallback,
+      measure,
     );
+    const totalHeight = lines.reduce((height, line) => height + line.height, 0);
+    const cellHeight = rect.height / scale;
+    const textTop =
+      style?.alignment?.vertical === "center"
+        ? Math.max(2, (cellHeight - totalHeight) / 2)
+        : style?.alignment?.vertical === "bottom"
+          ? Math.max(2, cellHeight - totalHeight - 3)
+          : 5;
+    const targetY = (clientY - rect.top + (input.scrollTop ?? 0)) / scale - textTop;
+    let line = 0;
+    let lineTop = 0;
+    while (line < lines.length - 1 && targetY >= lineTop + lines[line]!.height) {
+      lineTop += lines[line]!.height;
+      line += 1;
+    }
     const selectedLine = lines[line]!;
-    const target = Math.max(0, (clientX - rect.left - 7) / scale);
+    const lineAlignment = style?.alignment?.horizontal;
+    const alignOffset =
+      lineAlignment === "center"
+        ? Math.max(0, (wrapWidth - selectedLine.width) / 2)
+        : lineAlignment === "right"
+          ? Math.max(0, wrapWidth - selectedLine.width)
+          : 0;
+    const target = Math.max(0, (clientX - rect.left) / scale - 7 - alignOffset);
     let position = selectedLine.start;
+    let previous = 0;
+    let characterIndex = 0;
     for (const character of input.value.slice(selectedLine.start, selectedLine.end)) {
       const next = position + character.length;
-      const width = widthOf(input.value.slice(selectedLine.start, next));
-      const previous = widthOf(input.value.slice(selectedLine.start, position));
-      if (width > target) {
-        position = target - previous < width - target ? position : next;
+      const width = selectedLine.advances[characterIndex] ?? 0;
+      if (width > target - previous) {
+        position = target - previous < width - (target - previous) ? position : next;
         break;
       }
       position = next;
+      previous += width;
+      characterIndex += 1;
     }
     input.setSelectionRange(position, position);
   }
