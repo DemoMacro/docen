@@ -14,7 +14,7 @@ export interface ProjectionInput {
   bytes: Uint8Array;
 }
 
-export const PROJECTION_CACHE_VERSION = "6";
+export const PROJECTION_CACHE_VERSION = "12";
 
 export function projectionFingerprint(
   format: ProjectionInput["format"],
@@ -227,7 +227,12 @@ function collectInlineMetafileText(
     item.members = source.members;
     for (const member of item.members) {
       if (member.kind !== "textBox") continue;
-      const stack = layout.stackBlocks(member.blocks, member.width, undefined, measurer);
+      const stack = layout.stackBlocks(
+        member.blocks,
+        member.nowrap ? Number.POSITIVE_INFINITY : member.width,
+        undefined,
+        measurer,
+      );
       collectLaidStack(
         stack.stack,
         output,
@@ -290,6 +295,22 @@ function collectLaidBlock(
         globalThis.__DOCEN_LAYOUT__,
         measurer,
       );
+      const baselineDepth = globalThis.__DOCEN_LAYOUT__.lineBaselineDepthPx(
+        line,
+        line.textEmPx ?? line.naturalPx,
+      );
+      for (const item of line.items) {
+        if (item.kind !== "picture") continue;
+        pushGraphic(
+          output,
+          page,
+          "image",
+          (originX + indent + item.xPx) / width,
+          (originY + line.yPx + baselineDepth - item.heightPx) / height,
+          item.widthPx / width,
+          item.heightPx / height,
+        );
+      }
     const textItems = line.items.flatMap((item) => {
       if (item.kind === "tab" && item.leader) {
         return [{
@@ -360,7 +381,7 @@ function collectLaidBlock(
             ? fields?.pageNumber ?? "0"
             : item.field === "numPages"
               ? fields?.pageCount ?? "0"
-              : item.text).join(" "),
+              : item.text).join(""),
           source,
           script !== undefined,
           bucketKey ?? Math.round(

@@ -59,19 +59,40 @@ interface RawTextLine {
 
 type Matrix = [number, number, number, number, number, number];
 
-function multiplyMatrix(base: Matrix, next: Matrix): Matrix {
+export function multiplyMatrix(base: Matrix, next: Matrix): Matrix {
   return [
-    base[0] * next[0] + base[1] * next[2],
-    base[0] * next[1] + base[1] * next[3],
-    base[2] * next[0] + base[3] * next[2],
-    base[2] * next[1] + base[3] * next[3],
-    base[4] * next[0] + base[5] * next[2] + next[4],
-    base[4] * next[1] + base[5] * next[3] + next[5],
+    base[0] * next[0] + base[2] * next[1],
+    base[1] * next[0] + base[3] * next[1],
+    base[0] * next[2] + base[2] * next[3],
+    base[1] * next[2] + base[3] * next[3],
+    base[0] * next[4] + base[2] * next[5] + base[4],
+    base[1] * next[4] + base[3] * next[5] + base[5],
   ];
 }
 
 function applyMatrix(matrix: Matrix, x: number, y: number): [number, number] {
   return [matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5]];
+}
+
+export function transformedBounds(
+  matrix: Matrix,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): { left: number; top: number; right: number; bottom: number } {
+  const corners = [
+    applyMatrix(matrix, x, y),
+    applyMatrix(matrix, x + width, y),
+    applyMatrix(matrix, x, y + height),
+    applyMatrix(matrix, x + width, y + height),
+  ];
+  return {
+    left: Math.min(...corners.map(([left]) => left)),
+    top: Math.min(...corners.map(([, top]) => top)),
+    right: Math.max(...corners.map(([right]) => right)),
+    bottom: Math.max(...corners.map(([, bottom]) => bottom)),
+  };
 }
 
 interface BaselineBucket extends Omit<RawTextLine, "text"> {
@@ -139,8 +160,14 @@ export function bucketPdfTextItems(items: readonly RawTextItem[]): RawTextLine[]
       }
       return segments.map((runs) => ({
         text: runs
-          .map((item) => item.text)
-          .join(" ")
+          .map((item, index) => {
+            if (index === 0) return item.text;
+            const previous = runs[index - 1]!;
+            const gap = item.left - previous.right;
+            const spaceWidth = Math.max(1, bucket.height * 0.28);
+            return `${gap >= spaceWidth ? " " : ""}${item.text}`;
+          })
+          .join("")
           .replace(/\s+/g, " ")
           .trim(),
         left: Math.min(...runs.map((item) => item.left)),
@@ -185,42 +212,27 @@ export async function readStructuredPdf(pdfPath: string): Promise<StructuredPdf>
         Array.isArray(args) &&
         args.length >= 2
       ) {
-        const width = Number(args[1]) || 1;
-        const height = Number(args[2]) || 1;
-        const corners = [
-          applyMatrix(ctm, 0, 0),
-          applyMatrix(ctm, width, 0),
-          applyMatrix(ctm, 0, height),
-          applyMatrix(ctm, width, height),
-        ];
-        const xs = corners.map(([x]) => x);
-        const ys = corners.map(([, y]) => y);
-        const x0 = Math.min(...xs);
-        const x1 = Math.max(...xs);
-        const y0 = Math.min(...ys);
-        const y1 = Math.max(...ys);
+        // PDF paints image XObjects into the unit square; args[1..2] are
+        // intrinsic pixel dimensions and must not scale the CTM a second time.
+        const bounds = transformedBounds(ctm, 0, 0, 1, 1);
         graphics.push({
           page: pageNumber,
           kind: "image",
-          left: x0 / viewport.width,
-          top: (viewport.height - y1) / viewport.height,
-          width: (x1 - x0) / viewport.width,
-          height: (y1 - y0) / viewport.height,
+          left: bounds.left / viewport.width,
+          top: (viewport.height - bounds.bottom) / viewport.height,
+          width: (bounds.right - bounds.left) / viewport.width,
+          height: (bounds.bottom - bounds.top) / viewport.height,
         });
       } else if (fn === OPS.rectangle && Array.isArray(args) && args.length >= 4) {
         const [rx, ry, rw, rh] = args.map(Number);
-        const corners = [applyMatrix(ctm, rx, ry), applyMatrix(ctm, rx + rw, ry + rh)];
-        const x0 = Math.min(...corners.map(([x]) => x));
-        const x1 = Math.max(...corners.map(([x]) => x));
-        const y0 = Math.min(...corners.map(([, y]) => y));
-        const y1 = Math.max(...corners.map(([, y]) => y));
+        const bounds = transformedBounds(ctm, rx, ry, rw, rh);
         graphics.push({
           page: pageNumber,
           kind: "shape",
-          left: x0 / viewport.width,
-          top: (viewport.height - y1) / viewport.height,
-          width: (x1 - x0) / viewport.width,
-          height: (y1 - y0) / viewport.height,
+          left: bounds.left / viewport.width,
+          top: (viewport.height - bounds.bottom) / viewport.height,
+          width: (bounds.right - bounds.left) / viewport.width,
+          height: (bounds.bottom - bounds.top) / viewport.height,
         });
       }
     }
