@@ -93,6 +93,36 @@ function splitTextColumn(value: string, delimiter: TextToColumnsDelimiter): stri
   return fields;
 }
 
+function parseClipboardTsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  const normalized = text.replace(/\r\n?/g, "\n");
+  for (let index = 0; index < normalized.length; index += 1) {
+    const character = normalized[index]!;
+    if (character === '"') {
+      if (quoted && normalized[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else quoted = !quoted;
+    } else if (character === "\t" && !quoted) {
+      row.push(field);
+      field = "";
+    } else if (character === "\n" && !quoted) {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else field += character;
+  }
+  if (field !== "" || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
 const ROW_HEIGHT = 20;
 const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
@@ -2098,12 +2128,11 @@ class DocenWorkbook extends FASTElement {
 
   #clipboardFromText(text: string): WorkbookClipboard | null {
     if (text.length === 0) return null;
-    const rows = text.replace(/\r\n?/g, "\n").split("\n");
-    if (rows.at(-1) === "") rows.pop();
+    const rows = parseClipboardTsv(text);
     if (rows.length === 0) return null;
     const cells: WorkbookClipboardCell[] = [];
     for (const [rowIndex, row] of rows.entries()) {
-      for (const [columnIndex, value] of row.split("\t").entries()) {
+      for (const [columnIndex, value] of row.entries()) {
         if (value === "") continue;
         const cell: CellOptions = {
           reference: this.#referenceOf(rowIndex + 1, columnIndex + 1),
@@ -2123,7 +2152,7 @@ class DocenWorkbook extends FASTElement {
         startRow: 1,
         endRow: rows.length,
         startColumn: 1,
-        endColumn: rows[0]!.split("\t").length,
+        endColumn: Math.max(...rows.map((row) => row.length)),
       },
       cells,
       text,

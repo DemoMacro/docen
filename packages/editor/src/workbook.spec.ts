@@ -1757,6 +1757,39 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("parses quoted and multiline external TSV cells", async () => {
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: vi.fn().mockResolvedValue('"hello\tworld"\t2\n"line 1\nline 2"\t3') },
+    });
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+      const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+      canvas?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }),
+      );
+
+      await vi.waitFor(() => {
+        const cells =
+          editor.getContent()?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? []) ?? [];
+        expect(cells).toContainEqual(
+          expect.objectContaining({ reference: "A1", value: "hello\tworld" }),
+        );
+        expect(cells).toContainEqual(
+          expect.objectContaining({ reference: "A2", value: "line 1\nline 2" }),
+        );
+        expect(cells).toContainEqual(expect.objectContaining({ reference: "B2", value: 3 }));
+      });
+    } finally {
+      editor.remove();
+      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("copies every area of a non-contiguous selection", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
