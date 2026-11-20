@@ -922,6 +922,44 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("auto-fits a column when its header boundary is double-clicked", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [{ cells: [{ reference: "A1", value: "A deliberately wide value" }] }],
+        },
+      ],
+    });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(new MouseEvent("dblclick", { clientX: 122, clientY: 10 }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.columns?.[0]).toMatchObject({
+      min: 1,
+      max: 1,
+      customWidth: true,
+    });
+    expect(editor.getContent()?.worksheets?.[0]?.columns?.[0]?.width).toBeGreaterThan(20);
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.columns).toBeUndefined();
+    editor.remove();
+  });
+
   it("keeps frozen rows and columns fixed and hit-testable while scrolling", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

@@ -1846,6 +1846,11 @@ class DocenWorkbook extends FASTElement {
   };
 
   #onCanvasDoubleClick = (event: MouseEvent): void => {
+    const resize = this.#resizeHandleAtPoint(event);
+    if (resize) {
+      this.#autoFitAxis(resize.axis, resize.index);
+      return;
+    }
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
     this.#headerSelection = null;
@@ -4832,7 +4837,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #resizeHandleAtPoint(
-    event: PointerEvent,
+    event: MouseEvent,
   ): { axis: "column" | "row"; index: number; size: number } | null {
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     const sheet = this.activeSheet;
@@ -4918,6 +4923,80 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     rows.push({ rowNumber, height, customHeight: true });
+  }
+
+  #autoFitAxis(axis: "column" | "row", index: number): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const before = structuredClone(sheet);
+    const measureContext = document.createElement("canvas").getContext("2d");
+    const measure = (text: string, style: CellStyle | undefined): number => {
+      const fontSize = ptToPx(style?.font?.size ?? 11);
+      const fontFamily = style?.font?.font ?? "Arial";
+      const fontWeight = style?.font?.bold ? "bold " : "";
+      const fontStyle = style?.font?.italic ? "italic " : "";
+      if (measureContext) {
+        measureContext.font = `${fontStyle}${fontWeight}${fontSize}px ${fontFamily}`;
+        return measureContext.measureText(text).width;
+      }
+      return text.length * fontSize * 0.55;
+    };
+
+    if (axis === "column") {
+      let width = measure(columnToLetter(index), undefined) + 14;
+      for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
+        const rowNumber = row.rowNumber ?? rowIndex + 1;
+        const cell = row.cells?.find((entry, cellIndex) => {
+          const position = entry.reference
+            ? parseA1Cell(entry.reference)
+            : { row: rowNumber, col: cellIndex + 1 };
+          return position?.col === index;
+        });
+        if (!cell) continue;
+        const style = this.#styleOf(cell, sheet, rowNumber, index);
+        if (style?.alignment?.wrapText) continue;
+        width = Math.max(width, measure(this.#displayOf(cell, style), style) + 14);
+      }
+      this.#setColumnWidth(
+        sheet,
+        index,
+        Math.min(MAX_COLUMN_SIZE, Math.max(MIN_COLUMN_SIZE, width)),
+      );
+    } else {
+      const metrics = this.#metricsOf(sheet);
+      let height = 12;
+      const row = sheet.rows?.find(
+        (entry, rowIndex) => (entry.rowNumber ?? rowIndex + 1) === index,
+      );
+      for (const [cellIndex, cell] of (row?.cells ?? []).entries()) {
+        const position = cell.reference ? parseA1Cell(cell.reference) : undefined;
+        const column = position?.col ?? cellIndex + 1;
+        const style = this.#styleOf(cell, sheet, index, column);
+        const fontSize = ptToPx(style?.font?.size ?? 11);
+        const textWidth = measure(this.#displayOf(cell, style), style);
+        const columnWidth = Math.max(MIN_COLUMN_SIZE, metrics.columnWidth(column) - 14);
+        const lines = style?.alignment?.wrapText
+          ? Math.max(1, Math.ceil(textWidth / columnWidth))
+          : 1;
+        height = Math.max(height, lines * fontSize * 1.2 + 6);
+      }
+      this.#setRowHeight(sheet, index, Math.min(MAX_ROW_SIZE, Math.max(MIN_ROW_SIZE, height)));
+    }
+
+    const after = structuredClone(sheet);
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
   }
 
   #hyperlinkOf(cell: {
