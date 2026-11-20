@@ -1373,26 +1373,39 @@ class DocenWorkbook extends FASTElement {
 
   #startCellEdit(initialValue?: string): void {
     if (this.#activeEditor) return;
-    const cell = this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column);
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const cell = this.#cellOf(sheet, this.#selected.row, this.#selected.column);
     const input = document.createElement("input");
     input.className = "editor";
     input.value = initialValue ?? this.#entryOf(cell);
     input.dataset.reference = this.#selectedReference();
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (!canvas) return;
     input.style.position = "absolute";
-    const metrics = this.#metricsOf(this.activeSheet);
-    const range = this.activeSheet
-      ? this.#mergeContaining(this.activeSheet, this.#selected.row, this.#selected.column)
-      : undefined;
+    const metrics = this.#metricsOf(sheet);
+    const bounds = this.#boundsOf(sheet);
+    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
+    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenX = metrics.columnX(frozenColumns + 1);
+    const frozenY = metrics.rowY(frozenRows + 1);
+    const canvasWidth = metrics.width + (frozenColumns > 0 ? frozenX : 0);
+    const canvasHeight = metrics.height + (frozenRows > 0 ? frozenY : 0);
+    const scrollX = grid ? this.#scrollOffset(grid, "x", canvasWidth) : 0;
+    const scrollY = grid ? this.#scrollOffset(grid, "y", canvasHeight) : 0;
+    const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
+    const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
+    const range = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
     const width = range
       ? metrics.rangeWidth(range.startColumn, range.endColumn)
       : metrics.columnWidth(this.#selected.column);
     const height = range
       ? metrics.rangeHeight(range.startRow, range.endRow)
       : metrics.rowHeight(this.#selected.row);
-    input.style.left = `${metrics.columnX(this.#selected.column)}px`;
-    input.style.top = `${metrics.rowY(this.#selected.row)}px`;
+    input.style.left = `${metrics.columnX(this.#selected.column) - (this.#selected.column <= frozenColumns ? 0 : contentScrollX)}px`;
+    input.style.top = `${metrics.rowY(this.#selected.row) - (this.#selected.row <= frozenRows ? 0 : contentScrollY)}px`;
     input.style.width = `${width}px`;
     input.style.height = `${height}px`;
     canvas.append(input);
@@ -2129,6 +2142,18 @@ class DocenWorkbook extends FASTElement {
     setPressed("italic", style?.font?.italic === true);
     setPressed("underline", Boolean(style?.font?.underline));
     setPressed("wrap-text", style?.alignment?.wrapText === true);
+    const setValue = (event: string, value: string): void => {
+      root
+        .querySelectorAll<HTMLElement>(`docen-ribbon-combobox[event="${event}"]`)
+        .forEach((control) => control.setAttribute("value", value));
+    };
+    setValue("font-name", style?.font?.font ?? "Calibri");
+    setValue("font-size", style?.font?.size === undefined ? "11" : String(style.font.size));
+    setValue("number-format", style?.numFmt ?? "General");
+    const fontColor = root.querySelector<HTMLElement>('docen-color-picker[event="font-color"]');
+    fontColor?.setAttribute("default-color", this.#textColorOf(style));
+    const highlightColor = root.querySelector<HTMLElement>('docen-color-picker[event="highlight"]');
+    highlightColor?.setAttribute("default-color", this.#fillOf(style));
     for (const control of root.querySelectorAll<HTMLElement>(
       'docen-ribbon-checkbox[event="gridlines"]',
     ))
@@ -3776,7 +3801,7 @@ class DocenWorkbook extends FASTElement {
   #scrollOffset(grid: HTMLElement, axis: "x" | "y", logicalExtent: number): number {
     const scale = this.#zoom / 100;
     const horizontal = axis === "x";
-    const physicalViewport = horizontal ? grid.clientWidth : grid.clientHeight;
+    const physicalViewport = horizontal ? grid.clientWidth || 800 : grid.clientHeight || 600;
     const physicalExtent = Math.min(logicalExtent * scale, MAX_SCROLL_SIZE);
     return logicalScrollOffset(
       horizontal ? grid.scrollLeft : grid.scrollTop,
@@ -3795,7 +3820,7 @@ class DocenWorkbook extends FASTElement {
   ): void {
     const scale = this.#zoom / 100;
     const horizontal = axis === "x";
-    const physicalViewport = horizontal ? grid.clientWidth : grid.clientHeight;
+    const physicalViewport = horizontal ? grid.clientWidth || 800 : grid.clientHeight || 600;
     const physicalExtent = Math.min(logicalExtent * scale, MAX_SCROLL_SIZE);
     const offset = physicalScrollOffset(
       logicalOffset,
@@ -3863,6 +3888,7 @@ class DocenWorkbook extends FASTElement {
         "message",
         `${this.activeSheet.name ?? "Sheet"} · ${this.#selectionReference()}`,
       );
+    this.#syncRibbonState();
   }
 
   #updateFormulaBar(): void {

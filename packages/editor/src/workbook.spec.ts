@@ -1482,9 +1482,41 @@ describe("DocenWorkbook", () => {
     editor.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
-    expect(editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor")?.style.top).toBe(
-      "20971520px",
+    const editorTop = Number.parseFloat(
+      editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor")?.style.top ?? "NaN",
     );
+    expect(editorTop).toBeGreaterThanOrEqual(0);
+    expect(editorTop).toBeLessThan(600);
+    editor.remove();
+  });
+
+  it("positions the cell editor in the scrolled frozen-pane viewport", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Frozen",
+          freezePanes: { row: 2, col: 2, state: "frozen" },
+          rows: [{ rowNumber: 100, cells: [{ reference: "H100", value: "visible" }] }],
+        },
+      ],
+    });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    Object.defineProperties(grid!, {
+      clientWidth: { configurable: true, value: 800 },
+      clientHeight: { configurable: true, value: 600 },
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "H100";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    editor.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="canvas"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+
+    const input = editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor");
+    expect(Number.parseFloat(input?.style.left ?? "NaN")).toBeLessThan(800);
+    expect(Number.parseFloat(input?.style.top ?? "NaN")).toBeLessThan(600);
     editor.remove();
   });
 
