@@ -25,8 +25,8 @@ import "./ui/components/workspace/command-search";
 import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
-import { renderRibbonFromSchema } from "./document/ribbon";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
+import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
 import { registerComponents } from "./ui/registry";
 import {
   worksheetBackgroundSourceOf,

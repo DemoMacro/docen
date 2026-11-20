@@ -57,7 +57,6 @@ import type { RunFont, TextFont } from "@office-open/core/drawing";
 import "@leafer-in/animate";
 import { App, type IGroup, type ILeaf } from "leafer-ui";
 
-import { buildContextualTab, renderRibbonFromSchema } from "../document/ribbon";
 import {
   addSpellWord,
   englishWords,
@@ -77,6 +76,7 @@ import {
   resolveTheme,
   t,
 } from "../ui";
+import { buildContextualTab, renderRibbonFromSchema } from "../ui/components/ribbon/render";
 import type { LinkValues } from "../ui/components/workspace/link-dialog";
 import { escapeHtml, presentationStyles, presentationTemplate } from "./chrome";
 import {

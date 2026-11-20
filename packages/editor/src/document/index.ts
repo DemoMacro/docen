@@ -72,6 +72,7 @@ import {
   type RibbonMenuItem,
   type RibbonTab,
 } from "../ui";
+import { buildContextualTab, renderRibbonFromSchema } from "../ui/components/ribbon/render";
 import type { DrawingPropertiesState } from "../ui/components/workspace/drawing-properties-dialog";
 import type { FontDialogPatch } from "../ui/components/workspace/font-dialog";
 import { proofingLanguageName } from "../ui/components/workspace/language-dialog";
@@ -90,18 +91,18 @@ import {
   type StorySlot,
 } from "./canvas/edit-bridge";
 import { deepEq, dirtyPagesOf } from "./canvas/page-eq";
-import {
-  CanvasStage,
-  type CanvasStageSection,
-  type LaidFurnitureSection,
-  layFurnitureSections,
-} from "./canvas/stage";
 // Side-effect: register the document-specific UI components moved out of the
 // shared ui/ barrel — <docen-format-pane> (properties fallback),
 // <docen-outline> (navigation Headings tab), <docen-styles-pane> (Styles).
 import "./components/format-pane";
 import "./components/outline";
 import "./components/styles-pane";
+import {
+  CanvasStage,
+  type CanvasStageSection,
+  type LaidFurnitureSection,
+  layFurnitureSections,
+} from "./canvas/stage";
 import { documentStyles, documentTemplate, escapeHtml } from "./chrome";
 import { ClipboardCommands } from "./commands/clipboard";
 import { CommentsCommands } from "./commands/comments";
@@ -116,9 +117,9 @@ import { SpellingCommands } from "./commands/spelling";
 import type { StylesInspectorData, StylesPaneState } from "./components/styles-pane";
 import type { CrossReferenceTarget } from "./cross-reference";
 import { pagesToPdf } from "./export-pdf";
-import type { ModifyStylePatch, ParagraphDialogPatch } from "./extensions/commands";
 // Side-effect import: registers the ribbon/header translation tables.
 import "./i18n";
+import type { ModifyStylePatch, ParagraphDialogPatch } from "./extensions/commands";
 import {
   chartMenuValueOf,
   floatingDrawingAt,
@@ -139,14 +140,12 @@ import { pageNumberInlinePreset, pageNumberStoryPreset } from "./page-number";
 import { mergeSectionProperties } from "./page-setup";
 import { compressPictureSrc, pickTransparentColor, type CropRect } from "./pixels";
 import {
-  buildContextualTab,
   DEFAULT_RIBBON_TAB,
   chartDesignTab,
   equationContextTab,
   formatMeasureTwip,
   headerFooterContextTab,
   pictureFormatTab,
-  renderRibbonFromSchema,
   ribbonActions,
   ribbonTabs,
   styleGalleryItems,
