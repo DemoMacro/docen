@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import DocenWorkbook from "./workbook";
 import { workbookRibbonTabs } from "./workbook/ribbon";
+import { physicalScrollOffset } from "./workbook/scroll";
 
 describe("DocenWorkbook", () => {
   it("coalesces worksheet scroll rendering to one frame", () => {
@@ -135,10 +136,16 @@ describe("DocenWorkbook", () => {
 
     const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     const viewport = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas-viewport"]');
-    expect(Number.parseFloat(canvas?.style.width ?? "0")).toBeGreaterThan(1_048_618);
-    expect(Number.parseFloat(canvas?.style.height ?? "0")).toBeGreaterThan(20_000_000);
+    expect(Number.parseFloat(canvas?.style.width ?? "0")).toBeLessThanOrEqual(8_000_000);
+    expect(Number.parseFloat(canvas?.style.height ?? "0")).toBeLessThanOrEqual(8_000_000);
     expect(viewport?.style.width).toBe("800px");
     expect(viewport?.style.height).toBe("600px");
+    canvas?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "End", ctrlKey: true, bubbles: true }),
+    );
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "XFD1048576",
+    );
     editor.remove();
   });
 
@@ -164,8 +171,16 @@ describe("DocenWorkbook", () => {
     expect(Number.parseFloat(canvas?.style.width ?? "0")).toBeGreaterThan(810);
     expect(Number.parseFloat(canvas?.style.height ?? "0")).toBeGreaterThan(420);
     Object.defineProperties(grid!, {
+      clientWidth: { configurable: true, value: 800 },
+      clientHeight: { configurable: true, value: 600 },
+    });
+    Object.defineProperties(grid!, {
       scrollLeft: { configurable: true, get: () => 500, set: () => {} },
-      scrollTop: { configurable: true, get: () => 300, set: () => {} },
+      scrollTop: {
+        configurable: true,
+        get: () => physicalScrollOffset(300, 8_000_000, 600, 20_971_600, 600),
+        set: () => {},
+      },
     });
     vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
       x: 0,

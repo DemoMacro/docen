@@ -42,6 +42,7 @@ import {
 } from "./workbook/drawings";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 import { richTextLinesOf, type RichTextStyle } from "./workbook/rich-text";
+import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
 
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
 const ROW_HEIGHT = 20;
@@ -49,6 +50,7 @@ const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
 const MAX_ROWS = 1_048_576;
 const MAX_COLUMNS = 16_384;
+const MAX_SCROLL_SIZE = 8_000_000;
 
 interface CellEdit {
   kind: "cell";
@@ -1773,11 +1775,13 @@ class DocenWorkbook extends FASTElement {
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
     canvas.style.zoom = String(this.#zoom / 100);
-    canvas.style.width = `${metrics.width + (frozenColumns > 0 ? frozenX : 0)}px`;
-    canvas.style.height = `${metrics.height + (frozenRows > 0 ? frozenY : 0)}px`;
+    const canvasWidth = metrics.width + (frozenColumns > 0 ? frozenX : 0);
+    const canvasHeight = metrics.height + (frozenRows > 0 ? frozenY : 0);
+    const scale = this.#zoom / 100;
+    canvas.style.width = `${Math.min(canvasWidth, MAX_SCROLL_SIZE / scale)}px`;
+    canvas.style.height = `${Math.min(canvasHeight, MAX_SCROLL_SIZE / scale)}px`;
     const viewport = canvas.querySelector<HTMLElement>('[data-role="canvas-viewport"]');
     if (!viewport) return;
-    const scale = this.#zoom / 100;
     viewport.style.width = `${(grid.clientWidth > 0 ? grid.clientWidth : 800) / scale}px`;
     viewport.style.height = `${(grid.clientHeight > 0 ? grid.clientHeight : 600) / scale}px`;
     if (!this.#leafer) {
@@ -1795,10 +1799,12 @@ class DocenWorkbook extends FASTElement {
     });
     const tree = this.#app.tree;
     tree.clear();
-    if (frozenColumns > 0 && grid.scrollLeft < frozenX * scale) grid.scrollLeft = frozenX * scale;
-    if (frozenRows > 0 && grid.scrollTop < frozenY * scale) grid.scrollTop = frozenY * scale;
-    const scrollX = grid.scrollLeft / scale;
-    const scrollY = grid.scrollTop / scale;
+    if (frozenColumns > 0 && this.#scrollOffset(grid, "x", canvasWidth) < frozenX)
+      this.#setScrollOffset(grid, "x", frozenX, canvasWidth);
+    if (frozenRows > 0 && this.#scrollOffset(grid, "y", canvasHeight) < frozenY)
+      this.#setScrollOffset(grid, "y", frozenY, canvasHeight);
+    const scrollX = this.#scrollOffset(grid, "x", canvasWidth);
+    const scrollY = this.#scrollOffset(grid, "y", canvasHeight);
     const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
     const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
     const width = metrics.width;
@@ -2945,8 +2951,16 @@ class DocenWorkbook extends FASTElement {
     const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
-    const paneScrollX = grid.scrollLeft / scale;
-    const paneScrollY = grid.scrollTop / scale;
+    const paneScrollX = this.#scrollOffset(
+      grid,
+      "x",
+      metrics.width + (frozenColumns > 0 ? frozenX : 0),
+    );
+    const paneScrollY = this.#scrollOffset(
+      grid,
+      "y",
+      metrics.height + (frozenRows > 0 ? frozenY : 0),
+    );
     const scrollX = frozenColumns === 0 ? paneScrollX : Math.max(0, paneScrollX - frozenX);
     const scrollY = frozenRows === 0 ? paneScrollY : Math.max(0, paneScrollY - frozenY);
     const localX = (event.clientX - rect.left) / scale;
@@ -2986,8 +3000,16 @@ class DocenWorkbook extends FASTElement {
     const frozenY = metrics.rowY(frozenRows + 1);
     const localX = (event.clientX - rect.left) / scale;
     const localY = (event.clientY - rect.top) / scale;
-    const paneScrollX = grid.scrollLeft / scale;
-    const paneScrollY = grid.scrollTop / scale;
+    const paneScrollX = this.#scrollOffset(
+      grid,
+      "x",
+      metrics.width + (frozenColumns > 0 ? frozenX : 0),
+    );
+    const paneScrollY = this.#scrollOffset(
+      grid,
+      "y",
+      metrics.height + (frozenRows > 0 ? frozenY : 0),
+    );
     const scrollX = frozenColumns === 0 ? paneScrollX : Math.max(0, paneScrollX - frozenX);
     const scrollY = frozenRows === 0 ? paneScrollY : Math.max(0, paneScrollY - frozenY);
     if (localX < metrics.rowHeaderWidth && localY < metrics.headerHeight)
@@ -3356,6 +3378,41 @@ class DocenWorkbook extends FASTElement {
     status?.setAttribute("message", error instanceof Error ? error.message : String(error));
   }
 
+  #scrollOffset(grid: HTMLElement, axis: "x" | "y", logicalExtent: number): number {
+    const scale = this.#zoom / 100;
+    const horizontal = axis === "x";
+    const physicalViewport = horizontal ? grid.clientWidth : grid.clientHeight;
+    const physicalExtent = Math.min(logicalExtent * scale, MAX_SCROLL_SIZE);
+    return logicalScrollOffset(
+      horizontal ? grid.scrollLeft : grid.scrollTop,
+      physicalExtent,
+      physicalViewport,
+      logicalExtent,
+      physicalViewport / scale,
+    );
+  }
+
+  #setScrollOffset(
+    grid: HTMLElement,
+    axis: "x" | "y",
+    logicalOffset: number,
+    logicalExtent: number,
+  ): void {
+    const scale = this.#zoom / 100;
+    const horizontal = axis === "x";
+    const physicalViewport = horizontal ? grid.clientWidth : grid.clientHeight;
+    const physicalExtent = Math.min(logicalExtent * scale, MAX_SCROLL_SIZE);
+    const offset = physicalScrollOffset(
+      logicalOffset,
+      physicalExtent,
+      physicalViewport,
+      logicalExtent,
+      physicalViewport / scale,
+    );
+    if (horizontal) grid.scrollLeft = offset;
+    else grid.scrollTop = offset;
+  }
+
   #updateSelection(ensureVisible = true): void {
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (grid && this.activeSheet) {
@@ -3366,31 +3423,40 @@ class DocenWorkbook extends FASTElement {
       const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
       const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
       const scale = this.#zoom / 100;
+      const frozenX = metrics.columnX(frozenColumns + 1);
+      const frozenY = metrics.rowY(frozenRows + 1);
+      const canvasWidth = metrics.width + (frozenColumns > 0 ? frozenX : 0);
+      const canvasHeight = metrics.height + (frozenRows > 0 ? frozenY : 0);
       if (ensureVisible) {
         if (frozenRows === 0) {
-          grid.scrollTop = Math.max(0, metrics.rowY(this.#selected.row) - grid.clientHeight / 2);
+          this.#setScrollOffset(
+            grid,
+            "y",
+            Math.max(0, metrics.rowY(this.#selected.row) - grid.clientHeight / (2 * scale)),
+            canvasHeight,
+          );
         } else if (this.#selected.row > frozenRows) {
-          const frozenY = metrics.rowY(frozenRows + 1);
           const viewportHeight = grid.clientHeight / scale;
           const contentScrollY = Math.max(
             0,
             metrics.rowY(this.#selected.row) - frozenY - (viewportHeight - frozenY) / 2,
           );
-          grid.scrollTop = (frozenY + contentScrollY) * scale;
+          this.#setScrollOffset(grid, "y", frozenY + contentScrollY, canvasHeight);
         }
         if (frozenColumns === 0) {
-          grid.scrollLeft = Math.max(
-            0,
-            metrics.columnX(this.#selected.column) - grid.clientWidth / 2,
+          this.#setScrollOffset(
+            grid,
+            "x",
+            Math.max(0, metrics.columnX(this.#selected.column) - grid.clientWidth / (2 * scale)),
+            canvasWidth,
           );
         } else if (this.#selected.column > frozenColumns) {
-          const frozenX = metrics.columnX(frozenColumns + 1);
           const viewportWidth = grid.clientWidth / scale;
           const contentScrollX = Math.max(
             0,
             metrics.columnX(this.#selected.column) - frozenX - (viewportWidth - frozenX) / 2,
           );
-          grid.scrollLeft = (frozenX + contentScrollX) * scale;
+          this.#setScrollOffset(grid, "x", frozenX + contentScrollX, canvasWidth);
         }
       }
       this.#renderGrid(this.activeSheet);
