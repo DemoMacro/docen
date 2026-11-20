@@ -2740,6 +2740,50 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("preserves discontiguous rows when Ctrl-dragging a row header", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 20, clientY: 30 }),
+    );
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        ctrlKey: true,
+        clientX: 20,
+        clientY: 70,
+      }),
+    );
+    canvas?.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        clientX: 20,
+        clientY: 90,
+      }),
+    );
+
+    expect(name?.value).toBe("A3:XFD4,A1:XFD1");
+    editor.remove();
+  });
+
   it("fills a numeric series through the worksheet fill handle", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

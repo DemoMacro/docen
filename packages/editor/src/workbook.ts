@@ -626,7 +626,11 @@ class DocenWorkbook extends FASTElement {
   #additionalSelections: CellRange[] = [];
   #lastSelectAllRange: CellRange | null = null;
   #draggingSelection = false;
-  #headerSelection: { kind: "row" | "column"; anchor: number } | null = null;
+  #headerSelection: {
+    kind: "row" | "column";
+    anchor: number;
+    additional: CellRange[];
+  } | null = null;
   #headerAnchor: { kind: "row" | "column"; index: number } | null = null;
   #selectionPointer: PointerPosition | null = null;
   #selectionScrollFrame: number | null = null;
@@ -2064,6 +2068,7 @@ class DocenWorkbook extends FASTElement {
       if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
       const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
       if (!bounds) return;
+      const previousHeaderAnchor = this.#headerAnchor;
       if (header.kind === "corner") {
         this.#selected = { row: 1, column: 1 };
         this.#selectionAnchor = { row: bounds.rows, column: bounds.columns };
@@ -2075,7 +2080,16 @@ class DocenWorkbook extends FASTElement {
         this.#selectHeader("column", header.index, bounds, event);
       }
       this.#headerSelection =
-        header.kind === "corner" ? null : { kind: header.kind, anchor: header.index };
+        header.kind === "corner"
+          ? null
+          : {
+              kind: header.kind,
+              anchor:
+                event.shiftKey && previousHeaderAnchor?.kind === header.kind
+                  ? previousHeaderAnchor.index
+                  : header.index,
+              additional: structuredClone(this.#additionalSelections),
+            };
       if (this.#headerSelection) {
         const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
         canvas?.setPointerCapture?.(event.pointerId);
@@ -2177,7 +2191,7 @@ class DocenWorkbook extends FASTElement {
           this.#selected = { row: 1, column: Math.min(bounds.columns, Math.max(1, index)) };
           this.#selectionAnchor = { row: bounds.rows, column: this.#headerSelection.anchor };
         }
-        this.#additionalSelections = [];
+        this.#additionalSelections = structuredClone(this.#headerSelection.additional);
         this.#updateSelection(false);
       }
       return;
