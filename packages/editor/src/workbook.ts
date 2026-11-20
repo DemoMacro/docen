@@ -685,6 +685,7 @@ class DocenWorkbook extends FASTElement {
   #selectionAnchor = { row: 1, column: 1 };
   #additionalSelections: CellRange[] = [];
   #draggingSelection = false;
+  #headerSelection: { kind: "row" | "column"; anchor: number } | null = null;
   #openGeneration = 0;
   #history: WorkbookEdit[] = [];
   #redo: WorkbookEdit[] = [];
@@ -1776,6 +1777,12 @@ class DocenWorkbook extends FASTElement {
         this.#selectionAnchor = { row: bounds.rows, column: header.index };
       }
       this.#additionalSelections = [];
+      this.#headerSelection =
+        header.kind === "corner" ? null : { kind: header.kind, anchor: header.index };
+      if (this.#headerSelection) {
+        const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+        canvas?.setPointerCapture?.(event.pointerId);
+      }
       this.#updateSelection(false);
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       return;
@@ -1848,6 +1855,30 @@ class DocenWorkbook extends FASTElement {
       this.#renderGrid(sheet);
       return;
     }
+    if (this.#headerSelection) {
+      const header = this.#headerAtPoint(event);
+      const cell = header ? undefined : this.#cellAtPoint(event);
+      const index =
+        header?.kind === this.#headerSelection.kind
+          ? header.index
+          : this.#headerSelection.kind === "row"
+            ? cell?.row
+            : cell?.column;
+      const sheet = this.activeSheet;
+      if (sheet && index !== undefined) {
+        const bounds = this.#boundsOf(sheet);
+        if (this.#headerSelection.kind === "row") {
+          this.#selected = { row: Math.min(bounds.rows, Math.max(1, index)), column: 1 };
+          this.#selectionAnchor = { row: this.#headerSelection.anchor, column: bounds.columns };
+        } else {
+          this.#selected = { row: 1, column: Math.min(bounds.columns, Math.max(1, index)) };
+          this.#selectionAnchor = { row: bounds.rows, column: this.#headerSelection.anchor };
+        }
+        this.#additionalSelections = [];
+        this.#updateSelection(false);
+      }
+      return;
+    }
     const resize = this.#resizeHandleAtPoint(event);
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     if (canvas)
@@ -1896,12 +1927,19 @@ class DocenWorkbook extends FASTElement {
       this.#dispatch("docen:change");
       return;
     }
+    if (this.#headerSelection) {
+      const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+      if (canvas?.hasPointerCapture?.(event.pointerId))
+        canvas.releasePointerCapture(event.pointerId);
+      this.#headerSelection = null;
+    }
     this.#draggingSelection = false;
   };
 
   #onCanvasDoubleClick = (event: MouseEvent): void => {
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
+    this.#headerSelection = null;
     const hyperlink = this.#hyperlinkOf(cell);
     if (hyperlink) {
       this.#followHyperlink(hyperlink);

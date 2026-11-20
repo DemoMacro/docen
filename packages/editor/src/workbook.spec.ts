@@ -2106,6 +2106,54 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("extends row-header selection while dragging across rows", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        { name: "Sheet1", rows: [{ rowNumber: 2, cells: [{ reference: "A2", value: "x" }] }] },
+      ],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: 20,
+        clientY: 30,
+      }),
+    );
+    canvas?.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        pointerId: 1,
+        clientX: 20,
+        clientY: 50,
+      }),
+    );
+    canvas?.dispatchEvent(
+      new PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: 20, clientY: 50 }),
+    );
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    expect(name?.value).toBe("A1:XFD2");
+    editor.remove();
+  });
+
   it("does not treat ribbon controls as cell editing targets", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
