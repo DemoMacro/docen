@@ -161,6 +161,22 @@ export class DrawingGestures {
     return this.#floatingAnchors() != null;
   }
 
+  /** Nudge one offset-anchored floating drawing in page pixels. */
+  nudge(dx: number, dy: number): boolean {
+    const anchors = this.#floatingAnchors();
+    if (
+      !this.#sel ||
+      this.#multi.length > 0 ||
+      !anchors ||
+      typeof anchors.h?.offset !== "number" ||
+      typeof anchors.v?.offset !== "number"
+    )
+      return false;
+    return this.#host
+      .editor()
+      .commands["move-drawing"](JSON.stringify({ h: dx * EMU_PER_PX, v: dy * EMU_PER_PX }));
+  }
+
   /** The hit's PM node position, null when the host cannot pair it (the
    *  caller falls back to its own handling). */
   nodePosOf(hit: DrawingHit): number | null {

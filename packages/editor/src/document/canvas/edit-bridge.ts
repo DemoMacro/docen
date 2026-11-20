@@ -2661,6 +2661,20 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
       }
       return;
     }
+    if (
+      editable &&
+      !story &&
+      !draw.chartPartSelected &&
+      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+    ) {
+      const step = event.shiftKey ? 10 : 1;
+      const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+      const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+      if (draw.nudge(dx, dy)) {
+        event.preventDefault();
+        return;
+      }
+    }
     const extend = event.shiftKey;
     const head = () => active().editor.state.selection.head;
     switch (event.key) {
