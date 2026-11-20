@@ -1507,7 +1507,7 @@ class DocenPresentation extends AddinHost {
    *  keystroke writes through into the shape (raf-merged), so the canvas
    *  repaints the typed text under the opaque overlay and the model never
    *  drifts from what the user sees. */
-  #enterTextEditing(): void {
+  #enterTextEditing(caret?: { clientX: number; clientY: number }): void {
     const sel = this.#selection;
     const pres = this.#pres;
     const presJson = this.#presJson;
@@ -1711,7 +1711,10 @@ class DocenPresentation extends AddinHost {
     // top-anchored frame and shifts center/bottom onto the painted baseline.
     syncLayout();
     editor.focus();
-    editor.select();
+    if (caret) {
+      const offset = this.#textOffsetAtPoint(editor, caret.clientX, caret.clientY);
+      editor.setSelectionRange(offset, offset);
+    } else editor.select();
     this.#textEditor = editor;
     this.#textEditBefore = body ? structuredClone(body) : null;
     this.#overlay?.hide();
@@ -6175,7 +6178,7 @@ class DocenPresentation extends AddinHost {
           });
       }
     }
-    this.#enterTextEditing();
+    this.#enterTextEditing({ clientX: event.clientX, clientY: event.clientY });
   };
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
