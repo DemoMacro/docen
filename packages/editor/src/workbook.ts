@@ -72,6 +72,26 @@ function readFileAsDataURL(file: File): Promise<string> {
   });
 }
 
+type TextToColumnsDelimiter = "comma" | "tab" | "semicolon" | "space";
+
+function splitTextColumn(value: string, delimiter: TextToColumnsDelimiter): string[] {
+  if (delimiter === "space") return value.trim() === "" ? [""] : value.trim().split(/\s+/);
+  const separator = delimiter === "comma" ? "," : delimiter === "tab" ? "\t" : ";";
+  const fields = [""];
+  let quoted = false;
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index]!;
+    if (character === '"') {
+      if (quoted && value[index + 1] === '"') {
+        fields[fields.length - 1] += '"';
+        index += 1;
+      } else quoted = !quoted;
+    } else if (character === separator && !quoted) fields.push("");
+    else fields[fields.length - 1] += character;
+  }
+  return fields;
+}
+
 const ROW_HEIGHT = 20;
 const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
@@ -958,6 +978,15 @@ class DocenWorkbook extends FASTElement {
         break;
       case "remove-duplicates":
         this.#removeDuplicates();
+        break;
+      case "text-to-columns":
+        if (
+          detail.value === "comma" ||
+          detail.value === "tab" ||
+          detail.value === "semicolon" ||
+          detail.value === "space"
+        )
+          this.#textToColumns(detail.value);
         break;
       case "copy":
         this.#copyCells(false);
@@ -2650,6 +2679,53 @@ class DocenWorkbook extends FASTElement {
       else if (autoFilter) sheet.autoFilter = { ...autoFilter, ref: compactReference };
     }
     const after = structuredClone(sheet);
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#recalculate(true);
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #textToColumns(delimiter: TextToColumnsDelimiter): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const selection = this.#selectionRange();
+    const selected =
+      selection.startRow === selection.endRow && selection.startColumn === selection.endColumn
+        ? (this.#usedRangeContaining(sheet, this.#selected) ?? selection)
+        : selection;
+    const sourceColumn = this.#selected.column;
+    if (sourceColumn < selected.startColumn || sourceColumn > selected.endColumn) return;
+    const rows = Array.from({ length: selected.endRow - selected.startRow + 1 }, (_, index) => {
+      const row = selected.startRow + index;
+      const value = this.#displayOf(this.#cellOf(sheet, row, sourceColumn));
+      return { row, parts: splitTextColumn(value, delimiter) };
+    });
+    const width = Math.max(...rows.map(({ parts }) => parts.length));
+    if (width <= 1) return;
+    const before = structuredClone(sheet);
+    for (const { row, parts } of rows) {
+      for (let offset = 0; offset < width; offset += 1) {
+        const column = sourceColumn + offset;
+        if (column > MAX_COLUMNS) break;
+        const existing = this.#findCell(sheet, row, column);
+        const value = parts[offset] ?? "";
+        if (value === "" && !existing) continue;
+        const cell = existing ?? this.#cellAt(sheet, row, column);
+        if (value === "") this.#clearCellValue(cell);
+        else this.#applyEntry(cell, value);
+      }
+    }
+    const after = structuredClone(sheet);
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
     this.#history.push({
       kind: "worksheet",
       sheet,

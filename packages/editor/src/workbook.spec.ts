@@ -310,6 +310,46 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("splits delimited worksheet cells with quoted fields and supports undo", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            { cells: [{ reference: "A1", value: "Name,Department,Count" }] },
+            { cells: [{ reference: "A2", value: 'Alice,"Customer Success",10' }] },
+            { cells: [{ reference: "A3", value: "Bob,Support,20" }] },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "A1:A3";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    root.dispatchEvent(
+      new CustomEvent("command", { detail: { event: "text-to-columns", value: "comma" } }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual([
+      { reference: "A1", value: "Name" },
+      { reference: "B1", value: "Department" },
+      { reference: "C1", value: "Count" },
+    ]);
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells).toEqual([
+      { reference: "A2", value: "Alice" },
+      { reference: "B2", value: "Customer Success" },
+      { reference: "C2", value: 10 },
+    ]);
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toEqual([
+      { reference: "A1", value: "Name,Department,Count" },
+    ]);
+    editor.remove();
+  });
+
   it("writes worksheet page layout settings and includes them in history", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

@@ -386,11 +386,16 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         label: "Data tools",
         controls: [
           {
-            type: "button",
+            type: "menu",
             event: "text-to-columns",
             icon: "columns",
             label: "Text to columns",
-            disabled: true,
+            items: [
+              { text: "Comma", value: "comma" },
+              { text: "Tab", value: "tab" },
+              { text: "Semicolon", value: "semicolon" },
+              { text: "Space", value: "space" },
+            ],
           },
           {
             type: "button",
