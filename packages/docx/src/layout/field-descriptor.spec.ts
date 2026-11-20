@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import type { DocumentOptions, ParagraphChild, SectionChild } from "@office-open/docx";
 import { describe, expect, it } from "vitest";
 

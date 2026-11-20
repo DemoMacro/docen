@@ -12,6 +12,13 @@ if (typeof globalThis.Path2D === "undefined") {
   });
 }
 
+if (typeof window !== "undefined" && typeof OffscreenCanvas !== "undefined") {
+  Object.defineProperty(globalThis, "OffscreenCanvas", {
+    configurable: true,
+    value: undefined,
+  });
+}
+
 if (typeof HTMLCanvasElement !== "undefined") {
   Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
     configurable: true,

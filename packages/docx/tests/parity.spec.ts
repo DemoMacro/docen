@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // The fixture walker + harness contract tests. Every directory under
 // tests/fixtures is projected and compared against its own layout.golden.json;
 // fixtures without a golden are skipped with a console note (regenerate with

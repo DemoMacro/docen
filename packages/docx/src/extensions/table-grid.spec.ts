@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { generateDocumentSync } from "@office-open/docx";
 import { describe, expect, it } from "vitest";
 

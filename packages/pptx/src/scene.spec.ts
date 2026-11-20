@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { EMU_PER_PX, ptToPx } from "@docen/layout";
 import type { LayoutDrawingMember } from "@docen/layout";
 import { generatePresentation, parsePresentation, tableGridOf } from "@docen/pptx";
@@ -2844,7 +2845,7 @@ describe("table style projection", () => {
     ],
   };
 
-  it("leaves zero-height auto rows for the painter to grow", () => {
+  it("sizes auto rows from cell text when browser canvas is available", () => {
     const { slides } = project({
       slides: [
         {
@@ -2863,9 +2864,7 @@ describe("table style projection", () => {
     const member = slides[0]!.members[0]!;
     if (member.kind !== "table") throw new Error("expected a table member");
     const table = member.table as { rows: { heightPx: number }[] };
-    // Projection has no browser canvas in Node; the painter repeats this
-    // layout with FontMetrics and grows both rows from cell content.
-    expect(table.rows.map((row) => row.heightPx)).toEqual([0, 0]);
+    expect(table.rows.every((row) => row.heightPx > 0)).toBe(true);
   });
 
   it("splits the frame over the walked grid when declared columns mismatch", () => {

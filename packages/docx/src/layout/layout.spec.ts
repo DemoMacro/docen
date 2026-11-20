@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import type { LayoutBlock } from "@docen/layout";
 import { flowBoxForPage } from "@docen/layout";
 import type {
