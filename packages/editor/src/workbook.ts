@@ -2748,8 +2748,37 @@ class DocenWorkbook extends FASTElement {
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (grid && this.activeSheet) {
       const metrics = this.#metricsOf(this.activeSheet);
-      grid.scrollTop = Math.max(0, metrics.rowY(this.#selected.row) - grid.clientHeight / 2);
-      grid.scrollLeft = Math.max(0, metrics.columnX(this.#selected.column) - grid.clientWidth / 2);
+      const bounds = this.#boundsOf(this.activeSheet);
+      const pane =
+        this.activeSheet.freezePanes?.state === "split" ? undefined : this.activeSheet.freezePanes;
+      const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
+      const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+      const scale = this.#zoom / 100;
+      if (frozenRows === 0) {
+        grid.scrollTop = Math.max(0, metrics.rowY(this.#selected.row) - grid.clientHeight / 2);
+      } else if (this.#selected.row > frozenRows) {
+        const frozenY = metrics.rowY(frozenRows + 1);
+        const viewportHeight = grid.clientHeight / scale;
+        const contentScrollY = Math.max(
+          0,
+          metrics.rowY(this.#selected.row) - frozenY - (viewportHeight - frozenY) / 2,
+        );
+        grid.scrollTop = (frozenY + contentScrollY) * scale;
+      }
+      if (frozenColumns === 0) {
+        grid.scrollLeft = Math.max(
+          0,
+          metrics.columnX(this.#selected.column) - grid.clientWidth / 2,
+        );
+      } else if (this.#selected.column > frozenColumns) {
+        const frozenX = metrics.columnX(frozenColumns + 1);
+        const viewportWidth = grid.clientWidth / scale;
+        const contentScrollX = Math.max(
+          0,
+          metrics.columnX(this.#selected.column) - frozenX - (viewportWidth - frozenX) / 2,
+        );
+        grid.scrollLeft = (frozenX + contentScrollX) * scale;
+      }
       this.#renderGrid(this.activeSheet);
     }
     this.#updateFormulaBar();
