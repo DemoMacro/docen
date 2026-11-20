@@ -1007,6 +1007,45 @@ class DocenWorkbook extends FASTElement {
         this.#updateSheetView("showRowColHeaders", this.#headings);
         this.#render();
         break;
+      case "page-margins":
+        if (detail.value === "normal" || detail.value === "narrow")
+          this.#updatePageLayout((sheet) => {
+            const narrow = detail.value === "narrow";
+            sheet.pageMargins = {
+              ...sheet.pageMargins,
+              left: narrow ? 0.25 : 0.7,
+              right: narrow ? 0.25 : 0.7,
+              top: 0.75,
+              bottom: 0.75,
+              header: 0.3,
+              footer: 0.3,
+            };
+          });
+        break;
+      case "page-orientation":
+        if (detail.value === "portrait" || detail.value === "landscape") {
+          const orientation = detail.value;
+          this.#updatePageLayout((sheet) => {
+            sheet.pageSetup = {
+              ...sheet.pageSetup,
+              pageSetupPresent: true,
+              orientation,
+            };
+          });
+        }
+        break;
+      case "page-size":
+        if (detail.value === "letter" || detail.value === "a4") {
+          const paperSize = detail.value === "letter" ? 1 : 9;
+          this.#updatePageLayout((sheet) => {
+            sheet.pageSetup = {
+              ...sheet.pageSetup,
+              pageSetupPresent: true,
+              paperSize,
+            };
+          });
+        }
+        break;
       case "zoom-in":
         this.#setZoom(this.#zoom + 10);
         break;
@@ -3977,6 +4016,26 @@ class DocenWorkbook extends FASTElement {
     this.#gridlines = view?.showGridLines ?? true;
     this.#headings = view?.showRowColHeaders ?? true;
     this.#zoom = Math.max(10, Math.min(500, Math.round(view?.zoomScale ?? 100)));
+  }
+
+  #updatePageLayout(mutator: (sheet: WorksheetOptions) => void): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const before = structuredClone(sheet);
+    mutator(sheet);
+    const after = structuredClone(sheet);
+    if (JSON.stringify(before) === JSON.stringify(after)) return;
+    this.#history.push({
+      kind: "worksheet",
+      sheet,
+      before,
+      after,
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
   }
 
   #updateSheetView<Key extends "showGridLines" | "showRowColHeaders" | "zoomScale">(

@@ -244,7 +244,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             event: "page-margins",
             icon: "margins",
             label: "Margins",
-            disabled: true,
             items: [
               { text: "Normal", value: "normal" },
               { text: "Narrow", value: "narrow" },
@@ -255,7 +254,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             event: "page-orientation",
             icon: "orientation",
             label: "Orientation",
-            disabled: true,
             items: [
               { text: "Portrait", value: "portrait" },
               { text: "Landscape", value: "landscape" },
@@ -266,7 +264,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
             event: "page-size",
             icon: "page-size",
             label: "Size",
-            disabled: true,
             items: [
               { text: "Letter", value: "letter" },
               { text: "A4", value: "a4" },

@@ -189,6 +189,38 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("writes worksheet page layout settings and includes them in history", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Print",
+          pageSetup: { pageSetupPresent: true, scale: 80 },
+          pageMargins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75 },
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const send = (event: string, value: string): void => {
+      root.dispatchEvent(new CustomEvent("command", { detail: { event, value } }));
+    };
+
+    send("page-margins", "narrow");
+    send("page-orientation", "landscape");
+    send("page-size", "a4");
+    expect(editor.getContent()?.worksheets?.[0]).toMatchObject({
+      pageMargins: { left: 0.25, right: 0.25, top: 0.75, bottom: 0.75 },
+      pageSetup: { pageSetupPresent: true, orientation: "landscape", paperSize: 9, scale: 80 },
+    });
+
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.pageSetup?.paperSize).toBeUndefined();
+    root.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.pageSetup?.paperSize).toBe(9);
+    editor.remove();
+  });
+
   it("keeps the drawing viewport bounded for cells at the sheet limits", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
