@@ -8,6 +8,50 @@ import { IDENTITY } from "./geometry";
 import { memberAt, memberByPath, offsetMemberByPath, childMembers } from "./walk";
 
 describe("group member transforms", () => {
+  it("hits nested members after the parent group scales child coordinates", () => {
+    const child: SlideChild = {
+      group: {
+        x: 0,
+        y: 0,
+        width: 400 * EMU_PER_PX,
+        height: 300 * EMU_PER_PX,
+        childOffsetX: 0,
+        childOffsetY: 0,
+        childExtentWidth: 200 * EMU_PER_PX,
+        childExtentHeight: 150 * EMU_PER_PX,
+        children: [
+          {
+            group: {
+              x: 50 * EMU_PER_PX,
+              y: 40 * EMU_PER_PX,
+              width: 100 * EMU_PER_PX,
+              height: 75 * EMU_PER_PX,
+              childOffsetX: 0,
+              childOffsetY: 0,
+              childExtentWidth: 100 * EMU_PER_PX,
+              childExtentHeight: 75 * EMU_PER_PX,
+              children: [
+                {
+                  shape: {
+                    x: 10 * EMU_PER_PX,
+                    y: 10 * EMU_PER_PX,
+                    width: 20 * EMU_PER_PX,
+                    height: 10 * EMU_PER_PX,
+                    properties: { geometry: "rect" },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    const projected = childMembers([child], IDENTITY, [])[0]!;
+    const center = { x: projected.x + projected.width / 2, y: projected.y + projected.height / 2 };
+
+    expect(memberAt(child, center.x, center.y)?.path).toEqual([0, 0]);
+  });
+
   it("keeps hit and move coordinates through nested rotated, mirrored groups", () => {
     const child: SlideChild = {
       group: {
