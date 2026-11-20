@@ -44,6 +44,7 @@ import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
 import {
   worksheetBackgroundSourceOf,
   worksheetDrawingBoxOf,
+  worksheetDrawingIntersectsViewport,
   worksheetConnectorVisualOf,
   worksheetPictureSourceOf,
   worksheetShapeVisualOf,
@@ -4448,6 +4449,7 @@ class DocenWorkbook extends FASTElement {
     );
     for (const drawing of drawings) {
       const box = worksheetDrawingBoxOf(drawing.options, drawingMetrics);
+      if (!worksheetDrawingIntersectsViewport(box, viewportWidth, viewportHeight)) continue;
       if (drawing.kind === "picture") {
         const src = worksheetPictureSourceOf(drawing.options);
         if (src)

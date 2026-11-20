@@ -4,6 +4,7 @@ import {
   worksheetBackgroundSourceOf,
   worksheetConnectorVisualOf,
   worksheetDrawingBoxOf,
+  worksheetDrawingIntersectsViewport,
   worksheetGroupVisualsOf,
   worksheetPictureSourceOf,
   worksheetShapeVisualOf,
@@ -51,6 +52,21 @@ describe("worksheet drawings", () => {
         metrics,
       ),
     ).toEqual({ x: 96, y: 48, width: 192, height: 96 });
+  });
+
+  it("keeps drawings that intersect the viewport and skips offscreen boxes", () => {
+    expect(
+      worksheetDrawingIntersectsViewport({ x: 95, y: 10, width: 20, height: 20 }, 100, 100),
+    ).toBe(true);
+    expect(
+      worksheetDrawingIntersectsViewport({ x: -20, y: 10, width: 20, height: 20 }, 100, 100),
+    ).toBe(true);
+    expect(
+      worksheetDrawingIntersectsViewport({ x: 101, y: 10, width: 20, height: 20 }, 100, 100),
+    ).toBe(false);
+    expect(
+      worksheetDrawingIntersectsViewport({ x: 10, y: -21, width: 20, height: 20 }, 100, 100),
+    ).toBe(false);
   });
 
   it("adds the editor headers to absolute worksheet coordinates", () => {

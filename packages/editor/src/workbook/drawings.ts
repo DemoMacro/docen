@@ -55,6 +55,14 @@ export interface WorksheetDrawingBox {
   height: number;
 }
 
+export function worksheetDrawingIntersectsViewport(
+  box: WorksheetDrawingBox,
+  width: number,
+  height: number,
+): boolean {
+  return box.x <= width && box.x + box.width >= 0 && box.y <= height && box.y + box.height >= 0;
+}
+
 export interface WorksheetShapeVisual {
   kind: "shape" | "connector";
   x: number;
