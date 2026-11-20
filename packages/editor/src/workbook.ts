@@ -284,7 +284,10 @@ const styles = css`
     min-height: 0;
   }
   docen-workspace {
+    flex: 1 1 auto;
     height: 100%;
+    min-width: 0;
+    min-height: 0;
   }
   docen-title-bar {
     --workbook-header-gap: 6px;
@@ -371,6 +374,12 @@ const styles = css`
     min-height: 0;
     outline: none;
   }
+  .canvas-viewport {
+    position: sticky;
+    top: 0;
+    left: 0;
+    overflow: hidden;
+  }
   .empty {
     display: grid;
     flex: 1 1 auto;
@@ -442,7 +451,9 @@ const template = html<DocenWorkbook>`
           />
         </div>
         <div class="grid-wrap" data-role="grid">
-          <div class="canvas-surface" data-role="canvas" tabindex="0" aria-label="Worksheet"></div>
+          <div class="canvas-surface" data-role="canvas" tabindex="0" aria-label="Worksheet">
+            <div class="canvas-viewport" data-role="canvas-viewport"></div>
+          </div>
         </div>
         <div class="sheets" data-role="sheets">
           <button type="button" data-action="add-sheet" aria-label="Add worksheet">+</button>
@@ -474,6 +485,7 @@ class DocenWorkbook extends FASTElement {
   #leaferLoading: Promise<void> | null = null;
   #canvasUnavailable = false;
   #scrollFrame: number | null = null;
+  #gridResizeObserver: ResizeObserver | null = null;
   #activeEditor: HTMLInputElement | null = null;
   #gridlines = true;
   #headings = true;
@@ -485,9 +497,12 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.addEventListener("command", this.#onCommand);
     this.shadowRoot?.addEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.addEventListener("change", this.#onChange);
-    this.shadowRoot
-      ?.querySelector<HTMLElement>('[data-role="grid"]')
-      ?.addEventListener("scroll", this.#onGridScroll);
+    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    grid?.addEventListener("scroll", this.#onGridScroll);
+    if (grid && typeof ResizeObserver === "function") {
+      this.#gridResizeObserver = new ResizeObserver(this.#onGridResize);
+      this.#gridResizeObserver.observe(grid);
+    }
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.addEventListener("pointerdown", this.#onCanvasPointerDown);
@@ -522,6 +537,8 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="grid"]')
       ?.removeEventListener("scroll", this.#onGridScroll);
+    this.#gridResizeObserver?.disconnect();
+    this.#gridResizeObserver = null;
     if (this.#scrollFrame !== null && typeof cancelAnimationFrame === "function")
       cancelAnimationFrame(this.#scrollFrame);
     this.#scrollFrame = null;
@@ -840,6 +857,10 @@ class DocenWorkbook extends FASTElement {
       this.#scrollFrame = null;
       if (this.activeSheet) this.#renderGrid(this.activeSheet);
     });
+  };
+
+  #onGridResize = (): void => {
+    if (this.activeSheet) this.#renderGrid(this.activeSheet);
   };
 
   #onKeyDown = (event: Event): void => {
@@ -1336,14 +1357,10 @@ class DocenWorkbook extends FASTElement {
     if (!sheet) {
       this.#app?.destroy();
       this.#app = null;
-      canvas.replaceChildren();
+      canvas.querySelector('[data-role="canvas-viewport"]')?.replaceChildren();
       canvas.style.zoom = "1";
       canvas.style.width = "100%";
       canvas.style.height = "100%";
-      return;
-    }
-    if (!this.#leafer) {
-      void this.#loadLeafer();
       return;
     }
     const bounds = this.#boundsOf(sheet);
@@ -1351,9 +1368,18 @@ class DocenWorkbook extends FASTElement {
     canvas.style.zoom = String(this.#zoom / 100);
     canvas.style.width = `${metrics.width}px`;
     canvas.style.height = `${metrics.height}px`;
+    const viewport = canvas.querySelector<HTMLElement>('[data-role="canvas-viewport"]');
+    if (!viewport) return;
+    const scale = this.#zoom / 100;
+    viewport.style.width = `${(grid.clientWidth > 0 ? grid.clientWidth : 800) / scale}px`;
+    viewport.style.height = `${(grid.clientHeight > 0 ? grid.clientHeight : 600) / scale}px`;
+    if (!this.#leafer) {
+      void this.#loadLeafer();
+      return;
+    }
     const { App, Image, Line, Rect, Text } = this.#leafer;
     this.#app ??= new App({
-      view: canvas,
+      view: viewport,
       fill: "#ffffff",
       tree: { type: "design" },
       move: { disabled: true },
@@ -1361,6 +1387,10 @@ class DocenWorkbook extends FASTElement {
     });
     const tree = this.#app.tree;
     tree.clear();
+    const scrollX = grid.scrollLeft / scale;
+    const scrollY = grid.scrollTop / scale;
+    tree.x = -scrollX;
+    tree.y = -scrollY;
     const width = metrics.width;
     const height = metrics.height;
     tree.add(new Rect({ width, height, fill: "#ffffff" }));
@@ -1376,7 +1406,6 @@ class DocenWorkbook extends FASTElement {
           hittable: false,
         }),
       );
-    const scale = this.#zoom / 100;
     const viewportWidth = (grid.clientWidth > 0 ? grid.clientWidth : 800) / scale;
     const viewportHeight = (grid.clientHeight > 0 ? grid.clientHeight : 600) / scale;
     const firstColumn = Math.max(
@@ -1441,8 +1470,8 @@ class DocenWorkbook extends FASTElement {
       if (column > 0 && columnWidth === 0) continue;
       tree.add(
         new Rect({
-          x,
-          y: 0,
+          x: x + (column === 0 ? scrollX : 0),
+          y: scrollY,
           width: columnWidth,
           height: metrics.headerHeight,
           fill: this.#headings ? "#f4f6f8" : "#ffffff",
@@ -1454,7 +1483,7 @@ class DocenWorkbook extends FASTElement {
         tree.add(
           new Text({
             x: x + 5,
-            y: 5,
+            y: scrollY + 5,
             text: columnToLetter(column),
             fill: "#5f6368",
             fontSize: 12,
@@ -1471,7 +1500,7 @@ class DocenWorkbook extends FASTElement {
       if (rowHeight === 0) continue;
       tree.add(
         new Rect({
-          x: 0,
+          x: scrollX,
           y,
           width: metrics.rowHeaderWidth,
           height: rowHeight,
@@ -1483,7 +1512,7 @@ class DocenWorkbook extends FASTElement {
       if (this.#headings)
         tree.add(
           new Text({
-            x: 5,
+            x: scrollX + 5,
             y: y + 5,
             text: String(row),
             fill: "#5f6368",

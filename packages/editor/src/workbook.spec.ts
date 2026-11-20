@@ -51,6 +51,26 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("keeps the drawing viewport bounded for cells at the sheet limits", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [{ rowNumber: 1_048_576, cells: [{ reference: "XFD1048576", value: "edge" }] }],
+        },
+      ],
+    });
+
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const viewport = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas-viewport"]');
+    expect(Number.parseFloat(canvas?.style.height ?? "0")).toBeGreaterThan(20_000_000);
+    expect(viewport?.style.width).toBe("800px");
+    expect(viewport?.style.height).toBe("600px");
+    editor.remove();
+  });
+
   it("routes shared ribbon commands to workbook actions", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
