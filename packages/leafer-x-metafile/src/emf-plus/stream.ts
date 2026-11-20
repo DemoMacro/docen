@@ -3,6 +3,18 @@ const META_ESCAPE = 0x0626;
 const WMFC_MAGIC = 0x43464d57; // "WMFC"
 const WMFC_CHUNK_HEADER = 34;
 
+/** Return true for a standalone EMF record stream. */
+export function isEmfStream(bytes: Uint8Array): boolean {
+  if (bytes.length < 88) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return (
+    view.getUint32(0, true) === 1 &&
+    view.getUint32(4, true) >= 88 &&
+    view.getUint32(4, true) <= bytes.length &&
+    view.getUint32(40, true) === 0x464d4520
+  );
+}
+
 /** Reassemble the nested EMF carried by the WMFC escape chunks, or undefined
  *  when the bytes are not such a WMF. */
 export function embeddedEmfStream(bytes: Uint8Array): Uint8Array | undefined {

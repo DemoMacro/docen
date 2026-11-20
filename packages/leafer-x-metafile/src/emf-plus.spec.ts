@@ -722,6 +722,31 @@ describe("emfPlusMembers", () => {
       expect(run.sizePx ?? 0).toBeGreaterThan(0);
     });
 
+    it("reads GDI text from a standalone EMF stream", () => {
+      const emf = emfCarrier([
+        extcreatefont(3, 24, 400, "微软雅黑"),
+        selectfont(3),
+        settextcolor("404040"),
+        exttextoutw("直接 EMF 文本", 10, 20),
+      ]);
+      const header = new DataView(emf.buffer);
+      header.setInt32(16, 100, true);
+      header.setInt32(20, 100, true);
+      header.setInt32(32, 2540, true);
+      header.setInt32(36, 2540, true);
+      const members = emfPlusMembers(emf, 400, 300);
+      expect(members).toBeDefined();
+      const box = members!.find((member) => member.kind === "textBox");
+      expect(box?.kind).toBe("textBox");
+      if (box?.kind !== "textBox") return;
+      expect(box.x).toBeCloseTo(40, 0);
+      expect(box.runs[0]).toMatchObject({
+        text: "直接 EMF 文本",
+        family: "微软雅黑",
+        color: "404040",
+      });
+    });
+
     it("threads Dx-run tracking into width and letter spacing", () => {
       // A tracked run: Dx advances above the natural 240 em — the difference
       // is real letter spacing, and the total advance is the Dx sum rather

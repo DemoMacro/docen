@@ -63,7 +63,6 @@ export function carrierDrafts(emf: Uint8Array, basis: Xform | undefined, depth: 
     }
     eo += size;
   }
-  if (parts.length === 0) return [];
   let plusLen = 0;
   for (const part of parts) plusLen += part.length;
   const plus = new Uint8Array(plusLen);

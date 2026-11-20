@@ -154,6 +154,7 @@ export function emfCarrier(comments: Uint8Array[]): Uint8Array {
   const head = new Uint8Array(100);
   new DataView(head.buffer).setUint32(0, 1, true); // EMR_HEADER
   new DataView(head.buffer).setUint32(4, head.length, true);
+  new DataView(head.buffer).setUint32(40, 0x464d4520, true); // EMF signature
   const eof = new Uint8Array(20);
   new DataView(eof.buffer).setUint32(0, 14, true); // EMR_EOF
   new DataView(eof.buffer).setUint32(4, eof.length, true);
