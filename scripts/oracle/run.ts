@@ -240,21 +240,6 @@ async function run(): Promise<void> {
     const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
     const packageReview = reviewOraclePackage(sourceBytes, source.format);
     if (packageReview.status !== "valid") {
-      reports.push({
-        id: source.id,
-        source: path.relative(SOURCE_ROOT, source.path),
-        format: source.format,
-        decision: packageReview.status === "encrypted" ? "encrypted" : "malformed",
-        oracleAgreement: 0,
-        wordVote: false,
-        wpsVote: false,
-        wordFailures: [],
-        wpsFailures: [],
-        corpusPackage: source.corpusPackage,
-        packageStatus: packageReview.status,
-        packageReason: packageReview.reason,
-        primaryPart: packageReview.primaryPart,
-      });
       continue;
     }
     validSources.push(source);
