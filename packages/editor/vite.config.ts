@@ -2,6 +2,34 @@ import { fileURLToPath, URL } from "node:url";
 
 import { defineConfig } from "vite-plus";
 
+const OFFICE_OPEN_PACKAGES = [
+  "@office-open/core",
+  "@office-open/docx",
+  "@office-open/formula",
+  "@office-open/pptx",
+  "@office-open/xlsx",
+  "office-open",
+] as const;
+
+function browserOfficeOpenPlugin(): {
+  name: string;
+  transform(code: string, id: string): string | undefined;
+} {
+  const nativeZlibImport =
+    /await import\(\[\s*["']node["']\s*,\s*["']zlib["']\s*\]\.join\(["']:["']\)\)/;
+  return {
+    name: "docen-browser-office-open",
+    transform(code, id) {
+      if (!id.includes("@office-open") && !id.includes("office-open")) return undefined;
+      if (!nativeZlibImport.test(code)) return undefined;
+      return code.replace(
+        /await import\(\[\s*["']node["']\s*,\s*["']zlib["']\s*\]\.join\(["']:["']\)\)/g,
+        "await Promise.resolve({})",
+      );
+    },
+  };
+}
+
 export default defineConfig({
   test: {
     setupFiles: ["test/setup.ts"],
@@ -51,6 +79,10 @@ export default defineConfig({
       "@docen/editor": fileURLToPath(new URL("./src/index.ts", import.meta.url)),
     },
   },
+  optimizeDeps: {
+    exclude: [...OFFICE_OPEN_PACKAGES],
+  },
+  plugins: [browserOfficeOpenPlugin()],
   // The production demo bundle (vp build) only picks up index.html by
   // default — every demo page must be listed as an input or it 404s once
   // the bundle is deployed.
