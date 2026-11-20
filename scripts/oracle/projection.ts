@@ -79,7 +79,7 @@ const IMPORT_MAP = {
     "@office-open/core/vector": "/node_modules/@office-open/core/dist/vector/index.mjs",
     "@office-open/core/theme": "/node_modules/@office-open/core/dist/theme/index.mjs",
     "@office-open/core/util": "/node_modules/@office-open/core/dist/util/index.mjs",
-    "@office-open/xml": "/node_modules/@office-open/xml/dist/index.mjs",
+    "@office-open/xml": "/packages/pptx/node_modules/@office-open/xml/dist/index.mjs",
     fflate: "/node_modules/fflate/esm/browser.js",
     "@office-open/docx": "/node_modules/@office-open/docx/dist/index.mjs",
     "@office-open/pptx": "/node_modules/@office-open/pptx/dist/index.mjs",
