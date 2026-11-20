@@ -247,6 +247,69 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("shrinks a matching table and filter range after removing duplicates", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          autoFilter: "A1:B4",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Name" },
+                { reference: "B1", value: "Value" },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A2", value: "Alice" },
+                { reference: "B2", value: 1 },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A3", value: "Alice" },
+                { reference: "B3", value: 1 },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A4", value: "Bob" },
+                { reference: "B4", value: 2 },
+              ],
+            },
+          ],
+          tables: [
+            {
+              id: 1,
+              name: "DataTable",
+              displayName: "DataTable",
+              ref: "A1:B4",
+              headerRowCount: 1,
+              columns: [
+                { id: 1, name: "Name" },
+                { id: 2, name: "Value" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "A1";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    root.dispatchEvent(new CustomEvent("command", { detail: { event: "remove-duplicates" } }));
+
+    expect(editor.getContent()?.worksheets?.[0]).toMatchObject({
+      autoFilter: "A1:B3",
+      tables: [{ ref: "A1:B3" }],
+    });
+    editor.remove();
+  });
+
   it("writes worksheet page layout settings and includes them in history", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

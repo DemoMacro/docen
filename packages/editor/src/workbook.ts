@@ -2603,9 +2603,9 @@ class DocenWorkbook extends FASTElement {
     });
     const seen = new Set<string>();
     const uniqueRows = sourceRows.filter((row) => {
-      const key = row.cells
-        .map((cell) => this.#displayOf(cell).trim().toLocaleLowerCase())
-        .join("\u001f");
+      const key = JSON.stringify(
+        row.cells.map((cell) => this.#displayOf(cell).trim().toLocaleLowerCase()),
+      );
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -2628,11 +2628,26 @@ class DocenWorkbook extends FASTElement {
             cell.formula = shiftFormula(cell.formula, targetRow - source.rowNumber, 0);
         }
         if (target) this.#restoreCell(target, cell);
-        else if (source && this.#entryOf(cell).trim() !== "") {
+        else if (source && Object.keys(cell).some((key) => key !== "reference")) {
           const created = this.#cellAt(sheet, targetRow, column);
           this.#restoreCell(created, cell);
         }
       }
+    }
+    const compactEnd = dataStart + uniqueRows.length - 1;
+    const compactReference = `${this.#referenceOf(selected.startRow, selected.startColumn)}:${this.#referenceOf(compactEnd, selected.endColumn)}`;
+    if (table) table.ref = compactReference;
+    const autoFilter = sheet.autoFilter;
+    const autoFilterReference = filterRangeOf(autoFilter);
+    if (
+      autoFilterReference &&
+      autoFilterReference.startRow === selected.startRow &&
+      autoFilterReference.endRow === selected.endRow &&
+      autoFilterReference.startColumn === selected.startColumn &&
+      autoFilterReference.endColumn === selected.endColumn
+    ) {
+      if (typeof autoFilter === "string") sheet.autoFilter = compactReference;
+      else if (autoFilter) sheet.autoFilter = { ...autoFilter, ref: compactReference };
     }
     const after = structuredClone(sheet);
     this.#history.push({
