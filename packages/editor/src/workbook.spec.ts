@@ -91,6 +91,8 @@ describe("DocenWorkbook", () => {
     const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     const nameBox = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    expect(Number.parseFloat(canvas?.style.width ?? "0")).toBeGreaterThan(810);
+    expect(Number.parseFloat(canvas?.style.height ?? "0")).toBeGreaterThan(420);
     Object.defineProperties(grid!, {
       scrollLeft: { configurable: true, get: () => 500, set: () => {} },
       scrollTop: { configurable: true, get: () => 300, set: () => {} },

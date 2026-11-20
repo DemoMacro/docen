@@ -1365,9 +1365,14 @@ class DocenWorkbook extends FASTElement {
     }
     const bounds = this.#boundsOf(sheet);
     const metrics = this.#metricsOf(sheet);
+    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
+    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
+    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenX = metrics.columnX(frozenColumns + 1);
+    const frozenY = metrics.rowY(frozenRows + 1);
     canvas.style.zoom = String(this.#zoom / 100);
-    canvas.style.width = `${metrics.width}px`;
-    canvas.style.height = `${metrics.height}px`;
+    canvas.style.width = `${metrics.width + (frozenColumns > 0 ? frozenX : 0)}px`;
+    canvas.style.height = `${metrics.height + (frozenRows > 0 ? frozenY : 0)}px`;
     const viewport = canvas.querySelector<HTMLElement>('[data-role="canvas-viewport"]');
     if (!viewport) return;
     const scale = this.#zoom / 100;
@@ -1387,13 +1392,10 @@ class DocenWorkbook extends FASTElement {
     });
     const tree = this.#app.tree;
     tree.clear();
+    if (frozenColumns > 0 && grid.scrollLeft < frozenX * scale) grid.scrollLeft = frozenX * scale;
+    if (frozenRows > 0 && grid.scrollTop < frozenY * scale) grid.scrollTop = frozenY * scale;
     const scrollX = grid.scrollLeft / scale;
     const scrollY = grid.scrollTop / scale;
-    const pane = sheet.freezePanes?.state === "split" ? undefined : sheet.freezePanes;
-    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
-    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
-    const frozenX = metrics.columnX(frozenColumns + 1);
-    const frozenY = metrics.rowY(frozenRows + 1);
     const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
     const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
     const width = metrics.width;
@@ -1471,8 +1473,14 @@ class DocenWorkbook extends FASTElement {
       renderColumns.add(range.startColumn);
       renderRows.add(range.startRow);
     }
-    const orderedColumns = [...renderColumns].sort((left, right) => left - right);
-    const orderedRows = [...renderRows].sort((left, right) => left - right);
+    const orderedColumns = [...renderColumns].sort(
+      (left, right) =>
+        Number(left === 0 || left <= frozenColumns) -
+          Number(right === 0 || right <= frozenColumns) || left - right,
+    );
+    const orderedRows = [...renderRows].sort(
+      (left, right) => Number(left <= frozenRows) - Number(right <= frozenRows) || left - right,
+    );
     for (const row of orderedRows) {
       const y = metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY);
       const rowHeight = metrics.rowHeight(row);
@@ -2416,12 +2424,10 @@ class DocenWorkbook extends FASTElement {
     const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
-    const scrollX =
-      frozenColumns === 0
-        ? grid.scrollLeft / scale
-        : Math.max(0, grid.scrollLeft / scale - frozenX);
-    const scrollY =
-      frozenRows === 0 ? grid.scrollTop / scale : Math.max(0, grid.scrollTop / scale - frozenY);
+    const paneScrollX = grid.scrollLeft / scale;
+    const paneScrollY = grid.scrollTop / scale;
+    const scrollX = frozenColumns === 0 ? paneScrollX : Math.max(0, paneScrollX - frozenX);
+    const scrollY = frozenRows === 0 ? paneScrollY : Math.max(0, paneScrollY - frozenY);
     const localX = (event.clientX - rect.left) / scale;
     const localY = (event.clientY - rect.top) / scale;
     const x = localX <= frozenX ? localX : localX + scrollX;
