@@ -1724,7 +1724,7 @@ class DocenWorkbook extends FASTElement {
     if (!(target instanceof HTMLInputElement)) return;
     if (event.key === "Enter" && event.ctrlKey) {
       event.preventDefault();
-      this.#writeCell(target.value);
+      this.#writeSelectedCells(target.value);
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -2889,6 +2889,75 @@ class DocenWorkbook extends FASTElement {
     });
     this.#redo = [];
     this.#discardCellEdit();
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #writeSelectedCells(entry: string): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const coordinates: { row: number; column: number }[] = [];
+    const seen = new Set<string>();
+    const bounds = this.#boundsOf(sheet);
+    for (const range of [this.#selectionRange(), ...this.#additionalSelections]) {
+      const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
+      const source =
+        area <= 10_000
+          ? Array.from({ length: area }, (_, index) => ({
+              row: range.startRow + Math.floor(index / (range.endColumn - range.startColumn + 1)),
+              column: range.startColumn + (index % (range.endColumn - range.startColumn + 1)),
+            }))
+          : this.#existingCellsInRange(sheet, range);
+      for (const coordinate of source) {
+        if (coordinate.row > bounds.rows || coordinate.column > bounds.columns) continue;
+        const key = `${coordinate.row}:${coordinate.column}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          coordinates.push(coordinate);
+        }
+      }
+    }
+    const entries: CellChangeEntry[] = [];
+    for (const coordinate of coordinates) {
+      const existing = this.#findCell(sheet, coordinate.row, coordinate.column);
+      if (!existing && entry.trim() === "") continue;
+      const rowsPresent = sheet.rows !== undefined;
+      const rowIndex = (sheet.rows ?? []).findIndex(
+        (row, index) => (row.rowNumber ?? index + 1) === coordinate.row,
+      );
+      const rowCreated = rowIndex < 0;
+      const cellsPresent = rowIndex >= 0 && sheet.rows![rowIndex]!.cells !== undefined;
+      const cell = existing ?? this.#cellAt(sheet, coordinate.row, coordinate.column);
+      const row = sheet.rows!.find(
+        (item, index) => (item.rowNumber ?? index + 1) === coordinate.row,
+      );
+      if (!row) continue;
+      const before = existing ? structuredClone(cell) : null;
+      const deltaRow = coordinate.row - this.#selected.row;
+      const deltaColumn = coordinate.column - this.#selected.column;
+      const targetEntry = entry.startsWith("=")
+        ? `=${shiftFormulaReferences(entry.slice(1), deltaRow, deltaColumn)}`
+        : entry;
+      this.#applyEntry(cell, targetEntry);
+      const after = structuredClone(cell);
+      if (before && JSON.stringify(before) === JSON.stringify(after)) continue;
+      entries.push({
+        sheet,
+        row,
+        cell,
+        before,
+        after,
+        rowCreated,
+        cellCreated: existing === undefined,
+        rowsPresent,
+        cellsPresent,
+      });
+    }
+    if (entries.length === 0) return;
+    this.#history.push({ kind: "cells", entries });
+    this.#redo = [];
+    this.#recalculate(true);
     this.#render();
     this.#dispatch("docen:change");
   }

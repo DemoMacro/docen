@@ -2086,6 +2086,26 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("fills a multi-cell selection with Ctrl+Enter", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+    name!.value = "A1:A2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "=ROW()";
+    formula!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows).toEqual([
+      { rowNumber: 1, cells: [{ reference: "A1", formula: "ROW()", value: 1 }] },
+      { rowNumber: 2, cells: [{ reference: "A2", formula: "ROW()", value: 2 }] },
+    ]);
+    editor.remove();
+  });
+
   it("does not treat ribbon controls as cell editing targets", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
