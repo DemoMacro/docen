@@ -961,6 +961,29 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("auto-fits row height to explicit wrapped lines", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [{ reference: "A1", value: "a\nb", style: { alignment: { wrapText: true } } }],
+            },
+          ],
+        },
+      ],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+
+    canvas?.dispatchEvent(new MouseEvent("dblclick", { clientX: 20, clientY: 39 }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.height).toBeGreaterThan(25);
+    editor.remove();
+  });
+
   it("keeps frozen rows and columns fixed and hit-testable while scrolling", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
