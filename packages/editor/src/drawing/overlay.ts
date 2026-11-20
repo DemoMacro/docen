@@ -25,11 +25,18 @@ export interface DrawingOverlayCallbacks {
   applyRotation?(delta: number): void;
 }
 
+export interface SelectionFrame {
+  box: Box;
+  rotation: number;
+}
+
 export class DrawingOverlay {
   readonly el: HTMLDivElement;
   #callbacks: DrawingOverlayCallbacks;
   #box: Box | null = null;
   #rotation = 0;
+  #selectionFrames: HTMLDivElement[] = [];
+  #selectionFrameData: SelectionFrame[] = [];
   #drag: { handle: HandleId; startX: number; startY: number; origin: Box } | null = null;
   #escCancel?: (e: KeyboardEvent) => void;
   #handles = new Map<HandleId, HTMLDivElement>();
@@ -100,9 +107,17 @@ export class DrawingOverlay {
 
   /** Show the frame over `box` (page-local px at scale 1), tilted by
    *  `rotation` degrees when the drawing is rotated. */
-  show(box: Box, rotation = 0): void {
+  show(
+    box: Box,
+    rotation = 0,
+    frames: readonly SelectionFrame[] = [],
+    rotationEnabled = true,
+  ): void {
     this.#box = box;
     this.#rotation = rotation;
+    this.#showSelectionFrames(frames);
+    const handle = this.el.querySelector<HTMLElement>('[data-handle="rot"]');
+    if (handle) handle.hidden = !rotationEnabled;
     this.el.style.display = "block";
     this.#place();
   }
@@ -131,6 +146,39 @@ export class DrawingOverlay {
     // rotate about the frame's center matches the painter's pivot, and the
     // handles ride along.
     this.el.style.transform = `rotate(${this.#rotation}deg)`;
+    this.#placeSelectionFrames();
+  }
+
+  #showSelectionFrames(frames: readonly SelectionFrame[]): void {
+    for (const frame of this.#selectionFrames) frame.remove();
+    this.#selectionFrameData = [...frames];
+    this.#selectionFrames = frames.map(({ rotation }) => {
+      const frame = document.createElement("div");
+      Object.assign(frame.style, {
+        position: "absolute",
+        boxSizing: "border-box",
+        border: "1px solid #2b7cd3",
+        transform: `rotate(${rotation}deg)`,
+        pointerEvents: "none",
+      } satisfies Partial<CSSStyleDeclaration>);
+      this.el.append(frame);
+      return frame;
+    });
+    this.#placeSelectionFrames();
+  }
+
+  #placeSelectionFrames(): void {
+    const box = this.#box;
+    if (!box) return;
+    const scale = this.#callbacks.scale();
+    this.#selectionFrames.forEach((frame, index) => {
+      const data = this.#selectionFrameData[index];
+      if (!data) return;
+      frame.style.left = `${(data.box.x - box.x) * scale}px`;
+      frame.style.top = `${(data.box.y - box.y) * scale}px`;
+      frame.style.width = `${data.box.width * scale}px`;
+      frame.style.height = `${data.box.height * scale}px`;
+    });
   }
 
   #onHandleDown(handle: HandleId, event: PointerEvent): void {

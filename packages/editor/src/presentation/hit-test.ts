@@ -181,6 +181,10 @@ function rotatable(child: SlideChild): boolean {
   return "shape" in child || "picture" in child || "group" in child;
 }
 
+export function canRotateChild(child: SlideChild): boolean {
+  return "line" in child || "connector" in child || rotatable(child);
+}
+
 /** The child's own spin in degrees (transform children only). */
 export function rotationOf(child: SlideChild): number {
   return transformOf(child)?.rotation ?? 0;

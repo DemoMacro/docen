@@ -63,7 +63,7 @@ import {
   ignoreSpellWord,
   spellSuggestions,
 } from "../document/spelling";
-import type { Box } from "../drawing/geometry";
+import { unionBox, type Box } from "../drawing/geometry";
 import { DrawingOverlay } from "../drawing/overlay";
 import { ShapeDrawer, type ShapeDrawRect } from "../drawing/shape-drawer";
 import {
@@ -126,6 +126,7 @@ import {
 } from "./commands";
 import { DeckHistory } from "./deck-history";
 import {
+  canRotateChild,
   captureGeometry,
   hitSlide,
   offsetChild,
@@ -138,6 +139,14 @@ import {
 import { MediaPlayer, type MediaPlayback } from "./media-player";
 import { TABLE_STYLE_IDS, tableDesignTab, tableLayoutTab } from "./ribbon";
 import { ANIMATION_PRESETS, presentationRibbonTabs, TRANSITION_PRESETS } from "./ribbon";
+import {
+  distributeSelectionBoxes,
+  groupInsertionIndex,
+  rangeSelection,
+  resizeSelectionBoxes,
+  toggleSelection,
+  unionSelectionBox,
+} from "./selection";
 import { findShowAnimationSource } from "./show-animation";
 import { hasVisibleSlideAfter, visibleSlideAt } from "./show-navigation";
 import { changedSlides, memberBatches } from "./slide-diff";
@@ -165,6 +174,22 @@ import "./i18n";
 
 const ZOOM_MIN = 10;
 const ZOOM_MAX = 500;
+
+function isRecord(value: unknown): value is Record<PropertyKey, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function restoreObject(target: object, snapshot: object): void {
+  for (const key of Reflect.ownKeys(target)) {
+    if (!Reflect.has(snapshot, key)) Reflect.deleteProperty(target, key);
+  }
+  for (const key of Reflect.ownKeys(snapshot)) {
+    const current = Reflect.get(target, key);
+    const next = Reflect.get(snapshot, key);
+    if (isRecord(current) && isRecord(next)) restoreObject(current, next);
+    else Reflect.set(target, key, structuredClone(next));
+  }
+}
 
 /** The drawing grid pitch: PowerPoint's 0.5" grid in slide px (96/inch). */
 const GRID_PITCH_PX = 48;
@@ -394,6 +419,7 @@ const WIRED_COMMANDS: ReadonlySet<string> = new Set([
   "bring-forward",
   "send-backward",
   "align-objects",
+  "drawing-group",
   "selection-pane",
   "gridlines",
   "find",
@@ -484,6 +510,8 @@ class DocenPresentation extends AddinHost {
   /** The selected object: the slide child, or — with `member` set — the
    *  group-nested member it descended into (child indexes under the group). */
   #selection: { slide: number; child: number; member?: number[] } | null = null;
+  #multiSelection: number[] | null = null;
+  #selectionAnchor: { slide: number; child: number } | null = null;
   /** Word's cross-cell selection for the selected table (grid row/col pairs;
    *  null collapses the selection to the cell next entered). */
   #tableSelection: TableSelectionRange | null = null;
@@ -646,6 +674,7 @@ class DocenPresentation extends AddinHost {
     this.#overlay = new DrawingOverlay({
       scale: () => this.#zoom / 100,
       applyBox: (box) => {
+        if ((this.#multiSelection?.length ?? 0) > 1) return this.#resizeSelection(box);
         const selection = this.#selection;
         const member = selection?.member;
         const group = member
@@ -658,6 +687,7 @@ class DocenPresentation extends AddinHost {
         );
       },
       applyOffset: (dx, dy) => {
+        if ((this.#multiSelection?.length ?? 0) > 1) return this.#offsetSelection(dx, dy);
         // The walk folds ancestor scales and spins into one inverse mapping.
         const selection = this.#selection;
         const member = selection?.member;
@@ -670,6 +700,7 @@ class DocenPresentation extends AddinHost {
         });
       },
       applyRotation: (delta) => {
+        if ((this.#multiSelection?.length ?? 0) > 1) return this.#rotateSelection(delta);
         this.#applyGesture((child) => rotateChild(child, delta));
       },
     });
@@ -815,6 +846,8 @@ class DocenPresentation extends AddinHost {
     this.#pres = null;
     this.#exitTextEditing(false);
     this.#selection = null;
+    this.#multiSelection = null;
+    this.#selectionAnchor = null;
     this.#history.clear();
     this.#overlay?.hide();
     this.removeAttribute("filename");
@@ -853,6 +886,8 @@ class DocenPresentation extends AddinHost {
     };
     this.#exitTextEditing(false);
     this.#selection = null;
+    this.#multiSelection = null;
+    this.#selectionAnchor = null;
     this.#history.clear();
     this.#notesSlideIndex = 0;
     // Transient dialogs hold closures over the previous deck's model — the
@@ -1130,6 +1165,7 @@ class DocenPresentation extends AddinHost {
       this.#reorderSelected(event.detail?.value === "front" ? "front" : "forward");
     else if (name === "send-back" || name === "send-backward")
       this.#reorderSelected(event.detail?.value === "back" ? "back" : "backward");
+    else if (name === "drawing-group" && event.detail?.value === "group") this.#groupSelection();
     else if (name === "gridlines") this.#toggleGridlines();
     else if (name === "find" || name === "replace") this.#findDialog()?.show();
     else if (name === "spell-check") this.#openSpellCheck();
@@ -1224,10 +1260,7 @@ class DocenPresentation extends AddinHost {
       "background-size",
       `${GRID_PITCH_PX * s}px ${GRID_PITCH_PX * s}px`,
     );
-    if (this.#selection) {
-      const hit = this.#selectedBox();
-      if (hit) this.#overlay?.refresh(hit.box, hit.rotation);
-    }
+    if (this.#selection) this.#syncSelectionOverlays();
   }
 
   // ── Slide strip ──────────────────────────────────────────────────────────
@@ -1352,9 +1385,15 @@ class DocenPresentation extends AddinHost {
         rotation: m.rotation,
       };
     }
-    const hit = slideHits({ children: this.#pres?.slides[sel.slide]?.children ?? [] }).find(
-      (h) => h.child === sel.child,
-    );
+    const hits = slideHits({ children: this.#presJson?.slides?.[sel.slide]?.children ?? [] });
+    if (this.#multiSelection && this.#multiSelection.length > 1) {
+      const selected = this.#multiSelection
+        .map((child) => hits.find((hit) => hit.child === child))
+        .filter((hit): hit is NonNullable<typeof hit> => Boolean(hit));
+      const box = unionSelectionBox(selected.map((hit) => hit.box));
+      return box ? { box: { ...box, y: box.y + stripY }, rotation: 0 } : null;
+    }
+    const hit = hits.find((h) => h.child === sel.child);
     if (!hit) return null;
     return {
       box: {
@@ -1389,19 +1428,49 @@ class DocenPresentation extends AddinHost {
   }
 
   /** Select a slide object (or clear). The frame shows the strip-space box. */
-  #select(sel: { slide: number; child: number; member?: number[] } | null): void {
+  #select(
+    sel: { slide: number; child: number; member?: number[] } | null,
+    multi?: number[],
+    anchor?: { slide: number; child: number } | null,
+  ): void {
     if (this.#textEditor) this.#exitTextEditing(true);
     this.#selection = sel;
+    this.#multiSelection = multi && multi.length > 1 ? [...multi] : null;
+    this.#selectionAnchor =
+      anchor === undefined ? (sel ? { slide: sel.slide, child: sel.child } : null) : anchor;
     this.#syncSelectionOverlays();
     this.#renderSelectionPane();
     this.#syncTextFormatControls();
     this.#syncContextTabs();
   }
 
+  #selectMany(
+    slide: number,
+    children: number[],
+    active = children.at(-1)!,
+    anchor: number | null = active,
+  ): void {
+    const selectable = new Set(
+      slideHits({ children: this.#presJson?.slides?.[slide]?.children ?? [] }).map(
+        (hit) => hit.child,
+      ),
+    );
+    const ordered = [...new Set(children)]
+      .filter((child) => selectable.has(child))
+      .sort((a, b) => a - b);
+    if (ordered.length === 0) return this.#select(null);
+    this.#select(
+      { slide, child: ordered.includes(active) ? active : ordered[0]! },
+      ordered,
+      anchor === null ? null : { slide, child: anchor },
+    );
+  }
+
   /** Keep exactly one selection surface alive: tables get Word's cell grips
    *  and highlights; every other drawing keeps the transform frame. */
   #syncSelectionOverlays(): void {
-    const table = this.#selection ? this.#tableMemberOf() : null;
+    const table =
+      this.#selection && (this.#multiSelection?.length ?? 0) < 2 ? this.#tableMemberOf() : null;
     if (table) {
       this.#tableOverlay?.show(table.member, this.#tableStripY(table.slide), this.#tableSelection);
       this.#overlay?.hide();
@@ -1411,8 +1480,29 @@ class DocenPresentation extends AddinHost {
     this.#tableSelection = null;
     this.#tableAnchor = null;
     const hit = this.#selection ? this.#selectedBox() : null;
-    if (hit) this.#overlay?.show(hit.box, hit.rotation);
-    else this.#overlay?.hide();
+    if (hit) {
+      const frames =
+        this.#multiSelection
+          ?.map((child) => {
+            const selected = slideHits({
+              children: this.#presJson?.slides?.[this.#selection!.slide]?.children ?? [],
+            }).find((entry) => entry.child === child);
+            return selected
+              ? {
+                  box: {
+                    ...selected.box,
+                    y: selected.box.y + this.#tableStripY(this.#selection!.slide),
+                  },
+                  rotation: selected.rotation,
+                }
+              : null;
+          })
+          .filter((frame): frame is NonNullable<typeof frame> => Boolean(frame)) ?? [];
+      const selected = this.#selectionChildren();
+      const rotationEnabled =
+        !selected || selected.indexes.every((index) => canRotateChild(selected.children[index]!));
+      this.#overlay?.show(hit.box, hit.rotation, frames, rotationEnabled);
+    } else this.#overlay?.hide();
   }
 
   /** The slide's top offset in the strip (slide-local y → overlay y). */
@@ -2463,6 +2553,133 @@ class DocenPresentation extends AddinHost {
     this.#select(sel);
   }
 
+  #selectionHits(): ReturnType<typeof slideHits> {
+    const selection = this.#selection;
+    if (!selection || selection.member) return [];
+    const hits = slideHits({ children: this.#presJson?.slides?.[selection.slide]?.children ?? [] });
+    return (this.#multiSelection ?? [selection.child])
+      .map((child) => hits.find((hit) => hit.child === child))
+      .filter((hit): hit is NonNullable<typeof hit> => Boolean(hit));
+  }
+
+  #selectionChildren(): { slide: number; children: SlideChild[]; indexes: number[] } | null {
+    const selection = this.#selection;
+    if (!selection || selection.member) return null;
+    const children = this.#presJson?.slides?.[selection.slide]?.children;
+    const indexes = this.#multiSelection ?? [selection.child];
+    if (!children || indexes.length < 2 || indexes.some((index) => !children[index])) return null;
+    return { slide: selection.slide, children, indexes };
+  }
+
+  #applyManyGesture(
+    edit: (child: SlideChild, hit: NonNullable<ReturnType<typeof slideHits>[number]>) => void,
+  ): void {
+    const selected = this.#selectionChildren();
+    const hits = this.#selectionHits();
+    if (!selected || hits.length !== selected.indexes.length) return;
+    const before = selected.indexes.map((index) => structuredClone(selected.children[index]!));
+    for (const hit of hits) edit(selected.children[hit.child]!, hit);
+    const after = selected.indexes.map((index) => structuredClone(selected.children[index]!));
+    const apply = (snapshot: SlideChild[]): void => {
+      selected.indexes.forEach((index, position) =>
+        restoreObject(selected.children[index]!, snapshot[position]!),
+      );
+      this.#select({ slide: selected.slide, child: selected.indexes[0]! }, selected.indexes);
+      this.#reproject(selected.slide);
+    };
+    this.#pushEdit({ undo: () => apply(before), redo: () => apply(after) });
+    this.#reproject(selected.slide);
+    this.#select({ slide: selected.slide, child: selected.indexes[0]! }, selected.indexes);
+  }
+
+  #offsetSelection(dx: number, dy: number): void {
+    this.#applyManyGesture((child) => offsetChild(child, dx, dy));
+  }
+
+  #resizeSelection(frame: Box): void {
+    const hits = this.#selectionHits();
+    const origin = unionSelectionBox(hits.map((hit) => hit.box));
+    if (!origin) return;
+    const target = this.#slideBoxOf(frame);
+    const next = resizeSelectionBoxes(
+      hits.map((hit) => hit.box),
+      origin,
+      target,
+    );
+    this.#applyManyGesture((child, hit) => {
+      const index = hits.findIndex((item) => item.child === hit.child);
+      const box = next[index];
+      if (box) resizeChild(child, box);
+    });
+  }
+
+  #rotateSelection(delta: number): void {
+    const hits = this.#selectionHits();
+    const selected = this.#selectionChildren();
+    const bounds = unionSelectionBox(hits.map((hit) => hit.box));
+    if (
+      !selected ||
+      !bounds ||
+      selected.indexes.some((index) => !canRotateChild(selected.children[index]!))
+    )
+      return;
+    const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    const radians = (delta * Math.PI) / 180;
+    this.#applyManyGesture((child, hit) => {
+      const old = { x: hit.box.x + hit.box.width / 2, y: hit.box.y + hit.box.height / 2 };
+      const dx = old.x - center.x;
+      const dy = old.y - center.y;
+      const next = {
+        x: center.x + dx * Math.cos(radians) - dy * Math.sin(radians),
+        y: center.y + dx * Math.sin(radians) + dy * Math.cos(radians),
+      };
+      offsetChild(child, next.x - old.x, next.y - old.y);
+      rotateChild(child, delta);
+    });
+  }
+
+  #groupSelection(): void {
+    const selected = this.#selectionChildren();
+    const hits = this.#selectionHits();
+    if (!selected || hits.length !== selected.indexes.length) return;
+    const boxes = hits.map((hit) => hit.box);
+    const bounds = unionBox(boxes);
+    const emu = (value: number): number => Math.max(1, Math.round(value * EMU_PER_PX));
+    const members = selected.indexes.map((index) => structuredClone(selected.children[index]!));
+    for (const member of members) offsetChild(member, -bounds.x, -bounds.y);
+    const group: SlideChild = {
+      group: {
+        x: emu(bounds.x),
+        y: emu(bounds.y),
+        width: emu(bounds.width),
+        height: emu(bounds.height),
+        childOffsetX: 0,
+        childOffsetY: 0,
+        childExtentWidth: emu(bounds.width),
+        childExtentHeight: emu(bounds.height),
+        children: members,
+      },
+    };
+    const before = [...selected.children];
+    const indexSet = new Set(selected.indexes);
+    const after = selected.children.filter((_, index) => !indexSet.has(index));
+    after.splice(groupInsertionIndex(selected.indexes), 0, group);
+    const groupIndex = after.indexOf(group);
+    const apply = (snapshot: SlideChild[], selection: number[]): void => {
+      selected.children.splice(0, selected.children.length, ...snapshot);
+      this.#select(
+        selection.length ? { slide: selected.slide, child: selection[0]! } : null,
+        selection,
+      );
+      this.#reproject(selected.slide);
+    };
+    this.#pushEdit({
+      undo: () => apply(before, selected.indexes),
+      redo: () => apply(after, [groupIndex]),
+    });
+    apply(after, [groupIndex]);
+  }
+
   #nudgeSelected(direction: "left" | "right" | "up" | "down", step: number): void {
     const selection = this.#selection;
     if (!selection || this.#tableSelection) return;
@@ -2472,6 +2689,8 @@ class DocenPresentation extends AddinHost {
     if (selection.member && (!group || !("group" in group))) return;
     const dx = direction === "left" ? -step : direction === "right" ? step : 0;
     const dy = direction === "up" ? -step : direction === "down" ? step : 0;
+    if ((this.#multiSelection?.length ?? 0) > 1 && !selection.member)
+      return this.#offsetSelection(dx, dy);
     this.#applyGesture((child) => {
       if (selection.member && group && "group" in group)
         offsetMemberByPath(group, selection.member, dx, dy);
@@ -2501,6 +2720,23 @@ class DocenPresentation extends AddinHost {
   /** Remove the selected object; undo re-splices the same child back. */
   #deleteSelected(): void {
     const sel = this.#selection;
+    const multi = this.#selectionChildren();
+    if (multi) {
+      const selected = new Set(multi.indexes);
+      const before = [...multi.children];
+      const after = before.filter((_, index) => !selected.has(index));
+      const apply = (children: SlideChild[], selection: number[]): void => {
+        multi.children.splice(0, multi.children.length, ...children);
+        this.#selectMany(multi.slide, selection);
+        this.#reproject(multi.slide);
+      };
+      this.#pushEdit({
+        undo: () => apply(before, multi.indexes),
+        redo: () => apply(after, []),
+      });
+      apply(after, []);
+      return;
+    }
     const selected = this.#selectedChildren();
     if (!sel || !selected) return;
     const { children, index } = selected;
@@ -2638,6 +2874,41 @@ class DocenPresentation extends AddinHost {
    *  absolute moves land at either end and relative moves step one neighbor.
    *  The selection address follows the moved object. */
   #reorderSelected(to: "front" | "back" | "forward" | "backward"): void {
+    const multi = this.#selectionChildren();
+    if (multi) {
+      const before = [...multi.children];
+      const selectedObjects = new Set(multi.indexes.map((index) => before[index]!));
+      const after = [...before];
+      if (to === "front" || to === "back") {
+        const moving = after.filter((child) => selectedObjects.has(child));
+        const remaining = after.filter((child) => !selectedObjects.has(child));
+        after.splice(
+          0,
+          after.length,
+          ...(to === "front" ? remaining.concat(moving) : moving.concat(remaining)),
+        );
+      } else if (to === "forward") {
+        for (let index = after.length - 2; index >= 0; index -= 1)
+          if (selectedObjects.has(after[index]!) && !selectedObjects.has(after[index + 1]!))
+            [after[index], after[index + 1]] = [after[index + 1]!, after[index]!];
+      } else {
+        for (let index = 1; index < after.length; index += 1)
+          if (selectedObjects.has(after[index]!) && !selectedObjects.has(after[index - 1]!))
+            [after[index - 1], after[index]] = [after[index]!, after[index - 1]!];
+      }
+      if (after.every((child, index) => child === before[index])) return;
+      const apply = (children: SlideChild[]): void => {
+        multi.children.splice(0, multi.children.length, ...children);
+        this.#selectMany(
+          multi.slide,
+          multi.indexes.map((index) => children.indexOf(before[index]!)),
+        );
+        this.#reproject(multi.slide);
+      };
+      this.#pushEdit({ undo: () => apply(before), redo: () => apply(after) });
+      apply(after);
+      return;
+    }
     const sel = this.#selection;
     const selected = this.#selectedChildren();
     if (!sel || !selected) return;
@@ -2684,6 +2955,8 @@ class DocenPresentation extends AddinHost {
    *  group-relative geometry, so they deliberately stay unsupported here. */
   #alignSelectedObject(value?: string): void {
     if (
+      value !== "horizontal" &&
+      value !== "vertical" &&
       value !== "left" &&
       value !== "center" &&
       value !== "right" &&
@@ -2694,6 +2967,46 @@ class DocenPresentation extends AddinHost {
       return;
     const sel = this.#selection;
     if (!sel || sel.member) return;
+    const multiple = this.#selectionChildren();
+    const hits = this.#selectionHits();
+    if (multiple && hits.length === multiple.indexes.length) {
+      if (value === "horizontal" || value === "vertical") {
+        const next = distributeSelectionBoxes(
+          hits.map((hit) => hit.box),
+          value,
+        );
+        if (!next) return;
+        this.#applyManyGesture((child, hit) => {
+          const index = hits.findIndex((entry) => entry.child === hit.child);
+          const box = next[index];
+          if (box) offsetChild(child, box.x - hit.box.x, box.y - hit.box.y);
+        });
+        return;
+      }
+      const bounds = unionSelectionBox(hits.map((hit) => hit.box));
+      if (!bounds) return;
+      this.#applyManyGesture((child, hit) => {
+        const dx =
+          value === "left"
+            ? bounds.x - hit.box.x
+            : value === "center"
+              ? bounds.x + (bounds.width - hit.box.width) / 2 - hit.box.x
+              : value === "right"
+                ? bounds.x + bounds.width - hit.box.width - hit.box.x
+                : 0;
+        const dy =
+          value === "top"
+            ? bounds.y - hit.box.y
+            : value === "middle"
+              ? bounds.y + (bounds.height - hit.box.height) / 2 - hit.box.y
+              : value === "bottom"
+                ? bounds.y + bounds.height - hit.box.height - hit.box.y
+                : 0;
+        offsetChild(child, dx, dy);
+      });
+      return;
+    }
+    if (value === "horizontal" || value === "vertical") return;
     const slide = this.#presJson?.slides?.[sel.slide];
     const child = this.#selectedChild();
     const pres = this.#pres;
@@ -4781,8 +5094,9 @@ class DocenPresentation extends AddinHost {
       const member = path.join(".");
       const active =
         this.#selection?.slide === slide &&
-        this.#selection.child === root &&
-        pathsEqual(this.#selection.member ?? [], path);
+        (path.length === 0
+          ? (this.#multiSelection?.includes(root) ?? this.#selection.child === root)
+          : this.#selection.child === root && pathsEqual(this.#selection.member ?? [], path));
       const indent = `style="padding-inline-start:${16 + path.length * 18}px"`;
       const memberAttr = path.length > 0 ? ` data-member="${member}"` : "";
       const html = `<div class="select-row" data-child="${root}"${memberAttr} data-hidden="${hidden}"${active ? ' data-active="true"' : ""}${indent}><button class="select-eye" data-eye="${root}"${memberAttr}>${hidden ? "○" : "●"}</button><span class="select-name">${escapeHtml(label)}</span></div>`;
@@ -4891,11 +5205,18 @@ class DocenPresentation extends AddinHost {
     const row = target.closest<HTMLElement>("[data-child]");
     if (!row) return;
     const slide = this.#activeSlideIndex();
-    this.#select({
-      slide,
-      child: Number(row.dataset.child),
-      ...(row.dataset.member ? { member: this.#pathOf(row)! } : {}),
-    });
+    const child = Number(row.dataset.child);
+    const member = this.#pathOf(row);
+    if ((!member && (event as MouseEvent).ctrlKey) || (!member && (event as MouseEvent).metaKey)) {
+      const current =
+        this.#selection?.slide === slide ? (this.#multiSelection ?? [this.#selection.child]) : [];
+      this.#selectMany(slide, toggleSelection(current, child), child);
+    } else if (!member && (event as MouseEvent).shiftKey) {
+      const anchor = this.#selectionAnchor?.slide === slide ? this.#selectionAnchor.child : child;
+      this.#selectMany(slide, rangeSelection(anchor, child), child, anchor);
+    } else {
+      this.#select({ slide, child, ...(member ? { member } : {}) });
+    }
     this.#revealSlide(slide);
   };
 
@@ -5984,8 +6305,7 @@ class DocenPresentation extends AddinHost {
     const hits = slideHits(this.#selectableSlide(slideIndex) ?? {});
     for (let index = hits.length - 1; index >= 0; index -= 1) {
       const hit = hits[index]!;
-      const box = hit.box;
-      if (x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height) continue;
+      if (hitSlide([hit], x, y) !== hit.child) continue;
       const child = this.#pres?.slides[slideIndex]?.children?.[hit.child];
       if (
         child &&
@@ -6080,6 +6400,25 @@ class DocenPresentation extends AddinHost {
       return;
     }
     const child = this.#hitChildAt(point.slide, point.x, point.y);
+    const sourceChild = presJson.slides?.[point.slide]?.children?.[child];
+    const extend = event.ctrlKey || event.metaKey;
+    if (!this.#textEditor && child >= 0 && sourceChild && (extend || event.shiftKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (extend) {
+        const current =
+          this.#selection?.slide === point.slide
+            ? (this.#multiSelection ?? [this.#selection.child])
+            : [];
+        const next = toggleSelection(current, child);
+        this.#selectMany(point.slide, next, child);
+      } else {
+        const anchor =
+          this.#selectionAnchor?.slide === point.slide ? this.#selectionAnchor.child : child;
+        this.#selectMany(point.slide, rangeSelection(anchor, child), child, anchor);
+      }
+      return;
+    }
     // A press outside the object under edit leaves the edit (Word's rule);
     // one inside just moves the caret — the textarea keeps the session. In a
     // table edit a press on another cell of the same table hops there.
@@ -6118,7 +6457,7 @@ class DocenPresentation extends AddinHost {
     const nested = target && "group" in target ? memberAt(target, point.x, point.y) : null;
     const nestedLeaf = nested && this.#childAt(target!, nested.path);
     const tableLeaf = target && "table" in target ? target : nestedLeaf;
-    if (tableLeaf && "table" in tableLeaf) {
+    if (tableLeaf && "table" in tableLeaf && (this.#multiSelection?.length ?? 0) < 2) {
       this.#select({
         slide: point.slide,
         child,
@@ -6147,6 +6486,12 @@ class DocenPresentation extends AddinHost {
       return;
     }
     const sameObject = this.#selection?.slide === point.slide && this.#selection.child === child;
+    if (
+      this.#multiSelection?.includes(child) &&
+      this.#selection?.slide === point.slide &&
+      !this.#selection.member
+    )
+      return this.#overlay?.beginMove(event.clientX, event.clientY);
     // The selected group: a press on a member descends into it (PowerPoint's
     // second click); a member press selects or drags, a press on empty group
     // canvas falls back to the group itself.
@@ -6237,6 +6582,10 @@ class DocenPresentation extends AddinHost {
     }
     if (event.key === "Escape" && this.#drawTool) return this.#armDrawTool("select");
     if (event.key === "Escape" && this.#selection) {
+      if ((this.#multiSelection?.length ?? 0) > 1) {
+        this.#select({ slide: this.#selection.slide, child: this.#selection.child });
+        return;
+      }
       // A member selection climbs back to its group before leaving it.
       if (this.#selection.member) {
         this.#selection = { slide: this.#selection.slide, child: this.#selection.child };

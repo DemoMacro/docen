@@ -493,12 +493,10 @@ export function tableLayoutTab(): RibbonTab {
                 {
                   text: "ppt.ribbon.cmd.distribute-horizontal",
                   value: "horizontal",
-                  disabled: true,
                 },
                 {
                   text: "ppt.ribbon.cmd.distribute-vertical",
                   value: "vertical",
-                  disabled: true,
                 },
               ],
             },
