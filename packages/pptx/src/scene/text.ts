@@ -326,9 +326,16 @@ function runStyle(
   // reads the bare-string/flat-color shapes and would drop every parsed run.
   const fillContext = { themeColors: context.themeColors, colorMapping: context.colorMapping };
   const paint = shapeFillOf(rp?.fill ?? defaults?.fill, 0, 0, fillContext).fill;
-  const color = typeof paint === "string" ? paint.replace("#", "") : undefined;
+  const hyperlinkSlot = context.colorMapping?.hyperlink ?? "hyperlink";
+  const color =
+    typeof paint === "string"
+      ? paint.replace("#", "")
+      : rp?.hyperlink || defaults?.hyperlink
+        ? (context.themeColors?.[hyperlinkSlot] ?? "467886")
+        : undefined;
   const size = rp?.size ?? defaults?.size;
-  const underline = rp?.underline ?? defaults?.underline;
+  const hyperlink = rp?.hyperlink ?? defaults?.hyperlink;
+  const underline = rp?.underline ?? defaults?.underline ?? (hyperlink ? "single" : undefined);
   return {
     family: family ?? context.themeFonts?.minor?.latin ?? DEFAULT_FAMILY,
     sizePx: size != null ? ptToPx(size) : DEFAULT_SIZE_PX,

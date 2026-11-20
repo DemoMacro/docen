@@ -155,11 +155,12 @@ function tableContextOf(
   const scheme = { ...master?.theme?.colorScheme, ...themeOverride?.colorScheme };
   const fontScheme = mergeFontSchemes(master?.theme?.fontScheme, themeOverride?.fontScheme);
   const formatScheme = mergeFormatSchemes(master?.theme?.formatScheme, themeOverride?.formatScheme);
+  const themeColorSlots = [...SCHEME_SLOTS, "hyperlink", "followedHyperlink"] as const;
   const themeColors: ThemeColors | undefined = scheme
     ? Object.fromEntries(
-        SCHEME_SLOTS.map((key) => [key, themeColorOf(scheme[key])] as const).filter(
-          (entry): entry is [(typeof SCHEME_SLOTS)[number], string] => entry[1] !== undefined,
-        ),
+        themeColorSlots
+          .map((key) => [key, themeColorOf(scheme[key])] as const)
+          .filter((entry): entry is [keyof ThemeColors, string] => entry[1] !== undefined),
       )
     : undefined;
   const themeFonts = themeFontsOf(fontScheme);
