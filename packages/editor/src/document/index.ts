@@ -91,18 +91,18 @@ import {
   type StorySlot,
 } from "./canvas/edit-bridge";
 import { deepEq, dirtyPagesOf } from "./canvas/page-eq";
-// Side-effect: register the document-specific UI components moved out of the
-// shared ui/ barrel — <docen-format-pane> (properties fallback),
-// <docen-outline> (navigation Headings tab), <docen-styles-pane> (Styles).
-import "./components/format-pane";
-import "./components/outline";
-import "./components/styles-pane";
 import {
   CanvasStage,
   type CanvasStageSection,
   type LaidFurnitureSection,
   layFurnitureSections,
 } from "./canvas/stage";
+// Side-effect: register the document-specific UI components moved out of the
+// shared ui/ barrel — <docen-format-pane> (properties fallback),
+// <docen-outline> (navigation Headings tab), <docen-styles-pane> (Styles).
+import "./components/format-pane";
+import "./components/outline";
+import "./components/styles-pane";
 import { documentStyles, documentTemplate, escapeHtml } from "./chrome";
 import { ClipboardCommands } from "./commands/clipboard";
 import { CommentsCommands } from "./commands/comments";
@@ -117,9 +117,9 @@ import { SpellingCommands } from "./commands/spelling";
 import type { StylesInspectorData, StylesPaneState } from "./components/styles-pane";
 import type { CrossReferenceTarget } from "./cross-reference";
 import { pagesToPdf } from "./export-pdf";
+import type { ModifyStylePatch, ParagraphDialogPatch } from "./extensions/commands";
 // Side-effect import: registers the ribbon/header translation tables.
 import "./i18n";
-import type { ModifyStylePatch, ParagraphDialogPatch } from "./extensions/commands";
 import {
   chartMenuValueOf,
   floatingDrawingAt,
@@ -136,6 +136,7 @@ import { collectRevisions } from "./extensions/track-changes";
 import { liveFieldResolver, resolvePageFieldsBounded } from "./field-resolve";
 import { customPropertiesOf, finiteNumber, type FieldContext, type FieldFrame } from "./fields";
 import { LOCAL_HANDLED, READONLY_LIVE, SAVE_FORMATS, detectOpenFormat } from "./file-formats";
+import { insertMathSymbol } from "./math";
 import { pageNumberInlinePreset, pageNumberStoryPreset } from "./page-number";
 import { mergeSectionProperties } from "./page-setup";
 import { compressPictureSrc, pickTransparentColor, type CropRect } from "./pixels";
@@ -4461,21 +4462,13 @@ class DocenDocument extends AddinHost<Editor> {
       editor.commands.insertContent(char);
       return;
     }
-    // A caret inserts at its edge; a NodeSelection appends after the atom
-    // (the formula stays put). The atom shifts by the glyph when the insert
-    // lands before it — aim the selection back accordingly.
-    const onAtom = editor.state.selection instanceof NodeSelection;
-    const insertAt = onAtom ? touching.pos + touching.node.nodeSize : editor.state.selection.from;
-    const backAt = insertAt <= touching.pos ? touching.pos + char.length : touching.pos;
-    const tr = editor.state.tr.insertText(
-      char,
-      insertAt,
-      onAtom ? insertAt : editor.state.selection.to,
-    );
-    const $back = tr.doc.resolve(backAt);
-    if ($back.nodeAfter?.type.name === "inlinePassthrough") {
-      tr.setSelection(NodeSelection.create(tr.doc, backAt));
-    }
+    const data = insertMathSymbol(String(touching.node.attrs.data ?? "{}"), char);
+    if (!data) return;
+    const tr = editor.state.tr.setNodeMarkup(touching.pos, undefined, {
+      ...touching.node.attrs,
+      data,
+    });
+    tr.setSelection(NodeSelection.create(tr.doc, touching.pos));
     editor.view.dispatch(tr.scrollIntoView());
   }
 

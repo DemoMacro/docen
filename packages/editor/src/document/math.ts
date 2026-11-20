@@ -1,0 +1,34 @@
+type JsonObject = Record<string, unknown>;
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function fillEmptySlot(value: unknown, text: string): boolean {
+  if (Array.isArray(value)) {
+    for (const child of value) if (fillEmptySlot(child, text)) return true;
+    return false;
+  }
+  if (!isObject(value)) return false;
+  if (typeof value.text === "string" && value.text.length === 0) {
+    value.text = text;
+    return true;
+  }
+  for (const child of Object.values(value)) if (fillEmptySlot(child, text)) return true;
+  return false;
+}
+
+export function insertMathSymbol(data: string, symbol: string): string | null {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (!isObject(payload) || !isObject(payload.math)) return null;
+  const math = payload.math;
+  const children = Array.isArray(math.children) ? math.children : [];
+  if (!fillEmptySlot(children, symbol)) children.push({ text: symbol });
+  math.children = children;
+  return JSON.stringify(payload);
+}

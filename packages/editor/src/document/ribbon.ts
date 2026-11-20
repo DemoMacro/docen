@@ -785,7 +785,7 @@ const paragraphSpacingItems = (): string =>
 
 /** The Equation menu: the common OMML structures as empty-argument templates
  *  (Word's equation tool's frequent structures) — the canvas paints each as a
- *  dashed placeholder slot until the math layout engine lands. */
+ *  structured equation atom with empty slots for symbol insertion. */
 const equationItems = (): string =>
   JSON.stringify([
     { text: opt("equation-fraction"), value: "fraction" },
