@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 
-import { flattenCommands } from "./command-search";
+import { availableCommands, disabledRibbonEvents, flattenCommands } from "./command-search";
 
 describe("flattenCommands", () => {
   it("includes menu choices but not their non-action parent controls", () => {
@@ -38,5 +38,42 @@ describe("flattenCommands", () => {
       { label: "Ellipse", event: "insert-shape", value: "ellipse" },
       { label: "Save", event: "save", value: undefined },
     ]);
+  });
+
+  it("can remove commands disabled by the live host state", () => {
+    const commands = flattenCommands(
+      [
+        {
+          id: "home",
+          label: "Home",
+          groups: [
+            {
+              id: "actions",
+              label: "Actions",
+              controls: [
+                { type: "button", event: "available", label: "Available" },
+                { type: "button", event: "disabled", label: "Disabled" },
+              ],
+            },
+          ],
+        },
+      ],
+      null,
+    );
+
+    expect(availableCommands(commands, new Set(["disabled"])).map(({ event }) => event)).toEqual([
+      "available",
+    ]);
+  });
+
+  it("keeps an event available while any ribbon control for it is enabled", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <button event="shared" disabled></button>
+      <button event="shared"></button>
+      <button event="disabled" disabled></button>
+    `;
+
+    expect(disabledRibbonEvents(root)).toEqual(["disabled"]);
   });
 });

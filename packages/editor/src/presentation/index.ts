@@ -77,6 +77,7 @@ import {
   t,
 } from "../ui";
 import { buildContextualTab, renderRibbonFromSchema } from "../ui/components/ribbon/render";
+import { syncCommandSearchAvailability } from "../ui/components/workspace/command-search";
 import type { LinkValues } from "../ui/components/workspace/link-dialog";
 import { escapeHtml, presentationStyles, presentationTemplate } from "./chrome";
 import {
@@ -1040,6 +1041,7 @@ class DocenPresentation extends AddinHost {
       if (!event || wired.has(event)) continue;
       el.setAttribute("disabled", "");
     }
+    if (this.shadowRoot) syncCommandSearchAvailability(this.shadowRoot);
   }
 
   /** PowerPoint's contextual table tabs: append/remove only when the selection

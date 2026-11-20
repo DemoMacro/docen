@@ -37,6 +37,7 @@ import "./ui/components/ribbon/ribbon-panel";
 import { wordWildcardToRegExp } from "./search/wildcard";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
 import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
+import { syncCommandSearchAvailability } from "./ui/components/workspace/command-search";
 import type { CommentCard } from "./ui/components/workspace/comments-pane";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
 import { registerComponents } from "./ui/registry";
@@ -4288,6 +4289,7 @@ class DocenWorkbook extends FASTElement {
       'docen-ribbon-checkbox[event="headings"]',
     ))
       control.toggleAttribute("checked", this.#headings);
+    syncCommandSearchAvailability(root);
   }
 
   #renderGrid(sheet: WorksheetOptions | null): void {

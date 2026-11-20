@@ -73,6 +73,7 @@ import {
   type RibbonTab,
 } from "../ui";
 import { buildContextualTab, renderRibbonFromSchema } from "../ui/components/ribbon/render";
+import { syncCommandSearchAvailability } from "../ui/components/workspace/command-search";
 import type { DrawingPropertiesState } from "../ui/components/workspace/drawing-properties-dialog";
 import type { FontDialogPatch } from "../ui/components/workspace/font-dialog";
 import { proofingLanguageName } from "../ui/components/workspace/language-dialog";
@@ -3476,13 +3477,20 @@ class DocenDocument extends AddinHost<Editor> {
   #syncArrangeGreying(): void {
     const ribbon = this.shadowRoot?.querySelector("docen-ribbon");
     const editor = this.#activeEditor();
-    if (!ribbon || !editor) return;
+    if (!ribbon) return;
+    if (!editor) {
+      if (this.shadowRoot) syncCommandSearchAvailability(this.shadowRoot);
+      return;
+    }
     const state = editor.state;
     const floating = floatingDrawingAt(state) != null;
     const inlineImage = !floating && inlineImageAt(state) != null;
     const inlineDrawing = !floating && !inlineImage && inlineDrawingAt(state) != null;
     const key = `${floating ? "f" : ""}${inlineImage ? "i" : ""}${inlineDrawing ? "d" : ""}`;
-    if (key === this.#arrangeGrey) return;
+    if (key === this.#arrangeGrey) {
+      if (this.shadowRoot) syncCommandSearchAvailability(this.shadowRoot);
+      return;
+    }
     this.#arrangeGrey = key;
     for (const el of ribbon.querySelectorAll<HTMLElement>(
       "docen-ribbon-button[event], docen-ribbon-menu[event], docen-ribbon-split-button[event]",
@@ -3499,6 +3507,7 @@ class DocenDocument extends AddinHost<Editor> {
       if (live == null) continue;
       el.toggleAttribute("disabled", !live);
     }
+    if (this.shadowRoot) syncCommandSearchAvailability(this.shadowRoot);
   }
 
   /** Re-stamp the Home tab's format toggles (Bold/Italic/…/alignment) against

@@ -74,6 +74,32 @@ export function flattenCommands(tabs: readonly RibbonTab[], scope: Element | nul
   return out;
 }
 
+export function availableCommands(
+  commands: readonly CommandItem[],
+  disabledEvents: ReadonlySet<string>,
+): CommandItem[] {
+  return commands.filter((command) => !disabledEvents.has(command.event));
+}
+
+export function disabledRibbonEvents(root: ParentNode): string[] {
+  const enabled = new Map<string, boolean>();
+  for (const control of root.querySelectorAll<HTMLElement>("[event]")) {
+    const event = control.getAttribute("event");
+    if (!event) continue;
+    enabled.set(event, (enabled.get(event) ?? false) || !control.hasAttribute("disabled"));
+  }
+  return [...enabled].flatMap(([event, isEnabled]) => (isEnabled ? [] : [event]));
+}
+
+export function syncCommandSearchAvailability(root: ParentNode): void {
+  const search = root.querySelector<
+    HTMLElement & {
+      setDisabledEvents?(events: readonly string[]): void;
+    }
+  >("docen-command-search");
+  search?.setDisabledEvents?.(disabledRibbonEvents(root));
+}
+
 /** Case-insensitive substring filter on label + tab. Empty query returns the
  *  first MAX_RESULTS (Office shows top commands on focus, before any typing). */
 function filterCommands(all: readonly CommandItem[], query: string): CommandItem[] {
@@ -181,6 +207,8 @@ class DocenCommandSearch extends FASTElement {
   @observable placeholderText = "";
 
   #commands: CommandItem[] = [];
+  #allCommands: CommandItem[] = [];
+  #disabledEvents = new Set<string>();
   #results: CommandItem[] = [];
   #activeIndex = -1;
   #unsubscribe?: () => void;
@@ -193,7 +221,16 @@ class DocenCommandSearch extends FASTElement {
    *  this on lang change, so the list re-translates with the new locale.
    *  Re-runs the active filter so a schema change mid-typing stays consistent. */
   setTabs(tabs: readonly RibbonTab[], scope: Element | null = this): void {
-    this.#commands = flattenCommands(tabs, scope);
+    this.#allCommands = flattenCommands(tabs, scope);
+    this.#commands = this.#availableCommands();
+    if (this.#isOpen()) this.#runFilter(this.#query());
+  }
+
+  /** Keep command search in step with controls whose availability depends on
+   *  the live editor selection rather than the static ribbon schema. */
+  setDisabledEvents(events: readonly string[]): void {
+    this.#disabledEvents = new Set(events);
+    this.#commands = this.#availableCommands();
     if (this.#isOpen()) this.#runFilter(this.#query());
   }
 
@@ -239,6 +276,10 @@ class DocenCommandSearch extends FASTElement {
 
   #query(): string {
     return this.#innerInput()?.value ?? "";
+  }
+
+  #availableCommands(): CommandItem[] {
+    return availableCommands(this.#allCommands, this.#disabledEvents);
   }
 
   #isOpen(): boolean {
