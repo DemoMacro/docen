@@ -3399,6 +3399,42 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("does not treat split coordinates as frozen rows or columns", () => {
+    const content = {
+      worksheets: [
+        {
+          name: "Split",
+          freezePanes: { row: 200, col: 200, state: "split" as const },
+          rows: [{ rowNumber: 100, cells: [{ reference: "A100", value: "value" }] }],
+        },
+      ],
+    };
+    const splitEditor = new DocenWorkbook();
+    const regularEditor = new DocenWorkbook();
+    document.body.append(splitEditor, regularEditor);
+    try {
+      splitEditor.setContent(content);
+      regularEditor.setContent({
+        worksheets: [
+          {
+            name: "Split",
+            rows: [{ rowNumber: 100, cells: [{ reference: "A100", value: "value" }] }],
+          },
+        ],
+      });
+
+      const splitCanvas =
+        splitEditor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+      const regularCanvas =
+        regularEditor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+      expect(splitCanvas?.style.width).toBe(regularCanvas?.style.width);
+      expect(splitCanvas?.style.height).toBe(regularCanvas?.style.height);
+    } finally {
+      splitEditor.remove();
+      regularEditor.remove();
+    }
+  });
+
   it("renders sparse cells at the worksheet limit without walking the full grid", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

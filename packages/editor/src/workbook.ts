@@ -174,6 +174,18 @@ const MAX_COLUMN_SIZE = 1_800;
 const MIN_ROW_SIZE = 12;
 const MAX_ROW_SIZE = 545;
 
+function frozenPaneOf(
+  sheet: WorksheetOptions,
+  bounds: { rows: number; columns: number },
+): { rows: number; columns: number } {
+  const pane = sheet.freezePanes;
+  if (pane?.split === true || pane?.state === "split") return { rows: 0, columns: 0 };
+  return {
+    rows: Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0))),
+    columns: Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0))),
+  };
+}
+
 interface CellEdit {
   kind: "cell";
   sheet: WorksheetOptions;
@@ -1989,9 +2001,9 @@ class DocenWorkbook extends FASTElement {
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes;
-    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
-    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenPane = frozenPaneOf(sheet, bounds);
+    const frozenRows = frozenPane.rows;
+    const frozenColumns = frozenPane.columns;
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
     const scrollX = this.#scrollOffset(
@@ -2486,9 +2498,9 @@ class DocenWorkbook extends FASTElement {
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes;
-    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
-    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenPane = frozenPaneOf(sheet, bounds);
+    const frozenRows = frozenPane.rows;
+    const frozenColumns = frozenPane.columns;
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
     const canvasWidth = metrics.width + (frozenColumns > 0 ? frozenX : 0);
@@ -4145,9 +4157,9 @@ class DocenWorkbook extends FASTElement {
     }
     const bounds = this.#boundsOf(sheet);
     const metrics = this.#metricsOf(sheet);
-    const pane = sheet.freezePanes;
-    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
-    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenPane = frozenPaneOf(sheet, bounds);
+    const frozenRows = frozenPane.rows;
+    const frozenColumns = frozenPane.columns;
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
     canvas.style.zoom = String(this.#zoom / 100);
@@ -5385,9 +5397,9 @@ class DocenWorkbook extends FASTElement {
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes;
-    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
-    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenPane = frozenPaneOf(sheet, bounds);
+    const frozenRows = frozenPane.rows;
+    const frozenColumns = frozenPane.columns;
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
     const paneScrollX = this.#scrollOffset(
@@ -5434,9 +5446,9 @@ class DocenWorkbook extends FASTElement {
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes;
-    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
-    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenPane = frozenPaneOf(sheet, bounds);
+    const frozenRows = frozenPane.rows;
+    const frozenColumns = frozenPane.columns;
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
     const localX = (event.clientX - rect.left) / scale;
@@ -5478,9 +5490,9 @@ class DocenWorkbook extends FASTElement {
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
     const bounds = this.#boundsOf(sheet);
-    const pane = sheet.freezePanes;
-    const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
-    const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+    const frozenPane = frozenPaneOf(sheet, bounds);
+    const frozenRows = frozenPane.rows;
+    const frozenColumns = frozenPane.columns;
     const frozenX = metrics.columnX(frozenColumns + 1);
     const frozenY = metrics.rowY(frozenRows + 1);
     const scrollX = this.#scrollOffset(
@@ -6068,9 +6080,9 @@ class DocenWorkbook extends FASTElement {
     if (grid && this.activeSheet) {
       const metrics = this.#metricsOf(this.activeSheet);
       const bounds = this.#boundsOf(this.activeSheet);
-      const pane = this.activeSheet.freezePanes;
-      const frozenRows = Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0)));
-      const frozenColumns = Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0)));
+      const frozenPane = frozenPaneOf(this.activeSheet, bounds);
+      const frozenRows = frozenPane.rows;
+      const frozenColumns = frozenPane.columns;
       const scale = this.#zoom / 100;
       const frozenX = metrics.columnX(frozenColumns + 1);
       const frozenY = metrics.rowY(frozenRows + 1);
