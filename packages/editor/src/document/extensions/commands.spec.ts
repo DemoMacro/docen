@@ -96,6 +96,20 @@ const caretInCell = (editor: EditorType, row = 0, col = 0): void => {
   editor.commands.setTextSelection(cellPos + 2);
 };
 
+const cellPosition = (editor: EditorType, row: number, col: number): number => {
+  let position = -1;
+  editor.state.doc.descendants((node, nodePos) => {
+    if (node.type.name !== "table") return true;
+    let rowPos = nodePos + 1;
+    for (let index = 0; index < row; index += 1) rowPos += node.child(index).nodeSize;
+    position = rowPos + 1;
+    const rowNode = node.child(row);
+    for (let index = 0; index < col; index += 1) position += rowNode.child(index).nodeSize;
+    return false;
+  });
+  return position;
+};
+
 /** A TextSelection dragging across cells (rowA,colA) → (rowB,colB) of the
  *  first table — the shape Merge Cells receives from the user. */
 const selectCells = (
@@ -623,6 +637,39 @@ describe("table cell property commands", () => {
 });
 
 describe("select-table-column / convert-to-text", () => {
+  it("deletes every row covered by a CellSelection", () => {
+    const editor = build();
+    editor.commands.setContent({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [0, 1, 2].map((row) => ({
+            type: "tableRow",
+            content: [
+              {
+                type: "tableCell",
+                content: [{ type: "paragraph", content: [{ type: "text", text: `row ${row}` }] }],
+              },
+            ],
+          })),
+        },
+      ],
+    });
+    editor.commands.command(({ state, dispatch }) => {
+      const selection = CellSelection.create(
+        state.doc,
+        cellPosition(editor, 0, 0),
+        cellPosition(editor, 1, 0),
+      );
+      dispatch?.(state.tr.setSelection(selection as never));
+      return true;
+    });
+
+    expect(editor.commands["delete-row"]()).toBe(true);
+    expect(editor.state.doc.textContent).toBe("row 2");
+  });
+
   it("deletes selected cell contents without deleting the table", () => {
     const editor = build();
     editor.commands["insert-table"]();

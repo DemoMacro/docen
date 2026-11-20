@@ -2980,17 +2980,22 @@ export const DocumentCommands = Extension.create({
       "delete-row":
         () =>
         ({ state, dispatch }) => {
-          const anchor = tableAncestry(state);
-          if (!anchor || anchor.rowAt < 0) return false;
-          const { $from } = state.selection;
-          const tableNode = $from.node(anchor.tableAt);
-          if (tableNode.childCount === 1) {
-            return deleteTableAt(state, dispatch, $from.before(anchor.tableAt), tableNode.nodeSize);
-          }
+          const targets = tableTargets(state);
+          if (!targets) return false;
+          const rows = [...targets.rows].sort((left, right) => right - left);
+          if (rows.length === 0) return false;
+          if (targets.tableNode.childCount <= rows.length)
+            return deleteTableAt(state, dispatch, targets.tablePos, targets.tableNode.nodeSize);
           if (dispatch) {
-            const rowPos = $from.before(anchor.rowAt);
-            const row = $from.node(anchor.rowAt);
-            dispatch(state.tr.delete(rowPos, rowPos + row.nodeSize).scrollIntoView());
+            const tr = state.tr;
+            for (const rowIndex of rows) {
+              const row = targets.tableNode.child(rowIndex);
+              let rowPos = targets.tablePos + 1;
+              for (let index = 0; index < rowIndex; index += 1)
+                rowPos += targets.tableNode.child(index).nodeSize;
+              tr.delete(rowPos, rowPos + row.nodeSize);
+            }
+            dispatch(tr.scrollIntoView());
           }
           return true;
         },
