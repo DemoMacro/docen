@@ -5,7 +5,7 @@
 
 import { css, html, ref } from "@microsoft/fast-element";
 
-import { ribbonLayoutStyles } from "../document/chrome";
+import { ribbonLayoutStyles } from "../ui/components/ribbon/layout-styles";
 
 /** Escape a host-supplied string for safe interpolation into innerHTML. The
  *  `filename` attribute comes from a user-selected File.name, which can

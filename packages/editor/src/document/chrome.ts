@@ -3,6 +3,8 @@
 
 import { css, html } from "@microsoft/fast-element";
 
+import { ribbonLayoutStyles } from "../ui/components/ribbon/layout-styles";
+
 /** Escape a host-supplied string for safe interpolation into innerHTML. The
  *  `filename` attribute comes from a user-selected File.name at openDOCX, which
  *  can contain markup — without escaping it flows into #renderHeader's template
@@ -11,49 +13,6 @@ export const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) =>
     c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;",
   );
-
-export const ribbonLayoutStyles = css`
-  /* Office ribbon group layout helpers — a large button beside stacked rows of
-    small icon-only buttons. Shared by the document and presentation hosts. */
-  .rb-col {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .rb-row {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 2px;
-    flex-wrap: wrap;
-  }
-  /* Small icon-only buttons as a 3-row column-flow grid: buttons stack into
-       columns of ≤3 (Word's compact group layout), not a flat single row. */
-  .rb-grid {
-    display: grid;
-    grid-template-rows: repeat(3, auto);
-    grid-auto-flow: column;
-    gap: 2px;
-    align-content: start;
-  }
-  /* data-columns — an N-per-row grid whose rows share column tracks, so the
-       second column of a 2×2 group starts at one x regardless of how each
-       row's own controls measure. Controls keep their natural width. */
-  .rb-grid[data-columns] {
-    grid-template-rows: none;
-    grid-template-columns: repeat(var(--rb-grid-cols, 2), minmax(0, max-content));
-    grid-auto-flow: row;
-  }
-  .rb-grid[data-columns] > * {
-    justify-self: start;
-  }
-  .rb-vsep {
-    width: 1px;
-    align-self: stretch;
-    background: var(--docen-color-divider, #e1e1e1);
-    margin: 0 2px;
-  }
-`;
 
 export const documentStyles = css`
   ${ribbonLayoutStyles}

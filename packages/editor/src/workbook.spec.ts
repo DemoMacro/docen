@@ -184,7 +184,7 @@ describe("DocenWorkbook", () => {
 
     canvas!.dispatchEvent(
       new MouseEvent("pointerdown", {
-        clientX: 160 + 32,
+        clientX: 160 + 32 + 17,
         clientY: 80,
       }),
     );
@@ -223,6 +223,84 @@ describe("DocenWorkbook", () => {
     expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]')?.value).toBe(
       "3",
     );
+    editor.remove();
+  });
+
+  it("selects a dragged rectangular range", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, clientX: 74, clientY: 30, bubbles: true }),
+    );
+    canvas?.dispatchEvent(
+      new MouseEvent("pointermove", {
+        buttons: 1,
+        clientX: 138,
+        clientY: 50,
+        bubbles: true,
+      }),
+    );
+    canvas?.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }));
+
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "A1:B2",
+    );
+    editor.remove();
+  });
+
+  it("keeps non-adjacent selections with Ctrl and accepts comma-separated name ranges", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, clientX: 74, clientY: 30, bubbles: true }),
+    );
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 138,
+        clientY: 50,
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "B2,A1",
+    );
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1:B2,D4";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(name!.value).toBe("A1:B2,D4");
     editor.remove();
   });
 
@@ -292,6 +370,42 @@ describe("DocenWorkbook", () => {
     expect(controls).toContain('"type":"layout"');
   });
 
+  it("jumps across worksheet data boundaries with Ctrl+Arrow", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: 1 },
+                { reference: "C1", value: 3 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    canvas?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowRight",
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(name?.value).toBe("C1");
+
+    canvas?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Home", ctrlKey: true, bubbles: true }),
+    );
+    expect(name?.value).toBe("A1");
+    editor.remove();
+  });
+
   it("keeps the recalculate command enabled when its handler is available", () => {
     const controls = JSON.stringify(workbookRibbonTabs());
     expect(controls).toContain('"event":"recalculate"');
@@ -330,6 +444,55 @@ describe("DocenWorkbook", () => {
       value: 5,
     });
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.style).toBeUndefined();
+    editor.remove();
+  });
+
+  it("formats every cell in a multi-area selection as one undoable edit", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { cells: [{ reference: "A1", value: 1 }] },
+            { cells: [{ reference: "B2", value: 2 }] },
+            { cells: [{ reference: "D4", value: 4 }] },
+          ],
+        },
+      ],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1:B2,D4";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    editor.shadowRoot?.querySelector("docen-ribbon")?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "bold", pressed: true },
+      }),
+    );
+
+    const cells = editor.getContent()?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? []);
+    expect(
+      cells?.filter((cell) => typeof cell.style !== "number" && cell.style?.font?.bold),
+    ).toHaveLength(5);
+
+    editor.shadowRoot?.querySelector<HTMLElement>('[data-action="undo"]')?.click();
+    expect(
+      editor
+        .getContent()
+        ?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? [])
+        .some((cell) => typeof cell.style !== "number" && cell.style?.font?.bold),
+    ).toBe(false);
+
+    editor.shadowRoot?.querySelector<HTMLElement>('[data-action="redo"]')?.click();
+    expect(
+      editor
+        .getContent()
+        ?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? [])
+        .filter((cell) => typeof cell.style !== "number" && cell.style?.font?.bold),
+    ).toHaveLength(5);
     editor.remove();
   });
 
