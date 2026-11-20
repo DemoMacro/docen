@@ -1648,6 +1648,33 @@ describe("projectDocument style cascade", () => {
     ]);
   });
 
+  it("excludes runs hidden by the paragraph style cascade", () => {
+    const hiddenStyle: NonNullable<StylesOptions["paragraphStyles"]>[number] = {
+      id: "HiddenParagraph",
+      basedOn: "Normal",
+      run: { vanish: true },
+    };
+    const projected = projectDocument({
+      styles: { paragraphStyles: [hiddenStyle] },
+      sections: [
+        {
+          children: [
+            {
+              paragraph: {
+                style: "HiddenParagraph",
+                children: [{ text: "secret" }],
+              },
+            },
+          ],
+        },
+      ],
+    }).sections[0]!;
+    const paragraph = projected.blocks[0];
+    expect(paragraph?.kind).toBe("paragraph");
+    if (paragraph?.kind !== "paragraph") return;
+    expect(paragraph.inline.filter((inline) => inline.kind === "text")).toHaveLength(0);
+  });
+
   it("projects all-caps runs as their displayed uppercase text", () => {
     const { blocks } = oneSection(
       doc([

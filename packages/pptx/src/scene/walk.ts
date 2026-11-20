@@ -349,14 +349,10 @@ function childSpaceOf(group: GroupOptions, parentSpace: MemberSpace): MemberSpac
  *  then its chOff/chExt affine. */
 function sourcePointOf(
   group: GroupOptions,
-  parentSpace: MemberSpace,
   point: { x: number; y: number },
 ): { x: number; y: number } {
-  const frame = groupBoxOf(group, parentSpace.xform);
-  let mapped = {
-    x: parentSpace.xform.sx * point.x + parentSpace.xform.dx,
-    y: parentSpace.xform.sy * point.y + parentSpace.xform.dy,
-  };
+  const frame = groupBoxOf(group, IDENTITY);
+  let mapped = point;
   let spun = group.rotation
     ? rotatePoint(
         mapped,
@@ -366,7 +362,7 @@ function sourcePointOf(
     : mapped;
   if (group.flipHorizontal === true) spun = { ...spun, x: 2 * frame.x + frame.width - spun.x };
   if (group.flipVertical === true) spun = { ...spun, y: 2 * frame.y + frame.height - spun.y };
-  const t = groupXformOf(group, parentSpace.xform);
+  const t = groupXformOf(group, IDENTITY);
   return { x: (spun.x - t.dx) / t.sx, y: (spun.y - t.dy) / t.sy };
 }
 
@@ -635,7 +631,7 @@ function hitGroupAt(
   prefix: number[],
 ): HitResult | null {
   const space = childSpaceOf(group, parentSpace);
-  const local = sourcePointOf(group, parentSpace, { x, y });
+  const local = sourcePointOf(group, { x, y });
   const result = hitMemberIn(group.children ?? [], space, local.x, local.y, prefix);
   if (!result) return null;
   return {

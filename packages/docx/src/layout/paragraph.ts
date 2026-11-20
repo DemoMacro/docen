@@ -232,6 +232,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     family: toFamily(null, defFont, ctx.themeFonts) ?? {},
     sizePx: ptToPx(markSizePt),
     kerning: kerningEnabled(chainDefRun.kerningThresholdPt, markSizePt),
+    hidden: chainDefRun.hidden,
     bold: chainDefRun.bold,
     italic: chainDefRun.italic,
     color: chainDefRun.color,
