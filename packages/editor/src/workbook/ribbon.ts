@@ -1,4 +1,5 @@
 import type { RibbonControlOrLayout, RibbonTab } from "../ui";
+import { localizeWorkbookRibbon } from "./i18n";
 
 const row = (controls: readonly RibbonControlOrLayout[]) => ({
   type: "layout" as const,
@@ -518,5 +519,5 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
 ];
 
 export function workbookRibbonTabs(): readonly RibbonTab[] {
-  return WORKBOOK_RIBBON_TABS;
+  return localizeWorkbookRibbon(WORKBOOK_RIBBON_TABS);
 }

@@ -40,6 +40,7 @@ import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
 import { syncCommandSearchAvailability } from "./ui/components/workspace/command-search";
 import type { CommentCard } from "./ui/components/workspace/comments-pane";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
+import { observeLang } from "./ui/i18n";
 import { registerComponents } from "./ui/registry";
 import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
 import {
@@ -611,7 +612,7 @@ const styles = css`
 
 const template = html<DocenWorkbook>`
   <docen-workspace>
-    <docen-title-bar slot="header">
+    <docen-title-bar slot="header" part="header">
       <div slot="start" class="header-controls">
         <strong>Excel</strong>
         <docen-ribbon-button
@@ -643,7 +644,7 @@ const template = html<DocenWorkbook>`
         <span class="filename">Workbook</span>
       </div>
     </docen-title-bar>
-    <docen-ribbon slot="ribbon">
+    <docen-ribbon slot="ribbon" part="ribbon">
       <docen-ribbon-panel value="home" data-active></docen-ribbon-panel>
     </docen-ribbon>
     <docen-document-area>
@@ -680,7 +681,12 @@ const template = html<DocenWorkbook>`
     <docen-task-pane slot="task-pane-end" position="end" title="Comments" data-role="comments-pane">
       <docen-comments-pane simple compose-label="New comment"></docen-comments-pane>
     </docen-task-pane>
-    <docen-status-bar slot="status" message="Open an XLSX workbook" zoom="100"></docen-status-bar>
+    <docen-status-bar
+      slot="status"
+      part="status"
+      message="Open an XLSX workbook"
+      zoom="100"
+    ></docen-status-bar>
   </docen-workspace>
   <input data-role="file" type="file" accept=".xlsx" hidden />
   <input
@@ -725,6 +731,7 @@ class DocenWorkbook extends FASTElement {
   #scrollFrame: number | null = null;
   #gridResizeObserver: ResizeObserver | null = null;
   #activeEditor: CellEditor | null = null;
+  #unobserveLang: (() => void) | null = null;
   #clipboard: WorkbookClipboard | null = null;
   #axisResize: AxisResize | null = null;
   #fillDrag: FillDrag | null = null;
@@ -734,6 +741,7 @@ class DocenWorkbook extends FASTElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this.#unobserveLang = observeLang(() => this.#renderChrome());
     this.shadowRoot?.addEventListener("click", this.#onClick);
     this.shadowRoot?.addEventListener("command", this.#onCommand);
     this.shadowRoot?.addEventListener("keydown", this.#onKeyDown);
@@ -786,6 +794,8 @@ class DocenWorkbook extends FASTElement {
   }
 
   disconnectedCallback(): void {
+    this.#unobserveLang?.();
+    this.#unobserveLang = null;
     this.shadowRoot?.removeEventListener("click", this.#onClick);
     this.shadowRoot?.removeEventListener("command", this.#onCommand);
     this.shadowRoot?.removeEventListener("keydown", this.#onKeyDown);

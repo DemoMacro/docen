@@ -2,6 +2,7 @@ import { generateWorkbook, parseWorkbook } from "@office-open/xlsx";
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 
+import { notifyLocaleChange } from "./ui/i18n";
 import DocenWorkbook from "./workbook";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
@@ -78,10 +79,13 @@ describe("DocenWorkbook", () => {
     expect(editor.shadowRoot?.querySelector("docen-workspace docen-title-bar")).toBeTruthy();
     expect(editor.shadowRoot?.querySelector("docen-workspace docen-ribbon")).toBeTruthy();
     expect(editor.shadowRoot?.querySelector("docen-workspace docen-document-area")).toBeTruthy();
+    expect(editor.shadowRoot?.querySelector('[slot="header"][part="header"]')).toBeTruthy();
+    expect(editor.shadowRoot?.querySelector('[slot="ribbon"][part="ribbon"]')).toBeTruthy();
     expect(
       editor.shadowRoot?.querySelector("docen-document-area [data-role='formula-panel']"),
     ).toBeTruthy();
     expect(editor.shadowRoot?.querySelector("docen-status-bar")).toBeTruthy();
+    expect(editor.shadowRoot?.querySelector('[slot="status"][part="status"]')).toBeTruthy();
     expect(editor.shadowRoot?.querySelector('[data-role="canvas"]')).toBeTruthy();
     expect(editor.shadowRoot?.querySelector("table")).toBeNull();
 
@@ -1648,11 +1652,39 @@ describe("DocenWorkbook", () => {
     expect(controls).toContain('"type":"menu"');
     expect(controls).toContain('"type":"checkbox"');
     expect(controls).toContain('"type":"layout"');
+    const autoSum = workbookRibbonTabs()
+      .flatMap((tab) => tab.groups)
+      .flatMap((group) => group.controls)
+      .flatMap((control) => (control.type === "layout" ? control.controls : [control]))
+      .flatMap((control) => (control.type === "layout" ? control.controls : [control]))
+      .find((control) => control.type === "button" && control.event === "auto-sum");
+    expect(autoSum).toMatchObject({
+      event: "auto-sum",
+      icon: "equation",
+      label: "xlsx.ribbon.text.AutoSum",
+      size: "large",
+    });
     expect(controls).toContain(
-      '"event":"auto-sum","icon":"equation","label":"AutoSum","size":"large"',
+      '"event":"copy","icon":"copy","label":"xlsx.ribbon.text.Copy","iconOnly":true',
     );
-    expect(controls).toContain('"event":"copy","icon":"copy","label":"Copy","iconOnly":true');
-    expect(controls).toContain('"event":"filter","icon":"filter","label":"Filter","size":"large"');
+    expect(controls).toContain(
+      '"event":"filter","icon":"filter","label":"xlsx.ribbon.text.Filter","size":"large"',
+    );
+  });
+
+  it("localizes workbook ribbon labels when the workspace language changes", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    const workspace = editor.shadowRoot?.querySelector("docen-workspace");
+    workspace?.setAttribute("lang", "zh-CN");
+    notifyLocaleChange();
+
+    expect(
+      editor.shadowRoot
+        ?.querySelector<HTMLElement>('docen-ribbon-button[event="auto-sum"]')
+        ?.getAttribute("label"),
+    ).toBe("自动求和");
+    editor.remove();
   });
 
   it("stacks alignment and number controls in Office-style ribbon rows", () => {
