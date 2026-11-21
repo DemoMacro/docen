@@ -18,6 +18,32 @@ export interface NumberingLevel {
   hangingTw?: number;
   start?: number;
   suffix?: "nothing" | "space" | "tab";
+  tabStops?: NumberingTabStop[];
+}
+
+export interface NumberingTabStop {
+  positionTw: number;
+  type: "left" | "center" | "right";
+  leader?: "dot" | "heavy" | "hyphen" | "middleDot" | "underscore";
+}
+
+function numberingTabStops(value: unknown): NumberingTabStop[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.flatMap((tabStop) => {
+    if (!isRecord(tabStop)) return [];
+    const positionTw = measureTwip(tabStop.position);
+    if (positionTw == null) return [];
+    const type = tabStop.type === "right" ? "right" : tabStop.type === "center" ? "center" : "left";
+    const leader =
+      tabStop.leader === "dot" ||
+      tabStop.leader === "heavy" ||
+      tabStop.leader === "hyphen" ||
+      tabStop.leader === "middleDot" ||
+      tabStop.leader === "underscore"
+        ? tabStop.leader
+        : undefined;
+    return [{ positionTw, type, leader }];
+  });
 }
 
 /** reference → levels indexed by w:lvl/@w:ilvl. Bullet levels render today;
@@ -56,8 +82,8 @@ export function indexNumberings(numbering: unknown): NumberingIndex {
     if (reference && Array.isArray(abs.levels)) {
       for (const lvl of abs.levels) {
         if (!isRecord(lvl)) continue;
-        const ind: Rec =
-          isRecord(lvl.paragraph) && isRecord(lvl.paragraph.indent) ? lvl.paragraph.indent : {};
+        const paragraph: Rec = isRecord(lvl.paragraph) ? lvl.paragraph : {};
+        const ind: Rec = isRecord(paragraph.indent) ? paragraph.indent : {};
         levels[num(lvl.level) ?? 0] = {
           format: typeof lvl.format === "string" ? lvl.format : "bullet",
           text: typeof lvl.text === "string" ? lvl.text : "",
@@ -65,6 +91,7 @@ export function indexNumberings(numbering: unknown): NumberingIndex {
           hangingTw: measureTwip(ind.hanging),
           start: num(lvl.start),
           suffix: lvl.suffix === "nothing" || lvl.suffix === "space" ? lvl.suffix : "tab",
+          tabStops: numberingTabStops(paragraph.tabStops),
         };
       }
       const overrideLevels: readonly unknown[] = Array.isArray(abs.overrideLevels)
@@ -75,10 +102,12 @@ export function indexNumberings(numbering: unknown): NumberingIndex {
         const levelIndex = num(override.num);
         if (levelIndex == null) continue;
         const replacement = isRecord(override.level) ? override.level : undefined;
-        const replacementIndent =
-          isRecord(replacement?.paragraph) && isRecord(replacement.paragraph.indent)
-            ? (replacement.paragraph.indent as Rec)
-            : {};
+        const replacementParagraph = isRecord(replacement?.paragraph)
+          ? replacement.paragraph
+          : undefined;
+        const replacementIndent = isRecord(replacementParagraph?.indent)
+          ? replacementParagraph.indent
+          : {};
         const previous = levels[levelIndex] ?? {};
         const next: NumberingLevel = {
           ...previous,
@@ -87,11 +116,14 @@ export function indexNumberings(numbering: unknown): NumberingIndex {
               ? replacement.format
               : (previous.format ?? "bullet"),
           text: typeof replacement?.text === "string" ? replacement.text : (previous.text ?? ""),
-          ...(replacement?.paragraph
+          ...(replacementParagraph
             ? {
                 leftTw:
                   measureTwip(replacementIndent.left ?? replacementIndent.start) ?? previous.leftTw,
                 hangingTw: measureTwip(replacementIndent.hanging) ?? previous.hangingTw,
+                tabStops: Array.isArray(replacementParagraph.tabStops)
+                  ? numberingTabStops(replacementParagraph.tabStops)
+                  : previous.tabStops,
               }
             : {}),
           start: num(override.start) ?? num(replacement?.start) ?? previous.start,

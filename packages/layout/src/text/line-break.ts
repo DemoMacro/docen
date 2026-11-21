@@ -819,50 +819,10 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
             const allCjk =
               probeFrags.every((f) => CJK_TEXT.test(f.text)) &&
               lineFrags.every((f) => CJK_TEXT.test(f.text));
-            const metricCompatibleLatin =
-              probeFrags.every((f) =>
-                group.items[f.itemIndex]?.font.includes('"Times New Roman"'),
-              ) &&
-              lineFrags.every((f) => group.items[f.itemIndex]?.font.includes('"Times New Roman"'));
             const queryNow = Math.max(1, maxWidth - xLine);
-            let total = range.width + probe.width;
-            let candidateWidth = 0;
-            if (metricCompatibleLatin) {
-              for (const [index, fragment] of probeFrags.entries()) {
-                candidateWidth += fragment.gapBefore;
-                if (index === 0) {
-                  const source = group.items[fragment.itemIndex];
-                  const word = fragment.text.match(/^\S+/)?.[0];
-                  if (!source || !word) break;
-                  const wordPrepared = prepareRichInline(
-                    [
-                      {
-                        text: word,
-                        font: source.font,
-                        ...(source.letterSpacing == null
-                          ? {}
-                          : { letterSpacing: source.letterSpacing }),
-                        ...(source.kerning == null ? {} : { kerning: source.kerning }),
-                      },
-                    ],
-                    { whiteSpace: DOCEN_WHITE_SPACE },
-                  );
-                  candidateWidth += measureRichInlineStats(wordPrepared, 1e9).maxLineWidth;
-                  if (/\s/.test(fragment.text)) break;
-                } else {
-                  candidateWidth += fragment.occupiedWidth;
-                  if (/\s/.test(fragment.text)) break;
-                }
-              }
-              if (candidateWidth > 0) total = range.width + candidateWidth;
-            }
+            const total = range.width + probe.width;
             const overflow = total - queryNow;
-            const candidateSqueezeMax = metricCompatibleLatin ? 0.035 : SQUEEZE_MAX;
-            if (
-              (allCjk || metricCompatibleLatin) &&
-              overflow > 0 &&
-              overflow <= total * candidateSqueezeMax
-            ) {
+            if (allCjk && overflow > 0 && overflow <= total * SQUEEZE_MAX) {
               // Re-query at the run's natural width: the greedy break now
               // covers the probed run (or more). The materialized width under
               // the real squeeze below decides the factor.

@@ -2192,6 +2192,45 @@ describe("projectDocument style cascade", () => {
     expect(block.indent).toEqual({ leftPx: 24, firstLinePx: -24 });
   });
 
+  it("uses numbering-level tab stops for the list marker suffix", () => {
+    const { blocks } = oneSection({
+      numbering: {
+        abstractNumberings: [
+          {
+            reference: "primary",
+            levels: [
+              {
+                level: 0,
+                format: "decimal",
+                text: "%1.",
+                paragraph: {
+                  indent: { left: 720, hanging: 360 },
+                  tabStops: [{ position: 720, type: "num" }],
+                },
+              },
+            ],
+          },
+        ],
+      },
+      sections: [
+        {
+          children: [
+            {
+              paragraph: {
+                numbering: { reference: "primary", level: 0 },
+                children: ["A list paragraph that wraps onto a second line."],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const block = blocks[0];
+    if (block?.kind !== "paragraph") throw new Error("expected paragraph");
+    expect(block.tabStops).toEqual([{ positionPx: 0, type: "left" }]);
+    expect(block.indent).toEqual({ leftPx: 48, firstLinePx: -24 });
+  });
+
   it("lays out bidirectional paragraphs from the logical start edge", () => {
     const project = (alignment?: "start" | "end") =>
       oneSection(

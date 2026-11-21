@@ -157,8 +157,11 @@ describe("packLines", () => {
     expect(over.length).toBeGreaterThan(1);
   });
 
-  it("does not over-compress a Times New Roman line to fit its next whole word", () => {
-    const lines = pack([text("abcd ef", timesNewRoman)], 49);
+  it("does not compress a Latin line to fit its next whole word", () => {
+    // Latin text does not use w:characterSpacingControl=compressPunctuation.
+    // 52px is only 3% over this 50.5px line, which used to trigger the
+    // Times New Roman-specific squeeze path.
+    const lines = pack([text("abcd ef", timesNewRoman)], 50.5);
     expect(lines).toHaveLength(2);
     expect(textsOf(lines[0])).toBe("abcd ");
     expect(textsOf(lines[1])).toBe("ef");
@@ -305,6 +308,23 @@ describe("packLines", () => {
     expect(lines).toHaveLength(1);
     const items = lines[0].items;
     expect(items[items.length - 1].xPx).toBe(48);
+  });
+
+  it("aligns a list body and its wrapped lines at the numbering tab stop", () => {
+    const lines = pack(
+      [text("1."), { kind: "tab" }, text("alpha bravo charlie delta echo foxtrot golf hotel")],
+      100,
+      {
+        firstLineIndentPx: -24,
+        tabStops: [{ positionPx: 0, type: "left" }],
+      },
+    );
+    const bodyPositions = lines.flatMap((line, index) => {
+      const body = line.items.find((item) => item.kind === "text" && item.inlineIndex === 2);
+      return body?.kind === "text" ? [(index === 0 ? -24 : 0) + body.xPx] : [];
+    });
+    expect(bodyPositions.length).toBeGreaterThan(1);
+    for (const position of bodyPositions) expect(position).toBeCloseTo(bodyPositions[0]!, 5);
   });
 
   it("right-aligns the run after a right tab stop", () => {

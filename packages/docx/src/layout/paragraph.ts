@@ -342,11 +342,12 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   // Tab stops: twips from the content-box left edge → px from the TEXT-box
   // edge (the engine measures x from the left indent). "decimal" renders as
   // left for now; the exotic bar/clear/end kinds carry no box.
-  const tabStopValue = pick([pPr, chainPPr, docPPr], "tabStops");
+  const tabStopValue =
+    pick([pPr], "tabStops") ?? level?.tabStops ?? pick([chainPPr, docPPr], "tabStops");
   const tabStops: LayoutTabStop[] | undefined = Array.isArray(tabStopValue)
     ? tabStopValue.flatMap((ts) => {
         if (!isRecord(ts)) return [];
-        const positionPx = measureTwip(ts.position);
+        const positionPx = measureTwip(ts.positionTw ?? ts.position);
         if (positionPx == null) return [];
         const type =
           ts.type === "right" ? "right" : ts.type === "center" ? "center" : ("left" as const);
@@ -413,7 +414,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
         inline: level.text
           ? [
               { kind: "text", text: level.text, style: defaultTextStyle, synthetic: true },
-              { kind: "tab", toPx: 0 },
+              { kind: "tab" },
             ]
           : [],
         number: undefined,
@@ -463,7 +464,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     const markerInline: LayoutInline[] = [
       { kind: "text", text: markerText, style: defaultTextStyle, synthetic: true },
     ];
-    if (suffix === "tab") markerInline.push({ kind: "tab", toPx: 0 });
+    if (suffix === "tab") markerInline.push({ kind: "tab" });
     return {
       inline: markerInline,
       number: formatListNumber(level.format, displayedCounter(numLevelIndex)),
