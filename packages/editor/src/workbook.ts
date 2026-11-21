@@ -736,6 +736,7 @@ class DocenWorkbook extends FASTElement {
     additional: CellRange[];
   } | null = null;
   #headerAnchor: { kind: "row" | "column"; index: number } | null = null;
+  #contextAxis: "row" | "column" | null = null;
   #selectionPointer: PointerPosition | null = null;
   #selectionScrollFrame: number | null = null;
   #openGeneration = 0;
@@ -1024,6 +1025,7 @@ class DocenWorkbook extends FASTElement {
     const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
     if (!bounds) return;
     const selections = [this.#selectionRange(), ...this.#additionalSelections];
+    this.#contextAxis = header?.kind === "row" || header?.kind === "column" ? header.kind : null;
     if (header?.kind === "corner") {
       this.#selected = { row: 1, column: 1 };
       this.#selectionAnchor = { row: bounds.rows, column: bounds.columns };
@@ -1070,17 +1072,23 @@ class DocenWorkbook extends FASTElement {
     }
     this.#updateSelection();
 
-    menu.setAttribute(
-      "items",
-      JSON.stringify([
-        { text: t("Cut", this), event: "cut" },
-        { text: t("Copy", this), event: "copy" },
-        { text: "-" },
-        { text: t("Paste", this), event: "paste" },
-        { text: "-" },
-        { text: t("Clear", this), event: "clear-cell" },
-      ]),
-    );
+    const items = this.#contextAxis
+      ? [
+          { text: t("Hide", this), event: "hide-axis" },
+          {
+            text: t(this.#contextAxis === "row" ? "Unhide rows" : "Unhide columns", this),
+            event: "unhide-axis",
+          },
+        ]
+      : [
+          { text: t("Cut", this), event: "cut" },
+          { text: t("Copy", this), event: "copy" },
+          { text: "-" },
+          { text: t("Paste", this), event: "paste" },
+          { text: "-" },
+          { text: t("Clear", this), event: "clear-cell" },
+        ];
+    menu.setAttribute("items", JSON.stringify(items));
   };
 
   #onCommand = (event: Event): void => {
@@ -1099,6 +1107,12 @@ class DocenWorkbook extends FASTElement {
         break;
       case "clear-cell":
         this.#clearSelectedContents();
+        break;
+      case "hide-axis":
+        if (this.#contextAxis) this.#setAxisHidden(this.#contextAxis, true);
+        break;
+      case "unhide-axis":
+        if (this.#contextAxis) this.#setAxisHidden(this.#contextAxis, false);
         break;
       case "find":
         this.#openFindDialog();
@@ -6059,6 +6073,118 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     rows.push({ rowNumber, height, customHeight: true });
+  }
+
+  #setAxisHidden(axis: "row" | "column", hidden: boolean): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const before = structuredClone(sheet);
+    const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    const selected = ranges
+      .map((range) =>
+        axis === "row"
+          ? { start: range.startRow, end: range.endRow }
+          : { start: range.startColumn, end: range.endColumn },
+      )
+      .sort((left, right) => left.start - right.start);
+    const merged: { start: number; end: number }[] = [];
+    for (const range of selected) {
+      const previous = merged.at(-1);
+      if (previous && range.start <= previous.end + 1)
+        previous.end = Math.max(previous.end, range.end);
+      else merged.push({ ...range });
+    }
+
+    if (axis === "row" && !hidden) {
+      const format = sheet.sheetFormat === false ? {} : { ...sheet.sheetFormat };
+      delete format.zeroHeight;
+      sheet.sheetFormat = Object.keys(format).length ? format : undefined;
+      for (const row of sheet.rows ?? []) delete row.hidden;
+    } else if (axis === "column" && !hidden) {
+      sheet.columns = (sheet.columns ?? []).map((column) => {
+        const next = { ...column };
+        delete next.hidden;
+        return next;
+      });
+    } else if (axis === "row") {
+      const bounds = this.#boundsOf(sheet);
+      const allRowsSelected = merged.some((range) => range.start === 1 && range.end >= bounds.rows);
+      if (allRowsSelected) {
+        const format = sheet.sheetFormat === false ? {} : { ...sheet.sheetFormat };
+        format.zeroHeight = true;
+        sheet.sheetFormat = format;
+        for (const row of sheet.rows ?? []) row.hidden = true;
+      } else {
+        const rows = (sheet.rows ??= []);
+        const rowsByNumber = new Map(
+          rows.map((row, index) => [row.rowNumber ?? index + 1, row] as const),
+        );
+        for (const range of merged) {
+          for (let rowNumber = range.start; rowNumber <= range.end; rowNumber += 1) {
+            let row = rowsByNumber.get(rowNumber);
+            if (!row) {
+              row = { rowNumber, hidden: true };
+              rows.push(row);
+              rowsByNumber.set(rowNumber, row);
+            } else row.hidden = true;
+          }
+        }
+      }
+    } else {
+      for (const range of merged) {
+        for (let column = range.start; column <= range.end; column += 1)
+          this.#setColumnHidden(sheet, column);
+      }
+    }
+
+    if (JSON.stringify(before) === JSON.stringify(sheet)) return;
+    if (hidden) {
+      const bounds = this.#boundsOf(sheet);
+      const metrics = this.#metricsOf(sheet);
+      if (
+        axis === "row" &&
+        merged.some((range) => this.#selected.row >= range.start && this.#selected.row <= range.end)
+      ) {
+        const next = merged.at(-1)!.end + 1;
+        const previous = merged[0]!.start - 1;
+        const row = next <= bounds.rows && metrics.rowHeight(next) > 0 ? next : previous;
+        if (row >= 1) this.#selected = { ...this.#selected, row };
+      } else if (
+        axis === "column" &&
+        merged.some(
+          (range) => this.#selected.column >= range.start && this.#selected.column <= range.end,
+        )
+      ) {
+        const next = merged.at(-1)!.end + 1;
+        const previous = merged[0]!.start - 1;
+        const column = next <= bounds.columns && metrics.columnWidth(next) > 0 ? next : previous;
+        if (column >= 1) this.#selected = { ...this.#selected, column };
+      }
+      this.#selected = this.#selectionOf(this.#selected);
+      this.#selectionAnchor = { ...this.#selected };
+      this.#selectionOverride = null;
+      this.#additionalSelections = [];
+    }
+    this.#recordWorksheetChange(sheet, before);
+  }
+
+  #setColumnHidden(sheet: WorksheetOptions, column: number): void {
+    const next: ColumnOptions[] = [];
+    let covered = false;
+    for (const definition of sheet.columns ?? []) {
+      if (column < definition.min || column > definition.max) {
+        next.push(definition);
+        continue;
+      }
+      if (definition.min < column) next.push({ ...definition, max: column - 1 });
+      const hidden: ColumnOptions = { ...definition, min: column, max: column, hidden: true };
+      next.push(hidden);
+      if (column < definition.max) next.push({ ...definition, min: column + 1 });
+      covered = true;
+    }
+    if (!covered) next.push({ min: column, max: column, hidden: true });
+    sheet.columns = next;
   }
 
   #autoFitAxis(axis: "column" | "row", index: number): void {

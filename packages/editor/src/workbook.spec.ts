@@ -183,6 +183,141 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("hides and unhides selected rows through their context menu", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { rowNumber: 1, cells: [{ reference: "A1", value: "hidden" }] },
+            { rowNumber: 2, cells: [{ reference: "A2", value: "visible" }] },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    const fluentMenu = root
+      .querySelector("docen-context-menu")
+      ?.shadowRoot?.querySelector<HTMLElement>("fluent-menu");
+    expect(fluentMenu).toBeTruthy();
+    Object.assign(fluentMenu!, { openMenu: vi.fn(), closeMenu: vi.fn() });
+    canvas.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        button: 2,
+        clientX: 20,
+        clientY: 30,
+      }),
+    );
+    const menu = root.querySelector("docen-context-menu")!;
+    expect(JSON.parse(menu.getAttribute("items")!)).toEqual([
+      { text: "Hide", event: "hide-axis" },
+      { text: "Unhide rows", event: "unhide-axis" },
+    ]);
+    menu.dispatchEvent(
+      new CustomEvent("command", { bubbles: true, composed: true, detail: { event: "hide-axis" } }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.hidden).toBe(true);
+
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.hidden).toBeUndefined();
+    root.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.hidden).toBe(true);
+
+    canvas.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        button: 2,
+        clientX: 20,
+        clientY: 30,
+      }),
+    );
+    menu.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "unhide-axis" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.hidden).toBeUndefined();
+    editor.remove();
+  });
+
+  it("hides a selected column without losing its neighboring column definitions", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          columns: [{ min: 1, max: 4, width: 12 }],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    const fluentMenu = root
+      .querySelector("docen-context-menu")
+      ?.shadowRoot?.querySelector<HTMLElement>("fluent-menu");
+    expect(fluentMenu).toBeTruthy();
+    Object.assign(fluentMenu!, { openMenu: vi.fn(), closeMenu: vi.fn() });
+    canvas.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        button: 2,
+        clientX: 145,
+        clientY: 10,
+      }),
+    );
+    root.querySelector("docen-context-menu")?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "hide-axis" },
+      }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.columns).toEqual([
+      { min: 1, max: 1, width: 12 },
+      { min: 2, max: 2, width: 12, hidden: true },
+      { min: 3, max: 4, width: 12 },
+    ]);
+    editor.remove();
+  });
+
   it("preserves a secondary range when right-clicking one of its cells", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
