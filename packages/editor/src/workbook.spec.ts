@@ -969,6 +969,34 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("switches sheets by keyboard and restores each sheet selection", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "First" }, { name: "Second" }] });
+    const root = editor.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "B4";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+
+    canvas.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "PageDown", ctrlKey: true, bubbles: true }),
+    );
+    expect(name.value).toBe("A1");
+    name.value = "D6";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+
+    canvas.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "PageUp", ctrlKey: true, bubbles: true }),
+    );
+    expect(name.value).toBe("B4");
+    canvas.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "PageDown", ctrlKey: true, bubbles: true }),
+    );
+    expect(name.value).toBe("D6");
+    editor.remove();
+  });
+
   it("resizes columns and rows from their headers and supports undo", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

@@ -402,6 +402,13 @@ interface CellRange {
   endColumn: number;
 }
 
+interface SheetSelection {
+  selected: { row: number; column: number };
+  anchor: { row: number; column: number };
+  override: CellRange | null;
+  additional: CellRange[];
+}
+
 interface PointerPosition {
   clientX: number;
   clientY: number;
@@ -711,6 +718,7 @@ class DocenWorkbook extends FASTElement {
   #selectionAnchor = { row: 1, column: 1 };
   #selectionOverride: CellRange | null = null;
   #additionalSelections: CellRange[] = [];
+  #sheetSelections = new WeakMap<WorksheetOptions, SheetSelection>();
   #lastSelectAllRange: CellRange | null = null;
   #draggingSelection = false;
   #headerSelection: {
@@ -913,6 +921,7 @@ class DocenWorkbook extends FASTElement {
     this.#selectionAnchor = { ...this.#selected };
     this.#selectionOverride = null;
     this.#additionalSelections = [];
+    this.#sheetSelections = new WeakMap();
     this.#clipboard = null;
     this.#axisResize = null;
     this.#draggingSelection = false;
@@ -1645,6 +1654,19 @@ class DocenWorkbook extends FASTElement {
     if (primaryModifier && event.key.toLowerCase() === "y") {
       event.preventDefault();
       this.#redoEdit();
+      return;
+    }
+    if (primaryModifier && (event.key === "PageUp" || event.key === "PageDown")) {
+      const direction = event.key === "PageUp" ? -1 : 1;
+      const visible = (this.#workbook.worksheets ?? [])
+        .map((sheet, index) => ({ sheet, index }))
+        .filter(({ sheet }) => sheet.state === undefined || sheet.state === "visible");
+      const current = visible.findIndex(({ index }) => index === this.#sheetIndex);
+      const next = visible[current + direction];
+      if (next) {
+        event.preventDefault();
+        this.#selectSheet(next.index);
+      }
       return;
     }
     if (primaryModifier && event.key.toLowerCase() === "a") {
@@ -2578,10 +2600,20 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.#workbook?.worksheets?.[index];
     if (!sheet || (sheet.state !== undefined && sheet.state !== "visible")) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const previousSheet = this.activeSheet;
+    if (previousSheet)
+      this.#sheetSelections.set(previousSheet, {
+        selected: { ...this.#selected },
+        anchor: { ...this.#selectionAnchor },
+        override: this.#selectionOverride ? { ...this.#selectionOverride } : null,
+        additional: structuredClone(this.#additionalSelections),
+      });
     this.#sheetIndex = index;
-    this.#selected = { row: 1, column: 1 };
-    this.#selectionAnchor = { ...this.#selected };
-    this.#additionalSelections = [];
+    const selection = this.#sheetSelections.get(sheet);
+    this.#selected = selection ? { ...selection.selected } : { row: 1, column: 1 };
+    this.#selectionAnchor = selection ? { ...selection.anchor } : { ...this.#selected };
+    this.#selectionOverride = selection?.override ? { ...selection.override } : null;
+    this.#additionalSelections = structuredClone(selection?.additional ?? []);
     this.#syncViewFromSheet();
     this.#render();
   }
