@@ -2527,9 +2527,13 @@ class DocenWorkbook extends FASTElement {
     }
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     const previousRange = this.#selectionRange();
+    const previousSelected = { ...this.#selected };
+    const previousAnchor = { ...this.#selectionAnchor };
+    const previousOverride = this.#selectionOverride ? { ...this.#selectionOverride } : null;
     this.#selected = this.#selectionOf(cell);
     this.#headerAnchor = null;
     if (event.ctrlKey || event.metaKey) {
+      let selectionPromoted = false;
       const index = this.#additionalSelections.findIndex(
         (range) =>
           range.startRow === cell.row &&
@@ -2539,6 +2543,9 @@ class DocenWorkbook extends FASTElement {
       );
       if (index >= 0) {
         this.#additionalSelections.splice(index, 1);
+        this.#selected = previousSelected;
+        this.#selectionAnchor = previousAnchor;
+        this.#selectionOverride = previousOverride;
       } else if (
         previousRange.startRow !== previousRange.endRow ||
         previousRange.startColumn !== previousRange.endColumn ||
@@ -2546,8 +2553,14 @@ class DocenWorkbook extends FASTElement {
         previousRange.startColumn !== cell.column
       ) {
         this.#additionalSelections.unshift(previousRange);
+      } else if (this.#additionalSelections.length > 0) {
+        const [next, ...remaining] = this.#additionalSelections;
+        this.#selected = { row: next.startRow, column: next.startColumn };
+        this.#selectionAnchor = { row: next.endRow, column: next.endColumn };
+        this.#additionalSelections = remaining;
+        selectionPromoted = true;
       }
-      this.#selectionAnchor = { ...this.#selected };
+      if (!selectionPromoted && index < 0) this.#selectionAnchor = { ...this.#selected };
     } else if (!event.shiftKey) {
       this.#additionalSelections = [];
       this.#selectionAnchor = { ...this.#selected };

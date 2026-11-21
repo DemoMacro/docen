@@ -1744,6 +1744,52 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("removes the active cell from a Ctrl multi-selection", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", { button: 0, clientX: 74, clientY: 30, bubbles: true }),
+    );
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 138,
+        clientY: 50,
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
+    canvas?.dispatchEvent(
+      new MouseEvent("pointerdown", {
+        button: 0,
+        clientX: 74,
+        clientY: 30,
+        ctrlKey: true,
+        bubbles: true,
+      }),
+    );
+
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "B2",
+    );
+    editor.remove();
+  });
+
   it("routes shared ribbon commands to workbook actions", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
