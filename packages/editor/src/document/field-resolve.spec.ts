@@ -238,6 +238,34 @@ describe("resolvePageFields", () => {
     expect(headerAtom.resolvedByPage?.get(1)).toBe("modicum");
     expect(outcome.textChanged).toBe(false);
   });
+
+  it("clears stale STYLEREF furniture results when no matching style remains", () => {
+    const heading = para([{ kind: "text", text: "Section", style }], "Heading2");
+    const headerAtom = fieldAtom('STYLEREF "Heading 2"', { text: "cached" });
+    const header = para([headerAtom]);
+    const section = {
+      furnitureLaid: {
+        header: [{ stack: [{ yPx: 0, block: header }], heightPx: 20 }],
+        footer: [],
+      },
+    };
+    const pages: FlowPage[] = [
+      { items: [{ yPx: 0, block: heading }] },
+      { items: [{ yPx: 0, block: heading }] },
+    ];
+
+    resolvePageFields(pages, [section], [0, 0], resolve);
+    expect(headerAtom.resolvedByPage?.get(0)).toBe("Section");
+    expect(headerAtom.resolvedByPage?.get(1)).toBe("Section");
+
+    pages[0]!.items = [];
+    pages[1]!.items = [];
+    const outcome = resolvePageFields(pages, [section], [0, 0], resolve);
+
+    expect(headerAtom.resolvedByPage?.size).toBe(0);
+    expect(headerAtom.resolved).toBeUndefined();
+    expect(outcome.changedPages).toEqual([0, 1]);
+  });
 });
 
 describe("resolvePageFieldsBounded", () => {

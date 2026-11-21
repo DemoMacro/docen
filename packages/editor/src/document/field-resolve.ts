@@ -226,6 +226,18 @@ export function resolvePageFields(
           if (!inline || inline.kind !== "text" || !inline.instruction || seen.has(inline))
             continue;
           seen.add(inline);
+          if (
+            shared &&
+            instructionName(inline.instruction) === "STYLEREF" &&
+            !sharedFields.has(inline)
+          ) {
+            sharedFields.add(inline);
+            for (const resolvedPage of inline.resolvedByPage?.keys() ?? []) {
+              if (resolvedPage < pages.length) changed.add(resolvedPage);
+            }
+            inline.resolvedByPage?.clear();
+            inline.resolved = undefined;
+          }
           const value = resolve(inline.instruction, page);
           if (value == null) continue;
           if (shared) {
