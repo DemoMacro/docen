@@ -498,7 +498,16 @@ async function run(): Promise<void> {
   const summary = summarizeOracleReports(selected, reports);
   const baseline = loadOracleBaseline();
   const nextBaseline = updateOracleBaseline(baseline, summary);
-  const baselineFailures = compareOracleBaseline(summary, baseline);
+  const isCompleteCorpusRun =
+    !local &&
+    only === undefined &&
+    formatArg === undefined &&
+    id === undefined &&
+    limit === undefined &&
+    offset === 0 &&
+    selected.length === all.length &&
+    missing === 0;
+  const baselineFailures = isCompleteCorpusRun ? compareOracleBaseline(summary, baseline) : [];
   if (existing && selected.length === 0) {
     process.stderr.write("oracle baseline regression: no matching existing artifacts\n");
     process.exitCode = 1;
