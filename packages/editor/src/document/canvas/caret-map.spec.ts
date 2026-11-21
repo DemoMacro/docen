@@ -19,6 +19,15 @@ const { CaretMap, collectPageParas } = await import("./caret-map");
 
 // Tiptap's schema needs the plain text node (same trick as the TOC spec).
 const Text = TextNode.create({ name: "text", group: "inline" });
+const MathAtom = TextNode.create({
+  name: "inlinePassthrough",
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes() {
+    return { data: { default: "" } };
+  },
+});
 
 const buildDoc = (texts: string[]): { editor: EditorType; doc: EditorType["state"]["doc"] } => {
   const editor = new Editor({
@@ -33,6 +42,18 @@ const buildDoc = (texts: string[]): { editor: EditorType; doc: EditorType["state
     },
   });
   return { editor, doc: editor.state.doc };
+};
+
+const buildMathDoc = (): EditorType["state"]["doc"] => {
+  const editor = new Editor({
+    element: null,
+    extensions: [Document, Paragraph, Text, MathAtom],
+    content: {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "inlinePassthrough" }] }],
+    },
+  });
+  return editor.state.doc;
 };
 
 interface FakeLine {
@@ -130,6 +151,77 @@ describe("CaretMap click boundaries", () => {
     // The line-end position (5 = innerPos + 4 glyphs) draws at the line's
     // right edge (the advance sum), not the last glyph's left edge.
     expect(map.caretRect(5)?.xPx).toBe(40);
+  });
+});
+
+describe("CaretMap formula boundaries", () => {
+  it("maps a tracked MathInput cursor to the painted glyph", () => {
+    const doc = buildMathDoc();
+    const math = {
+      equations: [[{ text: "abc" }]],
+    };
+    const page = pageOf([
+      {
+        kind: "paragraph",
+        heightPx: 24,
+        beforePx: 0,
+        afterPx: 0,
+        inline: [
+          {
+            kind: "math",
+            math,
+            label: "abc",
+            widthPx: 40,
+            heightPx: 20,
+            parts: [
+              {
+                text: "abc",
+                sourcePath: [0, "text"],
+                equationIndex: 0,
+                xPx: 0,
+                yPx: 0,
+                fontSizePx: 16,
+              },
+            ],
+          },
+        ],
+        lines: [
+          {
+            yPx: 0,
+            heightPx: 24,
+            naturalPx: 20,
+            items: [
+              {
+                kind: "math",
+                inlineIndex: 0,
+                xPx: 10,
+                widthPx: 40,
+                heightPx: 20,
+                label: "abc",
+                parts: [
+                  {
+                    text: "abc",
+                    sourcePath: [0, "text"],
+                    equationIndex: 0,
+                    xPx: 0,
+                    yPx: 0,
+                    fontSizePx: 16,
+                  },
+                ],
+              },
+            ],
+            maxWidthPx: 100,
+            hangPx: undefined,
+          },
+        ],
+      },
+    ]);
+    const map = new CaretMap(page as never, doc, () => ({ contentLeftPx: 0, contentTopPx: 0 }));
+
+    expect(map.mathCaretRect(1, { equationIndex: 0, path: [0, "text"], offset: 2 })).toMatchObject({
+      xPx: 10 + 2 * 16 * 0.62,
+      heightPx: 20,
+    });
   });
 });
 

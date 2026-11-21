@@ -188,6 +188,10 @@ export type LayoutInline =
 
 export interface LayoutMathPart {
   text: string;
+  /** Path to the source MathInput text field, relative to its equation. */
+  sourcePath?: readonly (string | number)[];
+  /** Equation index owning the source path. */
+  equationIndex?: number;
   xPx: number;
   yPx: number;
   fontSizePx: number;

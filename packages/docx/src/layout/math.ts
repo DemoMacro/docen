@@ -2,6 +2,7 @@ import type { LayoutMathPart } from "@docen/layout";
 import { ptToPx } from "@docen/layout";
 
 type RecordValue = Record<string, unknown>;
+type MathPath = Array<string | number>;
 
 interface MathFlow {
   width: number;
@@ -145,26 +146,33 @@ function visualStyleOf(value: RecordValue): MathVisualStyle {
   };
 }
 
-function textFlow(value: string, size: number, style: MathVisualStyle = {}): MathFlow {
+function textFlow(
+  value: string,
+  size: number,
+  style: MathVisualStyle = {},
+  sourcePath?: MathPath,
+): MathFlow {
   const fontSize = style.sizePx ?? size;
   const text = scriptText(value, style.script);
   return {
     width: Math.max(fontSize * 0.5, Array.from(text).length * fontSize * 0.62),
     height: fontSize * 1.25,
-    parts: value
-      ? [
-          {
-            text,
-            xPx: 0,
-            yPx: 0,
-            fontSizePx: fontSize,
-            ...(style.italic != null ? { italic: style.italic } : {}),
-            ...(style.fontFamily ? { fontFamily: style.fontFamily } : {}),
-            ...(style.color ? { color: style.color } : {}),
-            ...(style.bold != null ? { bold: style.bold } : {}),
-          },
-        ]
-      : [],
+    parts:
+      value || sourcePath
+        ? [
+            {
+              text,
+              ...(sourcePath ? { sourcePath } : {}),
+              xPx: 0,
+              yPx: 0,
+              fontSizePx: fontSize,
+              ...(style.italic != null ? { italic: style.italic } : {}),
+              ...(style.fontFamily ? { fontFamily: style.fontFamily } : {}),
+              ...(style.color ? { color: style.color } : {}),
+              ...(style.bold != null ? { bold: style.bold } : {}),
+            },
+          ]
+        : [],
   };
 }
 
@@ -199,12 +207,12 @@ function place(flow: MathFlow, x: number, y: number): LayoutMathPart[] {
   }));
 }
 
-function sequence(values: unknown[], size: number): MathFlow {
+function sequence(values: unknown[], size: number, basePath: MathPath = []): MathFlow {
   let x = 0;
   let height = size * 1.25;
   const parts: LayoutMathPart[] = [];
   values.forEach((value, index) => {
-    const flow = inputFlow(value, size);
+    const flow = inputFlow(value, size, [...basePath, index]);
     parts.push(...place(flow, x, 0));
     x += flow.width;
     if (index < values.length - 1) x += size * 0.12;
@@ -263,11 +271,15 @@ function stack(rows: MathFlow[], size: number): MathFlow {
   return { width, height: Math.max(y, size * 1.25), parts };
 }
 
-function fractionFlow(value: RecordValue, size: number): MathFlow {
-  const numerator = sequence(Array.isArray(value.numerator) ? value.numerator : [], size * 0.82);
+function fractionFlow(value: RecordValue, size: number, path: MathPath): MathFlow {
+  const numerator = sequence(Array.isArray(value.numerator) ? value.numerator : [], size * 0.82, [
+    ...path,
+    "numerator",
+  ]);
   const denominator = sequence(
     Array.isArray(value.denominator) ? value.denominator : [],
     size * 0.82,
+    [...path, "denominator"],
   );
   const width = Math.max(numerator.width, denominator.width) + size * 0.35;
   const numeratorY = 0;
@@ -296,10 +308,19 @@ function fractionFlow(value: RecordValue, size: number): MathFlow {
   };
 }
 
-function scriptFlow(value: RecordValue, size: number, both: boolean): MathFlow {
-  const base = sequence(Array.isArray(value.children) ? value.children : [], size);
-  const sup = sequence(Array.isArray(value.superScript) ? value.superScript : [], size * 0.7);
-  const sub = sequence(Array.isArray(value.subScript) ? value.subScript : [], size * 0.7);
+function scriptFlow(value: RecordValue, size: number, both: boolean, path: MathPath): MathFlow {
+  const base = sequence(Array.isArray(value.children) ? value.children : [], size, [
+    ...path,
+    "children",
+  ]);
+  const sup = sequence(Array.isArray(value.superScript) ? value.superScript : [], size * 0.7, [
+    ...path,
+    "superScript",
+  ]);
+  const sub = sequence(Array.isArray(value.subScript) ? value.subScript : [], size * 0.7, [
+    ...path,
+    "subScript",
+  ]);
   const top = both || value.superScript ? sup.height * 0.45 : 0;
   const bottom = both || value.subScript ? sub.height * 0.45 : 0;
   const scriptX = base.width + size * 0.05;
@@ -314,10 +335,19 @@ function scriptFlow(value: RecordValue, size: number, both: boolean): MathFlow {
   };
 }
 
-function preScriptFlow(value: RecordValue, size: number): MathFlow {
-  const base = sequence(Array.isArray(value.children) ? value.children : [], size);
-  const sup = sequence(Array.isArray(value.superScript) ? value.superScript : [], size * 0.7);
-  const sub = sequence(Array.isArray(value.subScript) ? value.subScript : [], size * 0.7);
+function preScriptFlow(value: RecordValue, size: number, path: MathPath): MathFlow {
+  const base = sequence(Array.isArray(value.children) ? value.children : [], size, [
+    ...path,
+    "children",
+  ]);
+  const sup = sequence(Array.isArray(value.superScript) ? value.superScript : [], size * 0.7, [
+    ...path,
+    "superScript",
+  ]);
+  const sub = sequence(Array.isArray(value.subScript) ? value.subScript : [], size * 0.7, [
+    ...path,
+    "subScript",
+  ]);
   const scriptWidth = Math.max(sup.width, sub.width);
   const top = sup.height * 0.45;
   const bottom = sub.height * 0.45;
@@ -332,18 +362,21 @@ function preScriptFlow(value: RecordValue, size: number): MathFlow {
   };
 }
 
-function naryFlow(value: RecordValue, size: number, symbol: string): MathFlow {
+function naryFlow(value: RecordValue, size: number, symbol: string, path: MathPath): MathFlow {
   const properties = isRecord(value.properties) ? value.properties : {};
   const operator = textFlow(symbol, size * 1.25);
-  const body = sequence(Array.isArray(value.children) ? value.children : [], size);
+  const body = sequence(Array.isArray(value.children) ? value.children : [], size, [
+    ...path,
+    "children",
+  ]);
   const sub =
     properties.hideSubscript === true || !Array.isArray(value.subScript)
       ? { width: 0, height: 0, parts: [] }
-      : sequence(value.subScript, size * 0.66);
+      : sequence(value.subScript, size * 0.66, [...path, "subScript"]);
   const sup =
     properties.hideSuperscript === true || !Array.isArray(value.superScript)
       ? { width: 0, height: 0, parts: [] }
-      : sequence(value.superScript, size * 0.66);
+      : sequence(value.superScript, size * 0.66, [...path, "superScript"]);
   const underOver = properties.limitLocation === "undOvr";
   if (underOver) {
     const operatorWidth = Math.max(operator.width, sub.width, sup.width);
@@ -380,7 +413,13 @@ function naryFlow(value: RecordValue, size: number, symbol: string): MathFlow {
   return result;
 }
 
-function delimiterFlow(value: unknown, size: number, left: string, right: string): MathFlow {
+function delimiterFlow(
+  value: unknown,
+  size: number,
+  left: string,
+  right: string,
+  path: MathPath,
+): MathFlow {
   const record = isRecord(value) ? value : undefined;
   const children = Array.isArray(value) ? value : record?.children;
   const elements = record?.elements;
@@ -392,10 +431,13 @@ function delimiterFlow(value: unknown, size: number, left: string, right: string
   const groups = Array.isArray(elements)
     ? elements.flatMap((group, index) =>
         index === 0
-          ? [sequence(Array.isArray(group) ? group : [], size)]
-          : [textFlow(separator, size), sequence(Array.isArray(group) ? group : [], size)],
+          ? [sequence(Array.isArray(group) ? group : [], size, [...path, "elements", index])]
+          : [
+              textFlow(separator, size),
+              sequence(Array.isArray(group) ? group : [], size, [...path, "elements", index]),
+            ],
       )
-    : [sequence(Array.isArray(children) ? children : [], size)];
+    : [sequence(Array.isArray(children) ? children : [], size, [...path, "children"])];
   const body = joinFlows(groups, size);
   const delimiterSize = properties.grow === false ? size : Math.max(size, body.height);
   const leftFlow = textFlow(left, delimiterSize);
@@ -411,13 +453,16 @@ function delimiterFlow(value: unknown, size: number, left: string, right: string
   };
 }
 
-function matrixFlow(value: RecordValue, size: number): MathFlow {
+function matrixFlow(value: RecordValue, size: number, path: MathPath): MathFlow {
   const rows = Array.isArray(value.rows) ? value.rows : [];
   const properties = isRecord(value.properties) ? value.properties : {};
-  const cells = rows.map((row) =>
-    (Array.isArray(row) ? row : []).map((cell) =>
-      sequence(Array.isArray(cell) ? cell : [cell], size * 0.86),
-    ),
+  const cells = rows.map((row, rowIndex) =>
+    (Array.isArray(row) ? row : []).map((cell, cellIndex) => {
+      const cellPath = [...path, "rows", rowIndex, cellIndex];
+      return Array.isArray(cell)
+        ? sequence(cell, size * 0.86, cellPath)
+        : inputFlow(cell, size * 0.86, cellPath);
+    }),
   );
   const columnCount = Math.max(0, ...cells.map((row) => row.length));
   const widths = Array.from({ length: columnCount }, (_, column) =>
@@ -461,23 +506,32 @@ function matrixFlow(value: RecordValue, size: number): MathFlow {
   return stack(rowsOut, size);
 }
 
-function inputFlow(value: unknown, size: number): MathFlow {
-  if (typeof value === "string") return textFlow(value, size);
+function inputFlow(value: unknown, size: number, path: MathPath): MathFlow {
+  if (typeof value === "string") return textFlow(value, size, {}, path);
   if (!isRecord(value)) return textFlow("□", size);
-  if (typeof value.text === "string") return textFlow(value.text, size, visualStyleOf(value));
-  if (isRecord(value.fraction)) return fractionFlow(value.fraction, size);
-  if (isRecord(value.superScript)) return scriptFlow(value.superScript, size, false);
-  if (isRecord(value.subScript)) return scriptFlow(value.subScript, size, false);
-  if (isRecord(value.subSuperScript)) return scriptFlow(value.subSuperScript, size, true);
-  if (isRecord(value.preSubSuperScript)) return preScriptFlow(value.preSubSuperScript, size);
+  if (typeof value.text === "string")
+    return textFlow(value.text, size, visualStyleOf(value), [...path, "text"]);
+  if (isRecord(value.fraction)) return fractionFlow(value.fraction, size, [...path, "fraction"]);
+  if (isRecord(value.superScript))
+    return scriptFlow(value.superScript, size, false, [...path, "superScript"]);
+  if (isRecord(value.subScript))
+    return scriptFlow(value.subScript, size, false, [...path, "subScript"]);
+  if (isRecord(value.subSuperScript))
+    return scriptFlow(value.subSuperScript, size, true, [...path, "subSuperScript"]);
+  if (isRecord(value.preSubSuperScript))
+    return preScriptFlow(value.preSubSuperScript, size, [...path, "preSubSuperScript"]);
   if (isRecord(value.radical)) {
     const radical = value.radical;
-    const body = sequence(Array.isArray(radical.children) ? radical.children : [], size);
+    const radicalPath = [...path, "radical"];
+    const body = sequence(Array.isArray(radical.children) ? radical.children : [], size, [
+      ...radicalPath,
+      "children",
+    ]);
     const degreeValues = Array.isArray(radical.degree) ? radical.degree : [];
     const radicalProperties = isRecord(radical.properties) ? radical.properties : {};
     const showDegree = radicalProperties.hideDegree !== true && degreeValues.length > 0;
     const degree = showDegree
-      ? sequence(degreeValues, size * 0.62)
+      ? sequence(degreeValues, size * 0.62, [...radicalPath, "degree"])
       : { width: 0, height: 0, parts: [] };
     return {
       width: degree.width * 0.6 + size * 0.8 + body.width,
@@ -498,19 +552,25 @@ function inputFlow(value: unknown, size: number): MathFlow {
       ],
     };
   }
-  if (isRecord(value.sum)) return naryFlow(value.sum, size, "∑");
-  if (isRecord(value.integral)) return naryFlow(value.integral, size, "∫");
+  if (isRecord(value.sum)) return naryFlow(value.sum, size, "∑", [...path, "sum"]);
+  if (isRecord(value.integral)) return naryFlow(value.integral, size, "∫", [...path, "integral"]);
   if (isRecord(value.nary))
     return naryFlow(
       value.nary,
       size,
       typeof value.nary.character === "string" ? value.nary.character : "∑",
+      [...path, "nary"],
     );
   if (isRecord(value.function)) {
-    const name = sequence(Array.isArray(value.function.name) ? value.function.name : [], size);
+    const functionPath = [...path, "function"];
+    const name = sequence(Array.isArray(value.function.name) ? value.function.name : [], size, [
+      ...functionPath,
+      "name",
+    ]);
     const body = sequence(
       Array.isArray(value.function.children) ? value.function.children : [],
       size,
+      [...functionPath, "children"],
     );
     return {
       width: name.width + body.width,
@@ -519,36 +579,48 @@ function inputFlow(value: unknown, size: number): MathFlow {
     };
   }
   if (isRecord(value.limitLower)) {
+    const limitPath = [...path, "limitLower"];
     const base = sequence(
       Array.isArray(value.limitLower.children) ? value.limitLower.children : [],
       size,
+      [...limitPath, "children"],
     );
     const limit = sequence(
       Array.isArray(value.limitLower.limit) ? value.limitLower.limit : [],
       size * 0.68,
+      [...limitPath, "limit"],
     );
     return limitFlow(base, limit, size, false);
   }
   if (isRecord(value.limitUpper)) {
+    const limitPath = [...path, "limitUpper"];
     const base = sequence(
       Array.isArray(value.limitUpper.children) ? value.limitUpper.children : [],
       size,
+      [...limitPath, "children"],
     );
     const limit = sequence(
       Array.isArray(value.limitUpper.limit) ? value.limitUpper.limit : [],
       size * 0.68,
+      [...limitPath, "limit"],
     );
     return limitFlow(base, limit, size, true);
   }
-  if (isRecord(value.matrix)) return matrixFlow(value.matrix, size);
-  if ("roundBrackets" in value) return delimiterFlow(value.roundBrackets, size, "(", ")");
-  if ("squareBrackets" in value) return delimiterFlow(value.squareBrackets, size, "[", "]");
-  if ("curlyBrackets" in value) return delimiterFlow(value.curlyBrackets, size, "{", "}");
-  if ("angledBrackets" in value) return delimiterFlow(value.angledBrackets, size, "⟨", "⟩");
+  if (isRecord(value.matrix)) return matrixFlow(value.matrix, size, [...path, "matrix"]);
+  if ("roundBrackets" in value)
+    return delimiterFlow(value.roundBrackets, size, "(", ")", [...path, "roundBrackets"]);
+  if ("squareBrackets" in value)
+    return delimiterFlow(value.squareBrackets, size, "[", "]", [...path, "squareBrackets"]);
+  if ("curlyBrackets" in value)
+    return delimiterFlow(value.curlyBrackets, size, "{", "}", [...path, "curlyBrackets"]);
+  if ("angledBrackets" in value)
+    return delimiterFlow(value.angledBrackets, size, "⟨", "⟩", [...path, "angledBrackets"]);
   if (isRecord(value.borderBox)) {
+    const boxPath = [...path, "borderBox"];
     const body = sequence(
       Array.isArray(value.borderBox.children) ? value.borderBox.children : [],
       size,
+      [...boxPath, "children"],
     );
     const properties = isRecord(value.borderBox.properties) ? value.borderBox.properties : {};
     const parts = [...body.parts];
@@ -572,9 +644,14 @@ function inputFlow(value: unknown, size: number): MathFlow {
     };
   }
   if (isRecord(value.box))
-    return sequence(Array.isArray(value.box.children) ? value.box.children : [], size);
+    return sequence(Array.isArray(value.box.children) ? value.box.children : [], size, [
+      ...path,
+      "box",
+      "children",
+    ]);
   if (isRecord(value.groupChr)) {
-    const body = sequence(childrenOf(value.groupChr), size);
+    const groupPath = [...path, "groupChr"];
+    const body = sequence(childrenOf(value.groupChr), size, [...groupPath, "children"]);
     const properties = isRecord(value.groupChr.properties) ? value.groupChr.properties : {};
     const symbol = textFlow(
       typeof properties.character === "string" ? properties.character : "⌒",
@@ -592,14 +669,21 @@ function inputFlow(value: unknown, size: number): MathFlow {
     };
   }
   if (isRecord(value.phant))
-    return sequence(Array.isArray(value.phant.children) ? value.phant.children : [], size);
+    return sequence(Array.isArray(value.phant.children) ? value.phant.children : [], size, [
+      ...path,
+      "phant",
+      "children",
+    ]);
   if (isRecord(value.eqArr))
     return stack(
-      (Array.isArray(value.eqArr.rows) ? value.eqArr.rows : []).map((row) => sequence(row, size)),
+      (Array.isArray(value.eqArr.rows) ? value.eqArr.rows : []).map((row, index) =>
+        sequence(row, size, [...path, "eqArr", "rows", index]),
+      ),
       size,
     );
   if (isRecord(value.accent)) {
-    const body = sequence(childrenOf(value.accent), size);
+    const accentPath = [...path, "accent"];
+    const body = sequence(childrenOf(value.accent), size, [...accentPath, "children"]);
     const mark = textFlow(
       typeof value.accent.accentCharacter === "string" ? value.accent.accentCharacter : "ˆ",
       size * 0.72,
@@ -615,7 +699,7 @@ function inputFlow(value: unknown, size: number): MathFlow {
     };
   }
   if (isRecord(value.bar)) {
-    const body = sequence(childrenOf(value.bar), size);
+    const body = sequence(childrenOf(value.bar), size, [...path, "bar", "children"]);
     const lineY = value.bar.type === "bot" ? body.height + size * 0.04 : 0;
     return {
       width: body.width,
@@ -625,7 +709,11 @@ function inputFlow(value: unknown, size: number): MathFlow {
   }
   if ("argumentControlProperties" in value) return { width: 0, height: 0, parts: [] };
   if (Array.isArray(value.children)) {
-    return styleFlow(sequence(value.children, size), visualStyleOf(value), size);
+    return styleFlow(
+      sequence(value.children, size, [...path, "children"]),
+      visualStyleOf(value),
+      size,
+    );
   }
   return textFlow(textOf(value) || "□", size);
 }
@@ -661,9 +749,13 @@ export function projectMath(
   sizePx: number,
 ): { label: string; widthPx: number; heightPx: number; parts: LayoutMathPart[] } {
   const equations = Array.isArray(math.equations) ? math.equations : [];
-  const rows = equations.map((equation) =>
-    sequence(Array.isArray(equation) ? equation : [], sizePx),
-  );
+  const rows = equations.map((equation, equationIndex) => {
+    const row = sequence(Array.isArray(equation) ? equation : [], sizePx);
+    return {
+      ...row,
+      parts: row.parts.map((part) => ({ ...part, equationIndex })),
+    };
+  });
   const flow = stack(rows.length > 0 ? rows : [textFlow("fx", sizePx)], sizePx);
   return {
     label: plainText(math) || "fx",

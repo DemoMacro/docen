@@ -51,6 +51,101 @@ describe("projectMath", () => {
     expect(exponent.fontSizePx).toBeLessThan(base.fontSizePx!);
   });
 
+  it("keeps canonical text paths on nested formula glyphs", () => {
+    const formula = projectMath(
+      {
+        equations: [
+          [
+            {
+              fraction: {
+                numerator: [{ text: "a" }],
+                denominator: [
+                  {
+                    superScript: {
+                      children: [{ text: "x" }],
+                      superScript: [{ text: "2" }],
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        ],
+      },
+      16,
+    );
+
+    expect(formula.parts.find((part) => part.text === "a")?.sourcePath).toEqual([
+      0,
+      "fraction",
+      "numerator",
+      0,
+      "text",
+    ]);
+    expect(formula.parts.find((part) => part.text === "x")?.sourcePath).toEqual([
+      0,
+      "fraction",
+      "denominator",
+      0,
+      "superScript",
+      "children",
+      0,
+      "text",
+    ]);
+    expect(formula.parts.find((part) => part.text === "2")?.sourcePath).toEqual([
+      0,
+      "fraction",
+      "denominator",
+      0,
+      "superScript",
+      "superScript",
+      0,
+      "text",
+    ]);
+    expect(formula.parts.find((part) => part.text === "2")?.equationIndex).toBe(0);
+
+    const empty = projectMath({ equations: [[{ text: "" }]] }, 16);
+    expect(empty.parts[0]).toMatchObject({
+      text: "",
+      equationIndex: 0,
+      sourcePath: [0, "text"],
+    });
+  });
+
+  it("keeps text paths distinct across equations and matrix cell shapes", () => {
+    const formula = projectMath(
+      {
+        equations: [
+          [{ text: "first" }],
+          [
+            {
+              matrix: {
+                rows: [[{ text: "object" }, [{ text: "array" }], "string"]],
+              },
+            },
+          ],
+        ],
+      },
+      16,
+    );
+    expect(formula.parts.find((part) => part.text === "first")).toMatchObject({
+      equationIndex: 0,
+      sourcePath: [0, "text"],
+    });
+    expect(formula.parts.find((part) => part.text === "object")).toMatchObject({
+      equationIndex: 1,
+      sourcePath: [0, "matrix", "rows", 0, 0, "text"],
+    });
+    expect(formula.parts.find((part) => part.text === "array")).toMatchObject({
+      equationIndex: 1,
+      sourcePath: [0, "matrix", "rows", 0, 1, 0, "text"],
+    });
+    expect(formula.parts.find((part) => part.text === "string")).toMatchObject({
+      equationIndex: 1,
+      sourcePath: [0, "matrix", "rows", 0, 2],
+    });
+  });
+
   it("lays out matrices as multiple rows with visible delimiters", () => {
     const formula = projectMath(
       {

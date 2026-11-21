@@ -798,7 +798,8 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
       caret.style.display = "none";
       return;
     }
-    const rect = s.map.caretRect(from);
+    const mathRect = mathCursor?.pos === from ? s.map.mathCaretRect(from, mathCursor.cursor) : null;
+    const rect = mathRect ?? s.map.caretRect(from);
     const frame = rect ? (opts.pageHost?.(framePage(s, rect.page)) ?? null) : null;
     if (!rect || !frame) {
       caret.style.display = "none";

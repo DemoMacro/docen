@@ -28,6 +28,8 @@ import {
 } from "@docen/layout";
 import type { Node as PmNode } from "@tiptap/pm/model";
 
+import type { MathTextCursor } from "../math";
+
 export interface CaretRect {
   page: number;
   xPx: number;
@@ -1288,6 +1290,47 @@ export class CaretMap {
       yPx: line.yPx,
       heightPx: line.line.heightPx,
     };
+  }
+
+  /** A formula text cursor → the glyph-local caret inside its inline atom. */
+  mathCaretRect(pos: number, cursor: MathTextCursor): CaretRect | null {
+    const located = this.locate(pos);
+    if (!located) return null;
+    let char = located.line.startChar;
+    for (const [itemIndex, item] of located.line.line.items.entries()) {
+      if (item.kind === "text" && item.synthetic) continue;
+      const gap = located.line.spaces[itemIndex]!;
+      char += gap;
+      if (item.kind === "math") {
+        const inline = located.line.para.inline[item.inlineIndex];
+        if (char === located.offset && inline?.kind === "math") {
+          const part = item.parts?.find(
+            (candidate) =>
+              candidate.equationIndex === cursor.equationIndex &&
+              candidate.sourcePath?.length === cursor.path.length &&
+              candidate.sourcePath.every((segment, index) => segment === cursor.path[index]),
+          );
+          if (!part) return null;
+          const offset = Math.max(0, Math.min(cursor.offset, part.text.length));
+          const glyphCount = Array.from(part.text.slice(0, offset)).length;
+          const fontSize = part.fontSizePx || item.heightPx * 0.8;
+          return {
+            page: located.line.page,
+            xPx: located.line.xPx + item.xPx + part.xPx + glyphCount * fontSize * 0.62,
+            yPx: located.line.yPx + gridPadOf(located.line.line) + part.yPx,
+            heightPx: Math.max(2, fontSize * 1.25),
+          };
+        }
+        char += 1;
+        continue;
+      }
+      if (item.kind === "picture" || item.kind === "horizontalRule") {
+        char += 1;
+        continue;
+      }
+      if (item.kind === "text") char += item.text.length;
+    }
+    return null;
   }
 
   /** A doc position's line-start/-end positions (null when unmappable). */
