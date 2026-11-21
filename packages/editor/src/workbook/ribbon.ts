@@ -219,6 +219,28 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         controls: [
           {
             type: "menu",
+            event: "axis-structure",
+            icon: "table-add",
+            label: "Insert",
+            size: "large",
+            items: [
+              { text: "Insert rows", value: "insert-rows" },
+              { text: "Insert columns", value: "insert-columns" },
+            ],
+          },
+          {
+            type: "menu",
+            event: "axis-structure",
+            icon: "table-delete-row",
+            label: "Delete",
+            size: "large",
+            items: [
+              { text: "Delete rows", value: "delete-rows" },
+              { text: "Delete columns", value: "delete-columns" },
+            ],
+          },
+          {
+            type: "menu",
             event: "axis-visibility",
             icon: "table",
             label: "Format",

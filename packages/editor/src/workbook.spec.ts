@@ -228,6 +228,9 @@ describe("DocenWorkbook", () => {
     );
     const menu = root.querySelector("docen-context-menu")!;
     expect(JSON.parse(menu.getAttribute("items")!)).toEqual([
+      { text: "Insert", event: "insert-axis" },
+      { text: "Delete", event: "delete-axis" },
+      { text: "-" },
       { text: "Hide", event: "hide-axis" },
       { text: "Unhide rows", event: "unhide-axis" },
     ]);
@@ -259,6 +262,147 @@ describe("DocenWorkbook", () => {
       }),
     );
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.hidden).toBeUndefined();
+    editor.remove();
+  });
+
+  it("inserts and deletes selected worksheet rows with formulas and undo history", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { rowNumber: 1, cells: [{ reference: "A1", value: 1 }] },
+            { rowNumber: 2, cells: [{ reference: "A2", formula: "A1+1" }] },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const ribbon = root.querySelector("docen-ribbon")!;
+    name.value = "A2";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    ribbon.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "axis-structure", value: "insert-rows" },
+      }),
+    );
+    expect(
+      editor.getContent()?.worksheets?.[0]?.rows?.map((row) => row.cells?.[0]?.reference),
+    ).toEqual(["A1", "A3"]);
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]?.formula).toBe("A1+1");
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.map((row) => row.rowNumber)).toEqual([1, 2]);
+    root.querySelector<HTMLButtonElement>('[data-action="redo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.map((row) => row.rowNumber)).toEqual([1, 3]);
+    name.value = "A3";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    ribbon.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "axis-structure", value: "delete-rows" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.map((row) => row.rowNumber)).toEqual([1]);
+    editor.remove();
+  });
+
+  it("preserves row, cell, and worksheet identities across structural undo history", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { rowNumber: 1, cells: [{ reference: "A1", value: 1 }] },
+            { rowNumber: 2, cells: [{ reference: "A2", value: 2 }] },
+          ],
+        },
+      ],
+    });
+    const workbook = editor.workbook!;
+    const sheet = workbook.worksheets![0]!;
+    const row = sheet.rows![1]!;
+    const cell = row.cells![0]!;
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const ribbon = root.querySelector("docen-ribbon")!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const editorInput = root.querySelector<HTMLInputElement>("input.editor")!;
+    editorInput.value = "10";
+    editorInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe(10);
+    const change = (value: string): void => {
+      ribbon.dispatchEvent(
+        new CustomEvent("command", {
+          bubbles: true,
+          composed: true,
+          detail: { event: "axis-structure", value },
+        }),
+      );
+    };
+    name.value = "A2";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    change("insert-rows");
+    expect(editor.workbook?.worksheets?.[0]).toBe(sheet);
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.workbook?.worksheets?.[0]).toBe(sheet);
+    expect(editor.workbook?.worksheets?.[0]?.rows?.[1]).toBe(row);
+    expect(editor.workbook?.worksheets?.[0]?.rows?.[1]?.cells?.[0]).toBe(cell);
+    change("insert-rows");
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.workbook?.worksheets?.[0]?.rows?.[1]).toBe(row);
+    expect(editor.workbook?.worksheets?.[0]?.rows?.[1]?.cells?.[0]).toBe(cell);
+    root.querySelector<HTMLButtonElement>('[data-action="undo"]')?.click();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe(1);
+    editor.remove();
+  });
+
+  it("refuses partial edits to array formula ranges", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { rowNumber: 1, cells: [{ reference: "A1", value: "Header" }] },
+            { rowNumber: 2, cells: [{ reference: "A2", value: 1 }] },
+            {
+              rowNumber: 3,
+              cells: [
+                {
+                  reference: "A3",
+                  formula: { type: "array", formula: "ROW(A2:A3)", reference: "A2:A3" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const ribbon = root.querySelector("docen-ribbon")!;
+    name.value = "A3";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    ribbon.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "axis-structure", value: "delete-rows" },
+      }),
+    );
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.map((row) => row.rowNumber)).toEqual([
+      1, 2, 3,
+    ]);
     editor.remove();
   });
 

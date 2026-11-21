@@ -61,6 +61,12 @@ import {
 import { workbookRibbonTabs } from "./workbook/ribbon";
 import { richTextLinesOf, type RichTextStyle } from "./workbook/rich-text";
 import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
+import {
+  transformWorkbookReferences,
+  transformWorksheetOptions,
+  type StructureChange,
+  type WorksheetAxis,
+} from "./workbook/structure";
 
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
 
@@ -231,6 +237,30 @@ interface WorksheetEdit {
   nextSelected: { row: number; column: number };
 }
 
+interface StructureEdit {
+  kind: "structure";
+  before: StructureSnapshot;
+  after: StructureSnapshot;
+  previousSelected: { row: number; column: number };
+  nextSelected: { row: number; column: number };
+}
+
+interface StructureSnapshot {
+  value: Omit<WorkbookOptions, "worksheets">;
+  worksheetsPresent: boolean;
+  worksheets: Array<{
+    target: WorksheetOptions;
+    value: Omit<WorksheetOptions, "rows">;
+    rowsPresent: boolean;
+    rows: Array<{
+      target: RowOptions;
+      value: Omit<RowOptions, "cells">;
+      cellsPresent: boolean;
+      cells: Array<{ target: CellOptions; value: CellOptions }>;
+    }>;
+  }>;
+}
+
 interface WorkbookClipboardCell {
   rowOffset: number;
   columnOffset: number;
@@ -280,7 +310,7 @@ interface SheetEdit {
   nextSelected: { row: number; column: number };
 }
 
-type WorkbookEdit = CellEdit | CellChangesEdit | SheetEdit | WorksheetEdit;
+type WorkbookEdit = CellEdit | CellChangesEdit | SheetEdit | WorksheetEdit | StructureEdit;
 
 function shiftFormula(
   formula: NonNullable<CellOptions["formula"]>,
@@ -1074,6 +1104,9 @@ class DocenWorkbook extends FASTElement {
 
     const items = this.#contextAxis
       ? [
+          { text: t("Insert", this), event: "insert-axis" },
+          { text: t("Delete", this), event: "delete-axis" },
+          { text: "-" },
           { text: t("Hide", this), event: "hide-axis" },
           {
             text: t(this.#contextAxis === "row" ? "Unhide rows" : "Unhide columns", this),
@@ -1114,11 +1147,23 @@ class DocenWorkbook extends FASTElement {
       case "unhide-axis":
         if (this.#contextAxis) this.#setAxisHidden(this.#contextAxis, false);
         break;
+      case "insert-axis":
+        if (this.#contextAxis) this.#insertAxis(this.#contextAxis);
+        break;
+      case "delete-axis":
+        if (this.#contextAxis) this.#deleteAxis(this.#contextAxis);
+        break;
       case "axis-visibility":
         if (detail.value === "hide-rows") this.#setAxisHidden("row", true);
         else if (detail.value === "unhide-rows") this.#setAxisHidden("row", false);
         else if (detail.value === "hide-columns") this.#setAxisHidden("column", true);
         else if (detail.value === "unhide-columns") this.#setAxisHidden("column", false);
+        break;
+      case "axis-structure":
+        if (detail.value === "insert-rows") this.#insertAxis("row");
+        else if (detail.value === "insert-columns") this.#insertAxis("column");
+        else if (detail.value === "delete-rows") this.#deleteAxis("row");
+        else if (detail.value === "delete-columns") this.#deleteAxis("column");
         break;
       case "find":
         this.#openFindDialog();
@@ -4162,6 +4207,16 @@ class DocenWorkbook extends FASTElement {
   #undo(): void {
     const edit = this.#history.pop();
     if (!edit) return;
+    if (edit.kind === "structure") {
+      if (!this.#workbook) return;
+      this.#restoreWorkbook(edit.before);
+      this.#selected = { ...edit.previousSelected };
+      this.#redo.push(edit);
+      this.#recalculate(true);
+      this.#render();
+      this.#dispatch("docen:change");
+      return;
+    }
     if (edit.kind === "worksheet") {
       this.#restoreWorksheet(edit.sheet, edit.before);
       this.#selected = { ...edit.previousSelected };
@@ -4215,6 +4270,16 @@ class DocenWorkbook extends FASTElement {
   #redoEdit(): void {
     const edit = this.#redo.pop();
     if (!edit) return;
+    if (edit.kind === "structure") {
+      if (!this.#workbook) return;
+      this.#restoreWorkbook(edit.after);
+      this.#selected = { ...edit.nextSelected };
+      this.#history.push(edit);
+      this.#recalculate(true);
+      this.#render();
+      this.#dispatch("docen:change");
+      return;
+    }
     if (edit.kind === "worksheet") {
       this.#restoreWorksheet(edit.sheet, edit.after);
       this.#selected = { ...edit.nextSelected };
@@ -4264,6 +4329,64 @@ class DocenWorkbook extends FASTElement {
   #restoreWorksheet(sheet: WorksheetOptions, snapshot: WorksheetOptions): void {
     for (const key of Object.keys(sheet) as (keyof WorksheetOptions)[]) delete sheet[key];
     Object.assign(sheet, structuredClone(snapshot));
+  }
+
+  #restoreWorkbook(snapshot: StructureSnapshot): void {
+    const workbook = this.#workbook;
+    if (!workbook) return;
+    for (const key of Object.keys(workbook) as (keyof WorkbookOptions)[]) delete workbook[key];
+    Object.assign(workbook, structuredClone(snapshot.value));
+    if (!snapshot.worksheetsPresent) return;
+    workbook.worksheets = snapshot.worksheets.map((sheetSnapshot) => {
+      const sheet = sheetSnapshot.target;
+      for (const key of Object.keys(sheet) as (keyof WorksheetOptions)[]) delete sheet[key];
+      Object.assign(sheet, structuredClone(sheetSnapshot.value));
+      if (!sheetSnapshot.rowsPresent) return sheet;
+      sheet.rows = sheetSnapshot.rows.map((rowSnapshot) => {
+        const row = rowSnapshot.target;
+        for (const key of Object.keys(row) as (keyof RowOptions)[]) delete row[key];
+        Object.assign(row, structuredClone(rowSnapshot.value));
+        if (!rowSnapshot.cellsPresent) return row;
+        row.cells = rowSnapshot.cells.map((cellSnapshot) => {
+          this.#restoreCell(cellSnapshot.target, cellSnapshot.value);
+          return cellSnapshot.target;
+        });
+        return row;
+      });
+      return sheet;
+    });
+  }
+
+  #captureStructureSnapshot(workbook: WorkbookOptions): StructureSnapshot {
+    return {
+      value: structuredClone(
+        Object.fromEntries(
+          Object.entries(workbook).filter(([key]) => key !== "worksheets"),
+        ) as Omit<WorkbookOptions, "worksheets">,
+      ),
+      worksheetsPresent: workbook.worksheets !== undefined,
+      worksheets: (workbook.worksheets ?? []).map((sheet) => ({
+        target: sheet,
+        value: structuredClone(
+          Object.fromEntries(Object.entries(sheet).filter(([key]) => key !== "rows")) as Omit<
+            WorksheetOptions,
+            "rows"
+          >,
+        ),
+        rowsPresent: sheet.rows !== undefined,
+        rows: (sheet.rows ?? []).map((row) => ({
+          target: row,
+          value: structuredClone(
+            Object.fromEntries(Object.entries(row).filter(([key]) => key !== "cells")) as Omit<
+              RowOptions,
+              "cells"
+            >,
+          ),
+          cellsPresent: row.cells !== undefined,
+          cells: (row.cells ?? []).map((cell) => ({ target: cell, value: structuredClone(cell) })),
+        })),
+      })),
+    };
   }
 
   #recordWorksheetChange(sheet: WorksheetOptions, before: WorksheetOptions): void {
@@ -6173,6 +6296,181 @@ class DocenWorkbook extends FASTElement {
       this.#additionalSelections = [];
     }
     this.#recordWorksheetChange(sheet, before);
+  }
+
+  #insertAxis(axis: WorksheetAxis): void {
+    this.#changeAxis(axis, "insert");
+  }
+
+  #deleteAxis(axis: WorksheetAxis): void {
+    this.#changeAxis(axis, "delete");
+  }
+
+  #changeAxis(axis: WorksheetAxis, operation: StructureChange["operation"]): void {
+    const workbook = this.#workbook;
+    const sheet = this.activeSheet;
+    if (!workbook || !sheet || this.#activeEditor) return;
+    const selection = this.#selectionRange();
+    const at = axis === "row" ? selection.startRow : selection.startColumn;
+    const end = axis === "row" ? selection.endRow : selection.endColumn;
+    const count = end - at + 1;
+    const limit = axis === "row" ? MAX_ROWS : MAX_COLUMNS;
+    if (operation === "insert" && limit - end < count) {
+      this.#showError("Cannot insert beyond the worksheet limit.");
+      return;
+    }
+    if (sheet.protection?.sheet) {
+      const allowed =
+        operation === "insert"
+          ? axis === "row"
+            ? sheet.protection.insertRows
+            : sheet.protection.insertColumns
+          : axis === "row"
+            ? sheet.protection.deleteRows
+            : sheet.protection.deleteColumns;
+      if (!allowed) {
+        this.#showError("This worksheet is protected against structural edits.");
+        return;
+      }
+    }
+    const before = this.#captureStructureSnapshot(workbook);
+    const previousSelected = { ...this.#selected };
+    const change: StructureChange = { axis, at, count, operation };
+    try {
+      this.#assertStructureChangeSupported(sheet, change);
+      transformWorkbookReferences(workbook, sheet, change);
+      transformWorksheetOptions(sheet, change);
+    } catch (error) {
+      this.#restoreWorkbook(before);
+      this.#showError(
+        error instanceof Error
+          ? error.message
+          : "This worksheet structure cannot be changed safely.",
+      );
+      return;
+    }
+    const position = operation === "insert" ? at : Math.min(at, limit - count);
+    this.#selected =
+      axis === "row"
+        ? { row: position, column: this.#selected.column }
+        : { row: this.#selected.row, column: position };
+    this.#selected = this.#selectionOf(this.#selected);
+    this.#selectionAnchor = { ...this.#selected };
+    this.#selectionOverride = null;
+    this.#additionalSelections = [];
+    const edit: StructureEdit = {
+      kind: "structure",
+      before,
+      after: this.#captureStructureSnapshot(workbook),
+      previousSelected,
+      nextSelected: { ...this.#selected },
+    };
+    this.#history.push(edit);
+    this.#redo = [];
+    this.#recalculate(true);
+    this.#render();
+    this.#dispatch("docen:change");
+  }
+
+  #assertStructureChangeSupported(sheet: WorksheetOptions, change: StructureChange): void {
+    const selection = this.#selectionRange();
+    const selected =
+      change.axis === "row"
+        ? { start: selection.startRow, end: selection.endRow }
+        : { start: selection.startColumn, end: selection.endColumn };
+    for (const merge of sheet.mergeCells ?? []) {
+      const range = this.#parseRange(merge.ref);
+      if (!range) continue;
+      const merged =
+        change.axis === "row"
+          ? { start: range.startRow, end: range.endRow }
+          : { start: range.startColumn, end: range.endColumn };
+      const overlap = selected.start <= merged.end && selected.end >= merged.start;
+      if (!overlap) continue;
+      const selectedContainsMerge = selected.start <= merged.start && selected.end >= merged.end;
+      const mergeContainsSelection = merged.start <= selected.start && merged.end >= selected.end;
+      if (!selectedContainsMerge && !mergeContainsSelection)
+        throw new Error("The selection intersects only part of a merged range.");
+      if (change.operation === "delete" && !selectedContainsMerge)
+        throw new Error("Cannot delete only part of a merged range.");
+    }
+    for (const table of sheet.tables ?? []) {
+      const range = this.#parseRange(table.ref);
+      if (!range) continue;
+      const tableRange =
+        change.axis === "row"
+          ? { start: range.startRow, end: range.endRow }
+          : { start: range.startColumn, end: range.endColumn };
+      const overlaps = selected.start <= tableRange.end && selected.end >= tableRange.start;
+      if (!overlaps) continue;
+      const coversTable = selected.start <= tableRange.start && selected.end >= tableRange.end;
+      const tableContainsSelection =
+        tableRange.start <= selected.start && tableRange.end >= selected.end;
+      if (
+        change.axis === "column" &&
+        change.operation === "insert" &&
+        selected.start > tableRange.start &&
+        selected.start <= tableRange.end
+      )
+        throw new Error("Cannot insert columns inside a table.");
+      if (
+        change.axis === "column" &&
+        change.operation === "delete" &&
+        tableContainsSelection &&
+        !coversTable
+      )
+        throw new Error("Cannot delete only part of a table's columns.");
+      if (change.operation === "delete" && !coversTable && !tableContainsSelection)
+        throw new Error("Cannot delete only part of a table range.");
+      if (
+        change.operation === "delete" &&
+        coversTable &&
+        table.headerRowCount !== 0 &&
+        selected.start <= tableRange.start
+      )
+        throw new Error("Cannot delete a table header row without deleting the table.");
+    }
+    for (const row of sheet.rows ?? [])
+      for (const cell of row.cells ?? []) {
+        if (!cell.formula || typeof cell.formula === "string" || cell.formula.type !== "array")
+          continue;
+        if (!cell.formula.reference) continue;
+        const range = this.#parseRange(cell.formula.reference);
+        if (!range) continue;
+        const formulaRange =
+          change.axis === "row"
+            ? { start: range.startRow, end: range.endRow }
+            : { start: range.startColumn, end: range.endColumn };
+        const overlaps = selected.start <= formulaRange.end && selected.end >= formulaRange.start;
+        if (!overlaps) continue;
+        const coversFormula =
+          selected.start <= formulaRange.start && selected.end >= formulaRange.end;
+        if (!coversFormula) throw new Error("Cannot structurally change part of an array formula.");
+        if (
+          change.operation === "delete" &&
+          selected.start <= formulaRange.start &&
+          selected.end >= formulaRange.end
+        )
+          throw new Error("Cannot delete an array formula range.");
+      }
+    if (change.operation === "delete") {
+      const deletedEnd = change.at + change.count - 1;
+      for (const row of sheet.rows ?? [])
+        for (const cell of row.cells ?? [])
+          if (
+            cell.formula &&
+            typeof cell.formula === "object" &&
+            cell.formula.type === "array" &&
+            cell.formula.reference
+          ) {
+            const range = this.#parseRange(cell.formula.reference);
+            if (!range) continue;
+            const start = change.axis === "row" ? range.startRow : range.startColumn;
+            const end = change.axis === "row" ? range.endRow : range.endColumn;
+            if (change.at <= end && deletedEnd >= start && (change.at > start || deletedEnd < end))
+              throw new Error("Cannot delete part of an array formula range.");
+          }
+    }
   }
 
   #setColumnHidden(sheet: WorksheetOptions, column: number): void {
