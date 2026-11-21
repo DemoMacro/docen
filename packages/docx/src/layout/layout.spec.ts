@@ -120,6 +120,54 @@ describe("projectDocument style cascade", () => {
     ).toEqual(["Title", "Hello Ada", "world & team", "• One", "• Two"]);
   });
 
+  it("projects embedded DOCX altChunks through the normal document layout", () => {
+    const embedded = new Uint8Array(
+      generateDocumentSync(
+        doc([{ paragraph: { children: [{ text: "Embedded", bold: true }] } }]),
+      ) as Buffer,
+    );
+    const { blocks } = oneSection(
+      doc([
+        { paragraph: "Before" },
+        {
+          altChunk: {
+            data: embedded,
+            contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            extension: "docx",
+          },
+        },
+        { paragraph: "After" },
+      ]),
+    );
+
+    expect(blocks.map((block) => block.kind)).toEqual(["paragraph", "paragraph", "paragraph"]);
+    const embeddedParagraph = blocks[1];
+    if (embeddedParagraph?.kind !== "paragraph") throw new Error("expected embedded paragraph");
+    expect(embeddedParagraph.inline).toContainEqual(
+      expect.objectContaining({
+        kind: "text",
+        text: "Embedded",
+        style: expect.objectContaining({ bold: true }),
+      }),
+    );
+  });
+
+  it("keeps malformed embedded DOCX altChunks visible as placeholders", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          altChunk: {
+            data: new Uint8Array([1, 2, 3]),
+            contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            extension: "docx",
+          },
+        },
+      ]),
+    );
+
+    expect(blocks).toEqual([{ kind: "placeholder", heightPx: 48, label: "altChunk" }]);
+  });
+
   it("projects transparent inline containers as their visible runs", () => {
     const { blocks } = oneSection(
       doc([

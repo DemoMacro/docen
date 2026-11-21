@@ -2,9 +2,9 @@
 // @docen/layout's LayoutDoc. The PERSISTENCE model is the projection source
 // (not the editor's Tiptap JSON subset): every body shape office-open can
 // round-trip reaches the layout engine, and shapes the adapter cannot lay out
-// yet (toc without cached entries, altChunk formats other than plain text,
-// rawXml) become placeholder boxes instead of silently vanishing. Transparent
-// containers and plain-text alternative chunks remain in normal flow. Callers
+// yet (toc without cached entries, unsupported altChunk formats, rawXml) become
+// placeholder boxes instead of silently vanishing. Transparent containers and
+// supported alternative chunks remain in normal flow. Callers
 // chain
 // Tiptap JSON --compileDocument--> DocumentOptions --this--> LayoutDoc.
 //
@@ -28,11 +28,12 @@ import type {
   SectionChild,
   SectionPropertiesOptions,
 } from "@office-open/docx";
+import { parseDocumentSync } from "@office-open/docx";
 
 import { themeColorsOf, themeFontsOf } from "../extensions/utils";
 import { indexCharacterStyles } from "../style-cascade";
 import type { MarkupDisplay, ProjectContext } from "./context";
-import { isRecord, measureTwip, type BodyParagraph, type Rec } from "./guards";
+import { isRecord, measureTwip, PLACEHOLDER_PX, type BodyParagraph, type Rec } from "./guards";
 import { indexNumberings } from "./numbering";
 import {
   inheritFurnitureSlots,
@@ -231,7 +232,12 @@ export function projectDocument(
       resolveDataBoundSdt(section.children ?? [], doc),
       ctx,
     )) {
-      const block = projectChild(child, ctx);
+      const block =
+        "altChunk" in child &&
+        child.altChunk.contentType ===
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          ? projectEmbeddedDocument(child.altChunk.data, markup, showFieldCodes)
+          : projectChild(child, ctx);
       if (Array.isArray(block)) blocks.push(...block);
       else if (block) blocks.push(block);
     }
@@ -385,6 +391,23 @@ export function projectDocument(
   }
 
   return { sections, background: projectPageBackground(doc, ctx.themeColors) };
+}
+
+function projectEmbeddedDocument(
+  data: Uint8Array | string,
+  markup?: MarkupDisplay,
+  showFieldCodes?: boolean,
+): LayoutBlock[] | LayoutBlock {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  let document: DocumentOptions;
+  try {
+    document = parseDocumentSync(bytes);
+  } catch {
+    return { kind: "placeholder", heightPx: PLACEHOLDER_PX, label: "altChunk" };
+  }
+  return projectDocument(document, markup, showFieldCodes).sections.flatMap(
+    (section) => section.blocks,
+  );
 }
 
 /** A tracked deletion on the paragraph mark removes that paragraph boundary.
