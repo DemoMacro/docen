@@ -20,10 +20,15 @@ function groupChildOf(child: SlideChild, index: number) {
 }
 
 // 1×1 transparent PNG.
-const png = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52,
+const png = Uint8Array.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
+  0, 0, 0, 1,
 ]);
 const pngSrc = `data:image/png;base64,${btoa(String.fromCharCode(...png))}`;
+const widePng = new Uint8Array(png);
+new DataView(widePng.buffer).setUint32(16, 4);
+new DataView(widePng.buffer).setUint32(20, 2);
+const widePngSrc = `data:image/png;base64,${btoa(String.fromCharCode(...widePng))}`;
 
 describe("slide size", () => {
   it("resolves the named classes at 96 dpi", () => {
@@ -2433,10 +2438,153 @@ describe("text bullet projection", () => {
     if (block?.kind !== "paragraph") throw new Error("expected a paragraph block");
     expect(block.inline[0]).toMatchObject({
       kind: "picture",
-      widthPx: ptToPx(18),
-      heightPx: ptToPx(18),
+      widthPx: ptToPx(12.6),
+      heightPx: ptToPx(12.6),
       src: pngSrc,
     });
+  });
+
+  it("keeps a picture bullet's source aspect and line height", () => {
+    const { slides } = project({
+      rawParts: [{ path: "ppt/media/bullet.png", data: widePng }],
+      passthroughRelationships: [
+        {
+          source: "ppt/slides/slide1.xml",
+          rId: "rIdBullet",
+          relationshipType:
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+          target: "../media/bullet.png",
+        },
+      ],
+      slides: [
+        {
+          sourcePath: "ppt/slides/slide1.xml",
+          children: [
+            {
+              shape: {
+                x: 0,
+                y: 0,
+                width: 1905000,
+                height: 952500,
+                textBody: {
+                  paragraphs: [
+                    {
+                      properties: { bullet: { type: "picture", embed: "rIdBullet" } },
+                      text: "item",
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const member = slides[0]!.members[0]!;
+    if (member.kind !== "textBox") throw new Error("expected a text box member");
+    const block = member.blocks[0];
+    if (block?.kind !== "paragraph") throw new Error("expected a paragraph block");
+    expect(block.inline[0]).toMatchObject({
+      kind: "picture",
+      widthPx: ptToPx(12.6) * 2,
+      heightPx: ptToPx(12.6),
+      marker: true,
+      src: widePngSrc,
+    });
+  });
+
+  it("scopes an image rId to the layout or slide that owns it", () => {
+    const { slides } = project({
+      rawParts: [
+        { path: "ppt/media/layout.png", data: widePng },
+        { path: "ppt/media/slide.png", data: png },
+      ],
+      passthroughRelationships: [
+        {
+          source: "ppt/slideLayouts/slideLayout1.xml",
+          rId: "rIdBullet",
+          relationshipType:
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+          target: "../media/layout.png",
+        },
+        {
+          source: "ppt/slides/slide1.xml",
+          rId: "rIdBullet",
+          relationshipType:
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+          target: "../media/slide.png",
+        },
+      ],
+      masters: [
+        {
+          name: "Master",
+          sourcePath: "ppt/slideMasters/slideMaster1.xml",
+          layouts: [
+            {
+              layoutId: 1,
+              sourcePath: "ppt/slideLayouts/slideLayout1.xml",
+              children: [
+                {
+                  shape: {
+                    x: 0,
+                    y: 0,
+                    width: 1905000,
+                    height: 952500,
+                    textBody: {
+                      paragraphs: [
+                        {
+                          properties: { bullet: { type: "picture", embed: "rIdBullet" } },
+                          text: "layout",
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      slides: [
+        {
+          master: "Master",
+          layoutKey: "layout:1",
+          sourcePath: "ppt/slides/slide1.xml",
+          children: [
+            {
+              shape: {
+                x: 0,
+                y: 0,
+                width: 1905000,
+                height: 952500,
+                textBody: {
+                  paragraphs: [
+                    {
+                      properties: { bullet: { type: "picture", embed: "rIdBullet" } },
+                      text: "slide",
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const inherited = slides[0]!.members[0]!;
+    const owned = slides[0]!.members[1]!;
+    expect(inherited.kind).toBe("textBox");
+    expect(owned.kind).toBe("textBox");
+    expect(
+      inherited.kind === "textBox" &&
+        inherited.blocks[0]?.kind === "paragraph" &&
+        inherited.blocks[0].inline[0],
+    ).toMatchObject({ src: widePngSrc });
+    expect(
+      owned.kind === "textBox" &&
+        owned.blocks[0]?.kind === "paragraph" &&
+        owned.blocks[0].inline[0],
+    ).toMatchObject({ src: pngSrc });
   });
 
   it("omits a picture bullet when its relationship is unavailable", () => {

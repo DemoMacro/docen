@@ -51,6 +51,9 @@ export interface LaidOutPictureItem {
   xPx: number;
   widthPx: number;
   heightPx: number;
+  /** A paragraph bullet picture: baseline-aligned, but excluded from the
+   *  line's natural height. */
+  marker?: boolean;
 }
 
 export interface LaidOutTabItem {

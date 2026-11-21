@@ -190,6 +190,9 @@ export type LayoutInline =
       shadow?: LayoutDrawingShadow;
       /** The picture's outline stroke (pic:spPr a:ln) — Word's picture border. */
       line?: LayoutDrawingLine;
+      /** A paragraph bullet picture: advances like inline content but never
+       *  raises the line's natural height. */
+      marker?: boolean;
     };
 
 export interface LayoutMathPart {

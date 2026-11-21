@@ -260,6 +260,16 @@ describe("packLines", () => {
     expect(lines[0].naturalPx).toBe(40);
   });
 
+  it("keeps a bullet picture from raising the line height", () => {
+    const marker = { kind: "picture", widthPx: 30, heightPx: 30, marker: true } as const;
+    const lines = pack([text("a"), marker], 100, {
+      lineHeight: () => 24,
+      strutPx: 24,
+    });
+    expect(lines[0].heightPx).toBe(24);
+    expect(lines[0].items).toContainEqual(expect.objectContaining({ marker: true }));
+  });
+
   it("reduces line width through an active float zone", () => {
     // Full "aaaa bbbb" = 68px; a zone spanning [48, 80) at the first line's
     // top caps the line at its near edge — 48px of text room.

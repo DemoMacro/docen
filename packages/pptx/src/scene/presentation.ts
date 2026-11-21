@@ -42,10 +42,10 @@ import { tilePaintOf } from "./blip-tile";
 import { controlMembers } from "./controls";
 import { IDENTITY } from "./geometry";
 import { patternBackgroundOf } from "./pattern-background";
-import { pictureSrcOf } from "./pictures";
+import { pictureBulletDimensionsOf, pictureSrcOf } from "./pictures";
 import { gradientStopPositionOf } from "./shape-fill";
 import { regionsOf, SCHEME_SLOTS, type ThemeColors } from "./table-style";
-import type { ThemeFonts } from "./text";
+import type { PictureBulletSource, ThemeFonts } from "./text";
 import { childMembers, type ProjectedSlideMember } from "./walk";
 
 /** One projected presentation: the slide size plus each slide's members. */
@@ -279,7 +279,7 @@ function projectSlide(
   slideCount: number | undefined,
   masters: PresentationOptions["masters"],
   size: { widthPx: number; heightPx: number },
-  pictureBulletSources: ReadonlyMap<string, string>,
+  pictureBulletSources: ReadonlyMap<string, PictureBulletSource>,
 ): ProjectedSlide {
   const context = tableContextOf(pres, slide.master, masters, slide);
   const override = slide.colorMappingOverride;
@@ -320,16 +320,22 @@ function projectSlide(
   };
 }
 
-function pictureBulletSourcesOf(pres: PresentationOptions): Map<string, string> {
-  const sources = new Map<string, string>();
+function pictureBulletSourcesOf(pres: PresentationOptions): Map<string, PictureBulletSource> {
+  const sources = new Map<string, PictureBulletSource>();
   for (const relationship of pres.passthroughRelationships ?? []) {
+    if (relationship.targetMode === "External") continue;
     if (!relationship.relationshipType.endsWith("/image")) continue;
     const path = resolveRelationshipTarget(relationship.source, relationship.target);
     const raw = pres.rawParts?.find((part) => part.path.toLowerCase() === path.toLowerCase())?.data;
     if (raw === undefined || typeof raw === "string") continue;
-    const src = pictureSrcOf(toUint8Array(raw), pictureTypeOf(path));
+    const bytes = toUint8Array(raw);
+    const src = pictureSrcOf(bytes, pictureTypeOf(path));
     if (!src) continue;
-    sources.set(`${relationship.source}\0${relationship.rId}`, src);
+    const dimensions = pictureBulletDimensionsOf(bytes, path);
+    sources.set(`${relationship.source}\0${relationship.rId}`, {
+      aspect: dimensions.width / dimensions.height,
+      src,
+    });
   }
   return sources;
 }

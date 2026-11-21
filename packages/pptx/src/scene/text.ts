@@ -97,11 +97,18 @@ export interface TextFieldContext {
   /** The layout metrics table auto-height uses before painting. */
   metrics?: FontMetrics;
   /** Embedded picture-bullet sources keyed by `sourcePath\0rId`. */
-  pictureBulletSources?: ReadonlyMap<string, string>;
+  pictureBulletSources?: ReadonlyMap<string, PictureBulletSource>;
   /** Relationship owner for the text body currently being projected. */
   pictureBulletSourcePath?: string;
   /** Relationship owners for top-level children in one source part. */
   pictureBulletSourcePaths?: ReadonlyMap<number, string | undefined>;
+}
+
+export interface PictureBulletSource {
+  /** Source width ÷ height; a dimensionless image falls back to 1. */
+  aspect: number;
+  /** A browser-decodable data URL. */
+  src: string;
 }
 
 /** A body's paragraphs as projected blocks; the paragraph shape (not the
@@ -300,15 +307,23 @@ function markerInline(
       ? `${context.pictureBulletSourcePath}\0${bullet.embed}`
       : undefined;
     const src = sourceKey ? context.pictureBulletSources?.get(sourceKey) : undefined;
-    const sizePx =
+    const bulletSizePx =
       bullet.sizePoints != null
         ? ptToPx(bullet.sizePoints)
         : bullet.size != null
           ? (runStyle.sizePx * bullet.size) / 100
-          : runStyle.sizePx;
+          : runStyle.sizePx * 0.7;
+    const heightPx = bulletSizePx;
+    const widthPx = heightPx * (src?.aspect ?? 1);
     if (src) {
       return [
-        { kind: "picture", widthPx: sizePx, heightPx: sizePx, src },
+        {
+          kind: "picture",
+          widthPx,
+          heightPx,
+          src: src.src,
+          marker: true,
+        },
         { kind: "tab", toPx: 0 },
       ];
     }

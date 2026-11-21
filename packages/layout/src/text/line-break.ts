@@ -968,8 +968,11 @@ export function packLines(inline: LayoutInline[], opts: PackLinesOptions): Packe
                 xPx: at,
                 widthPx: src.widthPx,
                 heightPx: src.heightPx,
+                ...(src.marker ? { marker: true } : {}),
               });
-              if (src.heightPx > tallestPicturePx) tallestPicturePx = src.heightPx;
+              if (!src.marker && src.heightPx > tallestPicturePx) {
+                tallestPicturePx = src.heightPx;
+              }
             } else if (src.kind === "math") {
               lineItems.push({
                 kind: "math",
