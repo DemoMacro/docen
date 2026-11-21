@@ -137,6 +137,7 @@ import {
   rotationOf,
   resizeChild,
   rotateChild,
+  flipChild,
   slideHits,
 } from "./hit-test";
 import { MediaPlayer, type MediaPlayback } from "./media-player";
@@ -414,6 +415,7 @@ const WIRED_COMMANDS: ReadonlySet<string> = new Set([
   "align-objects",
   "drawing-group",
   "selection-pane",
+  "rotate",
   "gridlines",
   "find",
   "replace",
@@ -1197,7 +1199,12 @@ class DocenPresentation extends AddinHost {
     else if (name === "select") this.#toggleSelectionPane();
     else if (name === "selection-pane") this.#toggleSelectionPane();
     else if (name === "align-objects") this.#alignSelectedObject(event.detail?.value);
-    else if (name === "toggle-table-look") this.#toggleTableLook(event.detail?.value);
+    else if (name === "rotate") {
+      const value = event.detail?.value;
+      if (value === "90" || value === "-90") this.#rotateSelection(Number(value));
+      else if (value === "flip-horizontal" || value === "flip-vertical")
+        this.#flipSelection(value === "flip-horizontal" ? "horizontal" : "vertical");
+    } else if (name === "toggle-table-look") this.#toggleTableLook(event.detail?.value);
     else if (name === "table-style") this.#setTableStyle(event.detail?.value);
     else if (name === "cell-shading") this.#setTableCellShading(event.detail?.value);
     else if (name === "table-borders") this.#setTableCellBorders(event.detail?.value);
@@ -2624,6 +2631,12 @@ class DocenPresentation extends AddinHost {
       offsetChild(child, next.x - old.x, next.y - old.y);
       rotateChild(child, delta);
     });
+  }
+
+  #flipSelection(axis: "horizontal" | "vertical"): void {
+    if ((this.#multiSelection?.length ?? 0) > 1)
+      this.#applyManyGesture((child) => flipChild(child, axis));
+    else this.#applyGesture((child) => flipChild(child, axis));
   }
 
   #groupSelection(): void {

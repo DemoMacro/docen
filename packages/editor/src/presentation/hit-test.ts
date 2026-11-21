@@ -252,9 +252,17 @@ export function resizeChild(child: SlideChild, box: Box): void {
   t.height = emu(box.height);
 }
 
-function transformOf(
-  child: SlideChild,
-): { x?: unknown; y?: unknown; width?: unknown; height?: unknown; rotation?: number } | undefined {
+function transformOf(child: SlideChild):
+  | {
+      x?: unknown;
+      y?: unknown;
+      width?: unknown;
+      height?: unknown;
+      rotation?: number;
+      flipHorizontal?: boolean;
+      flipVertical?: boolean;
+    }
+  | undefined {
   if ("shape" in child) return child.shape;
   if ("picture" in child) return child.picture;
   if ("group" in child) return child.group;
@@ -310,6 +318,13 @@ export function rotateChild(child: SlideChild, delta: number): void {
   const t = transformOf(child);
   if (!t || !rotatable(child)) return;
   t.rotation = Math.round(((t.rotation ?? 0) + delta) * 100) / 100;
+}
+
+export function flipChild(child: SlideChild, axis: "horizontal" | "vertical"): void {
+  const transform = transformOf(child);
+  if (!transform || !rotatable(child)) return;
+  if (axis === "horizontal") transform.flipHorizontal = !transform.flipHorizontal;
+  else transform.flipVertical = !transform.flipVertical;
 }
 
 // ── undo snapshots ──

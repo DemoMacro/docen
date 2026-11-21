@@ -12,6 +12,7 @@ import {
   resizeChild,
   restoreGeometry,
   rotateChild,
+  flipChild,
   slideHits,
 } from "./hit-test";
 
@@ -281,5 +282,29 @@ describe("rotateChild", () => {
     rotateChild(child, 15);
     restoreGeometry(child, snap);
     expect(child.shape.rotation).toBe(45);
+  });
+});
+
+describe("flipChild", () => {
+  it("toggles the requested shape transform without changing other geometry", () => {
+    const child = {
+      shape: { x: px(2), y: px(3), width: px(10), height: px(12), flipHorizontal: true },
+    };
+    flipChild(child, "horizontal");
+    flipChild(child, "vertical");
+    expect(child.shape).toMatchObject({
+      x: px(2),
+      y: px(3),
+      width: px(10),
+      height: px(12),
+      flipHorizontal: false,
+      flipVertical: true,
+    });
+  });
+
+  it("does not add flip transforms to unsupported frame types", () => {
+    const child = { table: { x: px(0), y: px(0), width: px(10), height: px(10), rows: [] } };
+    flipChild(child, "horizontal");
+    expect("flipHorizontal" in child.table).toBe(false);
   });
 });
