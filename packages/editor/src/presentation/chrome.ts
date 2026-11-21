@@ -750,4 +750,5 @@ export const presentationTemplate = html<PresentationTemplateRefs>`
   <input type="file" id="object-input" hidden />
   <docen-find-replace-dialog></docen-find-replace-dialog>
   <docen-link-dialog></docen-link-dialog>
+  <docen-chart-data-dialog></docen-chart-data-dialog>
 `;

@@ -1,11 +1,4 @@
-import type {
-  CategoryPointOptions,
-  ChartOptions,
-  ChartType,
-  ChartValue,
-  ImageAttrs,
-  LegendPosition,
-} from "@docen/docx";
+import type { ChartOptions, ChartType, ImageAttrs, LegendPosition } from "@docen/docx";
 import {
   BULLET_GLYPHS,
   HIGHLIGHT_PALETTE_RGB,
@@ -22,9 +15,11 @@ import type { Transaction } from "@tiptap/pm/state";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { DocAttrStep } from "@tiptap/pm/transform";
 
+import { applyChartDataPatch, valueWithNumber } from "../../chart-data";
+import type { ChartDataPatch } from "../../chart-data";
 import { freshChildEmu, memberEmuOf, unionBox, type Box } from "../../drawing";
 import { CellSelection, cellsInRect } from "../canvas/cell-selection";
-import { chartTitleWithText } from "../chart-text";
+export type { ChartDataPatch } from "../../chart-data";
 
 /**
  * Document editor commands (Office.js-style "add-in commands") as native
@@ -547,66 +542,6 @@ export interface DrawingPropertiesPatch {
  * The chart payload's other fields (type, legend, anchor) ride through
  * untouched.
  */
-export interface ChartDataPatch {
-  /** The chart title text; empty clears it. */
-  title?: string;
-  /** The category axis labels, one per plotted row. */
-  categories: string[];
-  /** One entry per series — the legend name and its values. */
-  series: { name: string; values: (number | null)[] }[];
-}
-
-function categoryWithText(
-  previous: string | CategoryPointOptions | undefined,
-  text: string,
-): string | CategoryPointOptions {
-  if (typeof previous === "string" || previous === undefined) return text;
-  return { ...previous, text };
-}
-
-function labelWithText(
-  previous: string | CategoryPointOptions | undefined,
-  text: string,
-): string | CategoryPointOptions {
-  return categoryWithText(previous, text);
-}
-
-function valueWithNumber(previous: ChartValue, value: number | null): ChartValue {
-  if (value === null) return null;
-  return previous !== null && typeof previous === "object" ? { ...previous, value } : value;
-}
-
-/** Keep round-trip point counts and point-level decorations aligned after the
- *  flat Edit Data grid changes row/value lengths. A `false` count explicitly
- *  means "do not emit ptCount", so that authoring choice stays intact. */
-function syncChartDataCounts(
-  chart: ChartOptions,
-  previous: ChartOptions,
-  categoryLength?: number,
-  seriesLengths?: (number | undefined)[],
-): void {
-  chart.series = (chart.series ?? []).map((series, index) => {
-    if (!("values" in series)) return series;
-    const length = seriesLengths?.[index];
-    const next = { ...series };
-    if (length === undefined) return next;
-    if (
-      categoryLength !== undefined &&
-      previous.series?.[index]?.categoryPointCount !== false &&
-      next.categoryPointCount !== false
-    )
-      next.categoryPointCount = categoryLength;
-    if (previous.series?.[index]?.valuePointCount !== false && next.valuePointCount !== false)
-      next.valuePointCount = length;
-    if (next.dataPoints) next.dataPoints = next.dataPoints.filter((point) => point.index < length);
-    if (next.dataLabels?.labels)
-      next.dataLabels = {
-        ...next.dataLabels,
-        labels: next.dataLabels.labels.filter((label) => label.index < length),
-      };
-    return next;
-  }) as ChartOptions["series"];
-}
 
 /**
  * What the crop mode commits — the selected image's a:srcRect insets as
@@ -5027,52 +4962,13 @@ export const DocumentCommands = Extension.create({
         ({ state, tr }) => {
           const target = chartAt(state);
           if (!target || !value) return false;
-          let parsed: {
-            title?: string;
-            categories?: string[];
-            series?: { name?: string; values?: (number | null)[] }[];
-          };
+          let parsed: ChartDataPatch;
           try {
             parsed = JSON.parse(value);
           } catch {
             return false;
           }
-          const chart = { ...target.chart };
-          if (parsed.title != null) {
-            if (parsed.title)
-              chart.title = chartTitleWithText(target.chart.title ?? "", parsed.title);
-            else delete chart.title;
-          }
-          if (parsed.categories)
-            chart.categories = parsed.categories.map((text, index) =>
-              categoryWithText(target.chart.categories?.[index], text),
-            );
-          if (parsed.series)
-            // The grid edits category-series values only; a scatter/bubble
-            // series (xValues/yValues/bubbleSize) keeps its shape untouched —
-            // giving it a values field would make the painter's valuesOf
-            // read it as a category series.
-            chart.series = parsed.series.map((s, i) => {
-              const prev = target.chart.series?.[i];
-              if (prev && !("values" in prev)) return prev;
-              return {
-                ...prev,
-                name: s.name
-                  ? labelWithText(prev?.name, s.name)
-                  : (prev?.name ?? `Series ${i + 1}`),
-                values: s.values
-                  ? s.values.map((value, point) => valueWithNumber(prev?.values[point] ?? 0, value))
-                  : "values" in prev
-                    ? [...prev.values]
-                    : [],
-              };
-            }) as ChartOptions["series"];
-          syncChartDataCounts(
-            chart,
-            target.chart,
-            parsed.categories?.length,
-            parsed.series?.map((series) => series.values?.length),
-          );
+          const chart = applyChartDataPatch(target.chart, parsed);
           return stampChart(tr, target, chart);
         },
       // Delete Key on a sub-selected series (Word): the series leaves the

@@ -56,6 +56,7 @@ import type { RunFont, TextFont } from "@office-open/core/drawing";
 import "@leafer-in/animate";
 import { App, type IGroup, type ILeaf } from "leafer-ui";
 
+import { applyChartDataPatch, type ChartDataOptions, type ChartDataPatch } from "../chart-data";
 import {
   addSpellWord,
   englishWords,
@@ -141,7 +142,7 @@ import {
   slideHits,
 } from "./hit-test";
 import { MediaPlayer, type MediaPlayback } from "./media-player";
-import { TABLE_STYLE_IDS, tableDesignTab, tableLayoutTab } from "./ribbon";
+import { chartDesignTab, TABLE_STYLE_IDS, tableDesignTab, tableLayoutTab } from "./ribbon";
 import { ANIMATION_PRESETS, presentationRibbonTabs, TRANSITION_PRESETS } from "./ribbon";
 import {
   distributeSelectionBoxes,
@@ -416,6 +417,7 @@ const WIRED_COMMANDS: ReadonlySet<string> = new Set([
   "drawing-group",
   "selection-pane",
   "rotate",
+  "chart-edit-data",
   "gridlines",
   "find",
   "replace",
@@ -652,6 +654,9 @@ class DocenPresentation extends AddinHost {
     root
       .querySelector("docen-link-dialog")
       ?.addEventListener("link:ok", this.#onLinkOk as EventListener);
+    root
+      .querySelector("docen-chart-data-dialog")
+      ?.addEventListener("chart:ok", this.#onChartOk as EventListener);
     document.addEventListener("fullscreenchange", this.#onFullscreenChange);
     document.addEventListener("selectionchange", this.#onDocumentSelectionChange);
     this.selectList?.addEventListener("click", this.#onSelectListClick);
@@ -776,6 +781,9 @@ class DocenPresentation extends AddinHost {
     this.shadowRoot
       ?.querySelector("docen-link-dialog")
       ?.removeEventListener("link:ok", this.#onLinkOk as EventListener);
+    this.shadowRoot
+      ?.querySelector("docen-chart-data-dialog")
+      ?.removeEventListener("chart:ok", this.#onChartOk as EventListener);
     document.removeEventListener("fullscreenchange", this.#onFullscreenChange);
     document.removeEventListener("selectionchange", this.#onDocumentSelectionChange);
     this.selectList?.removeEventListener("click", this.#onSelectListClick);
@@ -1082,12 +1090,12 @@ class DocenPresentation extends AddinHost {
     const ribbon = root?.querySelector("docen-ribbon");
     if (!root || !tablist || !ribbon) return;
     const scope = root.querySelector("docen-workspace") ?? this;
-    const want = this.#tableMemberOf()
-      ? new Map([
-          ["ppt-table-design", tableDesignTab()],
-          ["ppt-table-layout", tableLayoutTab()],
-        ])
-      : new Map();
+    const want = new Map<string, ReturnType<typeof tableDesignTab>>();
+    if (this.#tableMemberOf()) {
+      want.set("ppt-table-design", tableDesignTab());
+      want.set("ppt-table-layout", tableLayoutTab());
+    }
+    if (this.#selectedChart()) want.set("ppt-chart-design", chartDesignTab());
     const present = this.#contextTabIds;
     const changed = want.size !== present.size || [...want.keys()].some((id) => !present.has(id));
     if (!changed) return;
@@ -1152,6 +1160,7 @@ class DocenPresentation extends AddinHost {
     else if (name === "text-box") this.#insertTextBox();
     else if (name === "insert-table") this.#insertTable();
     else if (name === "chart") this.#insertChart();
+    else if (name === "chart-edit-data") this.#openChartData();
     else if (name === "shapes") this.#armShape(event.detail?.value);
     else if (name === "format-background") this.#setBackground(event.detail?.value);
     else if (name === "slide-size") this.#toggleSlideSize();
@@ -1895,6 +1904,11 @@ class DocenPresentation extends AddinHost {
       table: child.table,
       member: member as unknown as TableMemberView,
     };
+  }
+
+  #selectedChart(): ChartDataOptions | null {
+    const child = this.#selectedChild();
+    return child && "chart" in child ? child.chart : null;
   }
 
   /** The cell whose painted rect contains the slide-local point — bands from
@@ -6128,6 +6142,24 @@ class DocenPresentation extends AddinHost {
       },
     });
     this.#reproject(sel!.slide);
+  };
+
+  #openChartData(): void {
+    const chart = this.#selectedChart();
+    if (!chart) return;
+    const dialog = this.shadowRoot?.querySelector<
+      HTMLElement & { show(chart: ChartDataOptions): void }
+    >("docen-chart-data-dialog");
+    dialog?.show(chart);
+  }
+
+  readonly #onChartOk = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const patch = (event.detail as { patch?: ChartDataPatch } | null)?.patch;
+    if (!patch || !this.#selectedChart()) return;
+    this.#applyGesture((child) => {
+      if ("chart" in child) child.chart = applyChartDataPatch(child.chart, patch);
+    });
   };
 
   /** The live text runs under edit — the table cell's paragraphs or the

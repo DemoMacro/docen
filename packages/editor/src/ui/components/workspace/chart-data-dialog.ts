@@ -1,9 +1,9 @@
-import type { ChartOptions, ChartSeriesData } from "@docen/docx";
+import type { ChartSeriesData } from "@docen/docx";
 import type { CategoryPointOptions, ChartValue } from "@docen/pptx";
 import { FASTElement, css, customElement, html, observable, ref } from "@microsoft/fast-element";
 
+import type { ChartDataOptions, ChartDataPatch } from "../../../chart-data";
 import { chartTitleTextOf } from "../../../document/chart-text";
-import type { ChartDataPatch } from "../../../document/extensions/commands";
 import { observeLang, t } from "../../i18n/localize";
 
 const styles = css`
@@ -133,7 +133,7 @@ class DocenChartDataDialog extends FASTElement {
   /** Prefill from the chart payload — the series carry the columns, the
    *  categories (or the first series' value count for the category-less
    *  scatter layout) the rows. */
-  show(chart: ChartOptions | null): void {
+  show(chart: ChartDataOptions | null): void {
     const categories = chart?.categories ?? [];
     // The grid edits category series; scatter/bubble series (no values field)
     // don't show — their data lives in xValues/yValues/bubbleSize.
@@ -146,7 +146,6 @@ class DocenChartDataDialog extends FASTElement {
       name: labelTextOf(s.name ?? ""),
       values: s.values.map(numberValueOf),
     }));
-    if (!this.#series.length) this.#series.push({ name: "", values: [] });
     this.#render();
     this.dialogEl?.show();
   }

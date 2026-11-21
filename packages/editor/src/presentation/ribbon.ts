@@ -370,6 +370,23 @@ export function tableDesignTab(): RibbonTab {
   };
 }
 
+/** PowerPoint's contextual Chart Design tab. */
+export function chartDesignTab(): RibbonTab {
+  return {
+    id: "ppt-chart-design",
+    label: "ppt.ribbon.tab.chart-design",
+    contextual: true,
+    groups: [
+      group("chart-data", [
+        btn("chart-edit-data", "ppt.ribbon.cmd.chart-edit-data", {
+          icon: "table",
+          size: "large",
+        }),
+      ]),
+    ],
+  };
+}
+
 /** PowerPoint's contextual Table Layout tab: the structural commands that
  *  operate on the live cell selection. */
 export function tableLayoutTab(): RibbonTab {
