@@ -881,6 +881,53 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("moves Ctrl+End to the last used cell instead of the sheet limit", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "B3", value: "used" }] }] }],
+    });
+    editor.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="canvas"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", ctrlKey: true, bubbles: true }));
+    expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
+      "B3",
+    );
+    editor.remove();
+  });
+
+  it("keeps the active cell in view without recentering every move", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "used" }] }] }],
+    });
+    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    Object.defineProperties(grid!, {
+      clientWidth: { configurable: true, value: 800 },
+      clientHeight: { configurable: true, value: 600 },
+      scrollLeft: { configurable: true, writable: true, value: 0 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+    });
+    vi.spyOn(grid!, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    const firstScrollTop = grid?.scrollTop ?? 0;
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(grid?.scrollTop).toBe(firstScrollTop);
+    editor.remove();
+  });
+
   it("resizes columns and rows from their headers and supports undo", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

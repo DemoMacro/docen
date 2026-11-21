@@ -1630,8 +1630,11 @@ class DocenWorkbook extends FASTElement {
       event.preventDefault();
       const sheet = this.activeSheet;
       if (!sheet) return;
-      const bounds = this.#boundsOf(sheet);
-      this.#selected = this.#selectionOf({ row: bounds.rows, column: bounds.columns });
+      const used = this.#usedRangeOf(sheet);
+      this.#selected = this.#selectionOf({
+        row: used?.endRow ?? 1,
+        column: used?.endColumn ?? 1,
+      });
       if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
       this.#additionalSelections = [];
       this.#updateSelection();
@@ -4166,6 +4169,24 @@ class DocenWorkbook extends FASTElement {
     return range;
   }
 
+  #usedRangeOf(sheet: WorksheetOptions): CellRange | undefined {
+    let endRow = 0;
+    let endColumn = 0;
+    for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
+      const rowNumber = row.rowNumber ?? rowIndex + 1;
+      for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
+        if (this.#entryOf(cell).trim() === "") continue;
+        const reference = cell.reference ?? this.#referenceOf(rowNumber, cellIndex + 1);
+        const parsed = parseA1Cell(reference);
+        if (!parsed) continue;
+        endRow = Math.max(endRow, parsed.row);
+        endColumn = Math.max(endColumn, parsed.col);
+      }
+    }
+    if (endRow === 0 || endColumn === 0) return undefined;
+    return { startRow: 1, endRow, startColumn: 1, endColumn };
+  }
+
   #selectionOf(cell: { row: number; column: number }): { row: number; column: number } {
     const range = this.activeSheet
       ? this.#mergeContaining(this.activeSheet, cell.row, cell.column)
@@ -6307,35 +6328,55 @@ class DocenWorkbook extends FASTElement {
       const canvasWidth = metrics.width + (frozenColumns > 0 ? frozenX : 0);
       const canvasHeight = metrics.height + (frozenRows > 0 ? frozenY : 0);
       if (ensureVisible) {
+        const viewportWidth = (grid.clientWidth || 800) / scale;
+        const viewportHeight = (grid.clientHeight || 600) / scale;
         if (frozenRows === 0) {
-          this.#setScrollOffset(
-            grid,
-            "y",
-            Math.max(0, metrics.rowY(this.#selected.row) - grid.clientHeight / (2 * scale)),
-            canvasHeight,
-          );
+          const scrollY = this.#scrollOffset(grid, "y", canvasHeight);
+          const top = metrics.rowY(this.#selected.row);
+          const bottom = top + metrics.rowHeight(this.#selected.row);
+          const nextScrollY =
+            top < scrollY
+              ? top
+              : bottom > scrollY + viewportHeight
+                ? bottom - viewportHeight
+                : scrollY;
+          if (nextScrollY !== scrollY)
+            this.#setScrollOffset(grid, "y", Math.max(0, nextScrollY), canvasHeight);
         } else if (this.#selected.row > frozenRows) {
-          const viewportHeight = grid.clientHeight / scale;
-          const contentScrollY = Math.max(
-            0,
-            metrics.rowY(this.#selected.row) - frozenY - (viewportHeight - frozenY) / 2,
-          );
-          this.#setScrollOffset(grid, "y", frozenY + contentScrollY, canvasHeight);
+          const scrollY = Math.max(frozenY, this.#scrollOffset(grid, "y", canvasHeight));
+          const top = metrics.rowY(this.#selected.row);
+          const bottom = top + metrics.rowHeight(this.#selected.row);
+          const nextScrollY =
+            top < scrollY
+              ? Math.max(frozenY, top)
+              : bottom > scrollY + viewportHeight - frozenY
+                ? Math.max(frozenY, bottom - viewportHeight + frozenY)
+                : scrollY;
+          if (nextScrollY !== scrollY) this.#setScrollOffset(grid, "y", nextScrollY, canvasHeight);
         }
         if (frozenColumns === 0) {
-          this.#setScrollOffset(
-            grid,
-            "x",
-            Math.max(0, metrics.columnX(this.#selected.column) - grid.clientWidth / (2 * scale)),
-            canvasWidth,
-          );
+          const scrollX = this.#scrollOffset(grid, "x", canvasWidth);
+          const left = metrics.columnX(this.#selected.column);
+          const right = left + metrics.columnWidth(this.#selected.column);
+          const nextScrollX =
+            left < scrollX
+              ? left
+              : right > scrollX + viewportWidth
+                ? right - viewportWidth
+                : scrollX;
+          if (nextScrollX !== scrollX)
+            this.#setScrollOffset(grid, "x", Math.max(0, nextScrollX), canvasWidth);
         } else if (this.#selected.column > frozenColumns) {
-          const viewportWidth = grid.clientWidth / scale;
-          const contentScrollX = Math.max(
-            0,
-            metrics.columnX(this.#selected.column) - frozenX - (viewportWidth - frozenX) / 2,
-          );
-          this.#setScrollOffset(grid, "x", frozenX + contentScrollX, canvasWidth);
+          const scrollX = Math.max(frozenX, this.#scrollOffset(grid, "x", canvasWidth));
+          const left = metrics.columnX(this.#selected.column);
+          const right = left + metrics.columnWidth(this.#selected.column);
+          const nextScrollX =
+            left < scrollX
+              ? Math.max(frozenX, left)
+              : right > scrollX + viewportWidth - frozenX
+                ? Math.max(frozenX, right - viewportWidth + frozenX)
+                : scrollX;
+          if (nextScrollX !== scrollX) this.#setScrollOffset(grid, "x", nextScrollX, canvasWidth);
         }
       }
       this.#renderGrid(this.activeSheet);
