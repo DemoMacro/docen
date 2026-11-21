@@ -219,7 +219,7 @@ describe("CaretMap formula boundaries", () => {
     const map = new CaretMap(page as never, doc, () => ({ contentLeftPx: 0, contentTopPx: 0 }));
 
     expect(map.mathCaretRect(1, { equationIndex: 0, path: [0, "text"], offset: 2 })).toMatchObject({
-      xPx: 10 + 2 * 16 * 0.62,
+      xPx: 30,
       heightPx: 20,
     });
   });

@@ -1312,11 +1312,18 @@ export class CaretMap {
           );
           if (!part) return null;
           const offset = Math.max(0, Math.min(cursor.offset, part.text.length));
-          const glyphCount = Array.from(part.text.slice(0, offset)).length;
           const fontSize = part.fontSizePx || item.heightPx * 0.8;
+          const text = part.text.slice(0, offset);
+          const context = measureCanvas?.getContext("2d");
+          const advance = context
+            ? (() => {
+                context.font = `${part.italic ? "italic " : ""}${part.bold ? "bold " : ""}${fontSize}px ${part.fontFamily ?? "Arial"}`;
+                return context.measureText(text).width;
+              })()
+            : Array.from(text).length * fontSize * 0.62;
           return {
             page: located.line.page,
-            xPx: located.line.xPx + item.xPx + part.xPx + glyphCount * fontSize * 0.62,
+            xPx: located.line.xPx + item.xPx + part.xPx + advance,
             yPx: located.line.yPx + gridPadOf(located.line.line) + part.yPx,
             heightPx: Math.max(2, fontSize * 1.25),
           };
