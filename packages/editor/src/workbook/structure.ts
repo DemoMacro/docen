@@ -416,11 +416,7 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
     sheet.oleObjects?.length
   )
     throw new Error("This worksheet contains range-based features that cannot be changed safely.");
-  if (sheet.protectedRanges?.length || sheet.scenarios || sheet.smartTags?.length)
-    throw new Error(
-      "This worksheet contains address-based features that cannot be changed safely.",
-    );
-  if (sheet.pivotSelection || sheet.properties?.syncRef)
+  if (sheet.pivotSelection)
     throw new Error("This worksheet contains reference metadata that cannot be changed safely.");
   if (
     sheet.rowBreaks?.length ||
@@ -514,6 +510,16 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
     };
   };
 
+  const transformReference = (reference: string): string | undefined =>
+    transformRangeReference(reference, change);
+  const transformSqref = (sqref: string): string | undefined => {
+    const ranges = sqref
+      .trim()
+      .split(/\s+/u)
+      .flatMap((reference) => transformReference(reference) ?? []);
+    return ranges.length ? ranges.join(" ") : undefined;
+  };
+
   const rows: NonNullable<WorksheetOptions["rows"]> = [];
   for (const [index, row] of (sheet.rows ?? []).entries()) {
     const rowNumber = row.rowNumber ?? index + 1;
@@ -551,15 +557,35 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
     });
 
   sheet.mergeCells = transformRefs(sheet.mergeCells);
+  sheet.protectedRanges = sheet.protectedRanges?.flatMap((range) => {
+    const sqref = transformSqref(range.sqref);
+    return sqref ? [{ ...range, sqref }] : [];
+  });
+  if (sheet.scenarios) {
+    const sqref = sheet.scenarios.sqref ? transformSqref(sheet.scenarios.sqref) : undefined;
+    sheet.scenarios = {
+      ...sheet.scenarios,
+      ...(sheet.scenarios.sqref ? { sqref } : {}),
+      scenarios: sheet.scenarios.scenarios.map((scenario) => ({
+        ...scenario,
+        inputCells: scenario.inputCells.flatMap((inputCell) => {
+          const reference = transformCellReference(inputCell.reference, change);
+          return reference ? [{ ...inputCell, reference }] : [];
+        }),
+      })),
+    };
+  }
+  sheet.smartTags = sheet.smartTags?.flatMap((item) => {
+    const reference = transformSqref(item.reference);
+    return reference ? [{ ...item, reference }] : [];
+  });
   sheet.conditionalFormats = sheet.conditionalFormats?.flatMap((item) => {
-    const sqref = item.sqref
-      .split(/\s+/u)
-      .flatMap((part) => transformRangeReference(part, change) ?? []);
-    return sqref.length
+    const sqref = transformSqref(item.sqref);
+    return sqref
       ? [
           {
             ...item,
-            sqref: sqref.join(" "),
+            sqref,
             rules: item.rules.map((rule) => ({
               ...rule,
               ...(rule.formulas
@@ -580,14 +606,12 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
       : [];
   });
   sheet.dataValidations = sheet.dataValidations?.flatMap((item) => {
-    const sqref = item.sqref
-      .split(/\s+/u)
-      .flatMap((part) => transformRangeReference(part, change) ?? []);
-    return sqref.length
+    const sqref = transformSqref(item.sqref);
+    return sqref
       ? [
           {
             ...item,
-            sqref: sqref.join(" "),
+            sqref,
             ...(item.formula1
               ? {
                   formula1: transformFormulaReferences(
@@ -613,10 +637,8 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
       : [];
   });
   sheet.ignoredErrors = sheet.ignoredErrors?.flatMap((item) => {
-    const sqref = item.sqref
-      .split(/\s+/u)
-      .flatMap((part) => transformRangeReference(part, change) ?? []);
-    return sqref.length ? [{ ...item, sqref: sqref.join(" ") }] : [];
+    const sqref = transformSqref(item.sqref);
+    return sqref ? [{ ...item, sqref }] : [];
   });
   if (sheet.autoFilter) {
     const source = typeof sheet.autoFilter === "string" ? sheet.autoFilter : sheet.autoFilter.ref;
@@ -699,6 +721,10 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
     if (sortState) sheet.sortState = sortState;
     else delete sheet.sortState;
   }
+  if (sheet.properties?.syncRef) {
+    const syncRef = transformReference(sheet.properties.syncRef);
+    sheet.properties = { ...sheet.properties, syncRef };
+  }
   sheet.hyperlinks = sheet.hyperlinks?.flatMap((item) => {
     const cell = transformCellReference(item.cell, change);
     return cell
@@ -773,11 +799,7 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
   for (const selection of sheet.selection ?? []) {
     if (selection.activeCell)
       selection.activeCell = transformCellReference(selection.activeCell, change);
-    if (selection.sqref)
-      selection.sqref = selection.sqref
-        .split(/\s+/u)
-        .flatMap((part) => transformRangeReference(part, change) ?? [])
-        .join(" ");
+    if (selection.sqref) selection.sqref = transformSqref(selection.sqref) ?? "";
   }
   for (const customView of sheet.customSheetViews ?? []) {
     if (customView.autoFilter) {
@@ -811,24 +833,12 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
       for (const selection of customView.selection) {
         if (selection.activeCell)
           selection.activeCell = transformCellReference(selection.activeCell, change);
-        if (selection.sqref)
-          selection.sqref = selection.sqref
-            .split(/\s+/u)
-            .flatMap((part) => transformRangeReference(part, change) ?? [])
-            .join(" ");
+        if (selection.sqref) selection.sqref = transformSqref(selection.sqref) ?? "";
       }
   }
-  let lastRow = 0;
-  let lastColumn = 0;
-  for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
-    const rowNumber = row.rowNumber ?? rowIndex + 1;
-    for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
-      const position = parseA1Cell(cell.reference ?? referenceOf(rowNumber, cellIndex + 1));
-      if (!position) continue;
-      lastRow = Math.max(lastRow, position.row);
-      lastColumn = Math.max(lastColumn, position.col);
-    }
+  if (sheet.dimension) {
+    const dimension = transformReference(sheet.dimension);
+    if (dimension) sheet.dimension = dimension;
+    else delete sheet.dimension;
   }
-  if (lastRow > 0 && lastColumn > 0) sheet.dimension = `A1:${referenceOf(lastRow, lastColumn)}`;
-  else delete sheet.dimension;
 }

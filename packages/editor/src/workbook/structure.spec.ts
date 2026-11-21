@@ -177,6 +177,42 @@ describe("worksheet structure address transforms", () => {
     expect(sheet.sortState?.conditions?.[0]?.ref).toBe("B2:B8");
   });
 
+  it("transforms multi-range metadata and retains worksheet dimensions", () => {
+    const sheet = {
+      name: "Sheet1",
+      dimension: "A1:Z20",
+      rows: [{ rowNumber: 2, cells: [{ reference: "A2", value: "value" }] }],
+      protectedRanges: [{ name: "protected", sqref: "A2:A4 C2:C4" }],
+      scenarios: {
+        sqref: "A2:A4 C2:C4",
+        scenarios: [{ name: "Scenario", inputCells: [{ reference: "C3", val: 1 }] }],
+      },
+      smartTags: [{ reference: "A2:A4 C2:C4", smartTags: [] }],
+      properties: { syncRef: "B2:D8" },
+      conditionalFormats: [
+        {
+          sqref: "A2:A4 C2:C4",
+          rules: [{ type: "expression" as const, formulas: ["A2>0"] }],
+        },
+      ],
+    };
+
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 3,
+      count: 2,
+      operation: "insert",
+    });
+
+    expect(sheet.protectedRanges[0]?.sqref).toBe("A2:A6 C2:C6");
+    expect(sheet.scenarios.sqref).toBe("A2:A6 C2:C6");
+    expect(sheet.scenarios.scenarios[0]?.inputCells[0]?.reference).toBe("C5");
+    expect(sheet.smartTags[0]?.reference).toBe("A2:A6 C2:C6");
+    expect(sheet.properties.syncRef).toBe("B2:D10");
+    expect(sheet.conditionalFormats[0]?.sqref).toBe("A2:A6 C2:C6");
+    expect(sheet.dimension).toBe("A1:Z22");
+  });
+
   it("drops sort conditions fully removed by a deletion", () => {
     const sheet = {
       name: "Sheet1",
