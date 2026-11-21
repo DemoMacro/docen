@@ -607,6 +607,26 @@ describe("CaretMap vertical stepping", () => {
     const up = map.posVertical(9, -1);
     expect(up).toBe(2);
   });
+
+  it("keeps the visual x goal when the next line starts at another x", () => {
+    const { doc } = buildDoc(["abcdef"]);
+    const map = new CaretMap(
+      pageOf([
+        fakePara([
+          { text: "abc", xPx: 0, yPx: 0, maxWidthPx: 100 },
+          { text: "def", xPx: 30, yPx: 20, maxWidthPx: 100 },
+        ]),
+      ]) as never,
+      doc,
+      () => ({ contentLeftPx: 0, contentTopPx: 0 }),
+    );
+
+    // The caret after "ab" is at x=20. Keeping its character column would
+    // land after "de" on the indented line; the visual x goal belongs before
+    // the first glyph there.
+    expect(map.posVertical(3, 1)).toBe(6);
+    expect(map.posVertical(3, 1, 20)).toBe(4);
+  });
 });
 
 describe("CaretMap empty paragraph alignment", () => {

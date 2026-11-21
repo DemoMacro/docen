@@ -785,7 +785,7 @@ export class CaretMap {
 
   /** One line up/down at the same character column (within the paragraph or
    *  crossing into adjacent paragraphs across the document). Null at document edge. */
-  posVertical(pos: number, dir: -1 | 1): number | null {
+  posVertical(pos: number, dir: -1 | 1, preferredX?: number): number | null {
     const located = this.locate(pos);
     if (!located) return null;
     const lines = located.entry.lines;
@@ -799,6 +799,7 @@ export class CaretMap {
       }
     }
     if (!target) return null;
+    if (preferredX != null) return this.posInLine(target, preferredX);
     const col = Math.min(
       located.offset - located.line.startChar,
       target.endChar - target.startChar,

@@ -457,6 +457,8 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
   const main = makeStory(opts.content, opts.onDoc, -1);
   let story: Story | null = null;
   const active = (): Story => story ?? main;
+  let verticalGoalX: number | null = null;
+  let verticalGoalPos: number | null = null;
   // Word's Repeat (F4): the last plain-text typing session, kept on the
   // editor's storage so the host's repeat command shares this single source.
   // Consecutive insertText calls merge into one session ("typing a word");
@@ -485,8 +487,11 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
       } else if (storage.repeatLive) {
         storage.repeatLive = false;
       }
-      if (transaction.docChanged) s.schedule();
-      else if (active() === s) placeCaret();
+      if (transaction.docChanged) {
+        verticalGoalX = null;
+        verticalGoalPos = null;
+        s.schedule();
+      } else if (active() === s) placeCaret();
       if (active() === s) opts.story?.onActivity?.();
     });
   };
@@ -2480,13 +2485,22 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
   /** One line up/down at the goal column (null at the paragraph's edge). */
   const vStep = (pos: number, dir: -1 | 1): number | null => {
     const map = active().map;
-    return map?.valid ? map.posVertical(pos, dir) : null;
+    if (!map?.valid) return null;
+    if (verticalGoalPos !== pos) verticalGoalX = map.caretRect(pos)?.xPx ?? null;
+    const target = map.posVertical(pos, dir, verticalGoalX ?? undefined);
+    if (target !== null) verticalGoalPos = target;
+    return target;
   };
 
   /** Move the caret to a target — or extend the selection to it (the anchor
    *  holds, the head moves). */
-  const apply = (target: number | null, extend: boolean): void => {
+  const apply = (target: number | null, extend: boolean, preserveVerticalGoal = false): void => {
+    if (!preserveVerticalGoal) {
+      verticalGoalX = null;
+      verticalGoalPos = null;
+    }
     if (target == null) return;
+    if (preserveVerticalGoal) verticalGoalPos = target;
     if (extend) {
       setSel(target, active().editor.state.selection.anchor);
     } else {
@@ -2528,9 +2542,10 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
    *  workspace viewport — only when it is out of view (Home/End/PageUp/PageDown,
    *  find-next). A caret already visible keeps its position. */
   const scrollIntoView = (pos: number): void => {
-    const rect = main.map?.valid ? main.map.caretRect(pos) : null;
+    const current = active();
+    const rect = current.map?.valid ? current.map.caretRect(pos) : null;
     if (!rect) return;
-    const pageEl = opts.pageHost?.(rect.page);
+    const pageEl = opts.pageHost?.(framePage(current, rect.page));
     if (!pageEl) return;
     const scale = opts.scale?.() ?? 1;
     const scrollParent =
@@ -2547,6 +2562,29 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
         scrollParent.scrollTo({ top: Math.max(0, targetScrollTop), behavior: "auto" });
         return;
       }
+    }
+    pageEl.scrollIntoView({ block: "nearest", behavior: "auto" });
+  };
+
+  const scrollByPage = (direction: -1 | 1): void => {
+    const current = active();
+    const pos = current.editor.state.selection.head;
+    const rect = current.map?.valid ? current.map.caretRect(pos) : null;
+    if (!rect) return;
+    const pageEl = opts.pageHost?.(framePage(current, rect.page));
+    if (!pageEl) return;
+    const scrollParent =
+      (pageEl.closest(
+        "[data-docen-scroll-container], .workspace, .editor-viewport, [style*='overflow']",
+      ) as HTMLElement | null) ?? pageEl.parentElement;
+    if (scrollParent && scrollParent.scrollHeight > scrollParent.clientHeight) {
+      const distance = Math.max(1, Math.floor(scrollParent.clientHeight * 0.9));
+      const maximum = Math.max(0, scrollParent.scrollHeight - scrollParent.clientHeight);
+      scrollParent.scrollTop = Math.min(
+        maximum,
+        Math.max(0, scrollParent.scrollTop + direction * distance),
+      );
+      return;
     }
     pageEl.scrollIntoView({ block: "nearest", behavior: "auto" });
   };
@@ -2575,6 +2613,10 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
     // The IME owns the keyboard during composition (candidate navigation,
     // commit keys) — our caret moves would cancel it mid-word.
     if (composing) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
+      verticalGoalX = null;
+      verticalGoalPos = null;
+    }
     // Viewing mode: caret moves and selection stay live (the READONLY_LIVE
     // ribbon set's keyboard counterpart), but nothing may mutate the doc.
     const editable = active().editor.isEditable;
@@ -2798,11 +2840,11 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
         break;
       case "ArrowUp":
         event.preventDefault();
-        apply(vStep(head(), -1), extend);
+        apply(vStep(head(), -1), extend, true);
         break;
       case "ArrowDown":
         event.preventDefault();
-        apply(vStep(head(), 1), extend);
+        apply(vStep(head(), 1), extend, true);
         break;
       case "Home": {
         event.preventDefault();
@@ -2824,28 +2866,12 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
       }
       case "PageUp": {
         event.preventDefault();
-        const map = active().map;
-        if (map?.valid) {
-          const cur = head();
-          const curPage = map.caretRect(cur)?.page ?? 0;
-          const targetPage = Math.max(0, curPage - 1);
-          const targetPos = map.firstPosOfPage(targetPage) ?? 0;
-          apply(targetPos, extend);
-          scrollIntoView(targetPos);
-        }
+        scrollByPage(-1);
         break;
       }
       case "PageDown": {
         event.preventDefault();
-        const map = active().map;
-        if (map?.valid) {
-          const cur = head();
-          const curPage = map.caretRect(cur)?.page ?? 0;
-          const targetPos =
-            map.firstPosOfPage(curPage + 1) ?? active().editor.state.doc.content.size;
-          apply(targetPos, extend);
-          scrollIntoView(targetPos);
-        }
+        scrollByPage(1);
         break;
       }
       case "Delete":
