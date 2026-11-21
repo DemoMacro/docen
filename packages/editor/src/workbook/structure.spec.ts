@@ -213,6 +213,37 @@ describe("worksheet structure address transforms", () => {
     expect(sheet.dimension).toBe("A1:Z22");
   });
 
+  it("keeps freeze counts aligned with row and column edits", () => {
+    const sheet = {
+      name: "Sheet1",
+      freezePanes: { row: 3, col: 3, state: "frozen" as const },
+    };
+
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 3,
+      count: 1,
+      operation: "delete",
+    });
+    expect(sheet.freezePanes).toMatchObject({ row: 2, col: 3 });
+
+    transformWorksheetOptions(sheet, {
+      axis: "column",
+      at: 1,
+      count: 1,
+      operation: "delete",
+    });
+    expect(sheet.freezePanes).toMatchObject({ row: 2, col: 2 });
+
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 1,
+      count: 1,
+      operation: "insert",
+    });
+    expect(sheet.freezePanes).toMatchObject({ row: 3, col: 2 });
+  });
+
   it("drops sort conditions fully removed by a deletion", () => {
     const sheet = {
       name: "Sheet1",

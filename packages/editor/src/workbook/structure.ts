@@ -134,6 +134,17 @@ export function transformCellReference(
   );
 }
 
+function transformPaneBoundary(boundary: number, change: StructureChange): number {
+  if (boundary <= 0) return boundary;
+  if (change.operation === "insert")
+    return change.at <= boundary ? boundary + change.count : boundary;
+
+  const deletedEnd = change.at + change.count - 1;
+  if (deletedEnd < boundary) return boundary - change.count;
+  if (change.at > boundary) return boundary;
+  return Math.max(0, change.at - 1);
+}
+
 export function transformRangeReference(
   reference: string,
   change: StructureChange,
@@ -790,7 +801,7 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
     const boundary = sheet.freezePanes[key] ?? 0;
     sheet.freezePanes = {
       ...sheet.freezePanes,
-      ...(boundary >= change.at ? { [key]: transformAddress(boundary, change) ?? 0 } : {}),
+      ...(boundary > 0 ? { [key]: transformPaneBoundary(boundary, change) } : {}),
       ...(sheet.freezePanes.topLeftCell
         ? { topLeftCell: transformCellReference(sheet.freezePanes.topLeftCell, change) }
         : {}),
