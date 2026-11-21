@@ -134,7 +134,7 @@ import {
   WIRED_DISPATCH,
 } from "./extensions/commands";
 import { collectRevisions } from "./extensions/track-changes";
-import { liveFieldResolver, resolvePageFieldsBounded } from "./field-resolve";
+import { liveFieldResolver, resolvePageFieldsBounded, styleRefAliasesOf } from "./field-resolve";
 import { customPropertiesOf, finiteNumber, type FieldContext, type FieldFrame } from "./fields";
 import { LOCAL_HANDLED, READONLY_LIVE, SAVE_FORMATS, detectOpenFormat } from "./file-formats";
 import { insertMathSymbol } from "./math";
@@ -2661,6 +2661,7 @@ class DocenDocument extends AddinHost<Editor> {
     laid: { pages: FlowPage[]; sectionOfPage: number[] },
     doc: JSONContent,
   ): { pages: FlowPage[]; sectionOfPage: number[]; dirty?: number[] } {
+    const styles = (doc.attrs as { styles?: StylesOptions }).styles;
     return resolvePageFieldsBounded(
       laid.pages,
       projected.sections,
@@ -2671,6 +2672,7 @@ class DocenDocument extends AddinHost<Editor> {
         return this.#laySections(projected);
       },
       FIELD_RESOLVE_PASSES,
+      styleRefAliasesOf(styles),
     );
   }
 

@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   resolvePageFields,
   resolvePageFieldsBounded,
+  styleRefAliasesOf,
   type PageFieldContext,
 } from "./field-resolve";
 import { evaluateField, instructionName, LIVE_FIELD_NAMES } from "./fields";
@@ -237,6 +238,30 @@ describe("resolvePageFields", () => {
     expect(headerAtom.resolvedByPage?.get(0)).toBe("modicum");
     expect(headerAtom.resolvedByPage?.get(1)).toBe("modicum");
     expect(outcome.textChanged).toBe(false);
+  });
+
+  it("matches STYLEREF by display name and heading-level shorthand", () => {
+    const heading = para([{ kind: "text", text: "Chapter title", style }], "Heading2");
+    const byName = fieldAtom('STYLEREF "Section Heading"');
+    const byLevel = fieldAtom("STYLEREF 2");
+    const header = para([byName, byLevel]);
+    const sections = [
+      {
+        furnitureLaid: {
+          header: [{ stack: [{ yPx: 0, block: header }], heightPx: 20 }],
+          footer: [],
+        },
+      },
+    ];
+    const pages: FlowPage[] = [{ items: [{ yPx: 0, block: heading }] }];
+
+    const styles = {
+      paragraphStyles: [{ id: "Heading2", name: "Section Heading" }],
+    };
+    resolvePageFields(pages, sections, [0], resolve, styleRefAliasesOf(styles));
+
+    expect(byName.resolvedByPage?.get(0)).toBe("Chapter title");
+    expect(byLevel.resolvedByPage?.get(0)).toBe("Chapter title");
   });
 
   it("clears stale STYLEREF furniture results when no matching style remains", () => {

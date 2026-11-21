@@ -24,6 +24,7 @@ import {
   type ProjectedPageFurniture,
   type ProjectedPageNumbering,
 } from "@docen/layout";
+import type { StylesOptions } from "@office-open/docx";
 
 import {
   evaluateField,
@@ -46,6 +47,35 @@ interface PageFieldSection {
     header: readonly (FurnitureSlot | undefined)[];
     footer: readonly (FurnitureSlot | undefined)[];
   };
+}
+
+export function styleRefAliasesOf(
+  styles: StylesOptions | undefined,
+): Map<string, readonly string[]> {
+  const aliases = new Map<string, readonly string[]>(
+    Array.from({ length: 9 }, (_, index) => {
+      const level = String(index + 1);
+      return [`Heading${level}`, [level, `Heading ${level}`]] as const;
+    }),
+  );
+  const add = (id: string, name: unknown, names: unknown): void => {
+    const values = [
+      ...(aliases.get(id) ?? []),
+      ...(typeof name === "string" ? [name] : []),
+      ...(typeof names === "string" ? names.split(",").map((value) => value.trim()) : []),
+    ].filter(Boolean);
+    if (values.length > 0) aliases.set(id, values);
+  };
+
+  for (const style of styles?.paragraphStyles ?? []) add(style.id, style.name, style.aliases);
+  for (const style of styles?.characterStyles ?? []) add(style.id, style.name, style.aliases);
+  for (const [key, value] of Object.entries(styles?.default ?? {})) {
+    if (key === "document" || key === "language" || !value || typeof value !== "object") continue;
+    const name = "name" in value ? value.name : undefined;
+    const names = "aliases" in value ? value.aliases : undefined;
+    add(key.charAt(0).toUpperCase() + key.slice(1), name, names);
+  }
+  return aliases;
 }
 
 /** One page slice of the pagination result handed to the resolver. */
@@ -123,11 +153,18 @@ export function resolvePageFieldsBounded(
   resolve: (instruction: string, page: PageFieldContext) => string | null | undefined,
   relayout: () => { pages: FlowPage[]; sectionOfPage: number[] },
   maxPasses = 3,
+  styleAliases: ReadonlyMap<string, readonly string[]> = new Map(),
 ): BoundedPageFieldResolution {
   let currentPages = pages;
   let currentSections = sectionOfPage;
   for (let pass = 1; ; pass++) {
-    const outcome = resolvePageFields(currentPages, sections, currentSections, resolve);
+    const outcome = resolvePageFields(
+      currentPages,
+      sections,
+      currentSections,
+      resolve,
+      styleAliases,
+    );
     if (!outcome.textChanged || pass >= maxPasses) {
       return {
         pages: currentPages,
@@ -150,6 +187,7 @@ export function resolvePageFields(
   sections: readonly PageFieldSection[],
   sectionOfPage: readonly number[],
   resolve: (instruction: string, page: PageFieldContext) => string | null | undefined,
+  styleAliases: ReadonlyMap<string, readonly string[]> = new Map(),
 ): PageFieldResolution {
   const offsets = computePageNumberOffsets(sections, sectionOfPage);
   const sectionPages = new Map<number, number>();
@@ -162,6 +200,20 @@ export function resolvePageFields(
 
   const addStyleText = (refs: Map<string, StyleRefValue>, block: LaidOutBlock): void => {
     if (block.kind === "paragraph") {
+      const keysFor = (styleId: string): string[] => [
+        styleId,
+        ...(styleAliases.get(styleId) ?? []),
+      ];
+      const setStyleText = (styleId: string, text: string): void => {
+        for (const key of keysFor(styleId)) {
+          const normalized = styleRefKey(key);
+          const previous = refs.get(normalized);
+          refs.set(
+            normalized,
+            previous ? { first: previous.first, last: text } : { first: text, last: text },
+          );
+        }
+      };
       for (const line of block.lines) {
         for (const item of line.items) {
           if (item.kind !== "text") continue;
@@ -169,14 +221,7 @@ export function resolvePageFields(
           if (inline?.kind !== "text" || inline.synthetic === true || !item.text) continue;
           for (const id of [block.styleId, inline.style.styleId]) {
             if (!id) continue;
-            const key = styleRefKey(id);
-            const previous = refs.get(key);
-            refs.set(
-              key,
-              previous
-                ? { first: previous.first, last: item.text }
-                : { first: item.text, last: item.text },
-            );
+            setStyleText(id, item.text);
           }
         }
       }
