@@ -86,6 +86,19 @@ describe("equation text insertion", () => {
     expect(moveMathTextCursor(data, undefined, 1, true)?.path).toEqual([1, "text"]);
   });
 
+  it("skips empty equations while moving between text runs", () => {
+    const data = JSON.stringify({
+      math: { equations: [[{ text: "x" }], [], [{ text: "y" }]] },
+    });
+    const atEnd = { equationIndex: 0, path: [0, "text"], offset: 1 };
+
+    expect(moveMathTextCursor(data, atEnd, 1)).toEqual({
+      equationIndex: 2,
+      path: [0, "text"],
+      offset: 0,
+    });
+  });
+
   it("does not rewrite non-math passthrough data", () => {
     expect(insertMathText(JSON.stringify({ bookmarkStart: { id: 1 } }), "x")).toBeNull();
     expect(insertMathText("invalid", "x")).toBeNull();

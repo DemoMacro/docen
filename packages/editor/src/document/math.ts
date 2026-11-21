@@ -225,9 +225,9 @@ export function moveMathTextCursor(
   const nextIndex = pathIndex + direction;
   const nextPath = paths[nextIndex];
   if (!nextPath) {
-    const adjacentEquationIndex = equationIndex + direction;
-    const adjacentEquation = parsed.equations[adjacentEquationIndex];
-    if (adjacentEquation) {
+    let adjacentEquationIndex = equationIndex + direction;
+    while (adjacentEquationIndex >= 0 && adjacentEquationIndex < parsed.equations.length) {
+      const adjacentEquation = parsed.equations[adjacentEquationIndex]!;
       const adjacentPaths = textPaths(adjacentEquation);
       const adjacentPath = direction > 0 ? adjacentPaths[0] : adjacentPaths.at(-1);
       if (adjacentPath) {
@@ -239,6 +239,7 @@ export function moveMathTextCursor(
             offset: direction > 0 ? 0 : adjacentText.length,
           };
       }
+      adjacentEquationIndex += direction;
     }
     return cursor ? null : { equationIndex, path: target.path, offset: target.offset };
   }

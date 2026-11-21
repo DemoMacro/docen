@@ -792,13 +792,17 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
       caret.style.display = "none";
       return;
     }
-    const { from, to } = s.editor.state.selection;
-    if (from !== to) {
+    const selection = s.editor.state.selection;
+    const { from, to } = selection;
+    const mathRect =
+      selection instanceof NodeSelection && mathCursor?.pos === from
+        ? s.map.mathCaretRect(from, mathCursor.cursor)
+        : null;
+    if (from !== to && !mathRect) {
       // A selection replaces the caret (Word hides it too).
       caret.style.display = "none";
       return;
     }
-    const mathRect = mathCursor?.pos === from ? s.map.mathCaretRect(from, mathCursor.cursor) : null;
     const rect = mathRect ?? s.map.caretRect(from);
     const frame = rect ? (opts.pageHost?.(framePage(s, rect.page)) ?? null) : null;
     if (!rect || !frame) {
@@ -2755,6 +2759,7 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
             );
             if (cursor) {
               mathCursor = { pos: selection.from, cursor };
+              placeCaret();
               return;
             }
           }
@@ -2780,6 +2785,7 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
             );
             if (cursor) {
               mathCursor = { pos: selection.from, cursor };
+              placeCaret();
               return;
             }
           }
@@ -2907,6 +2913,7 @@ export function mountEditBridge(opts: EditBridgeOptions): EditBridge {
           );
           if (cursor) {
             mathCursor = { pos: mathSelection.from, cursor };
+            placeCaret();
             break;
           }
         }
