@@ -135,7 +135,7 @@ function pushMarker(
   text,
   markerKind,
 ) {
-  const clean = text.replace(/s+/g, " ").trim();
+  const clean = text.replace(/\s+/g, " ").trim();
   if (!clean || width <= 0 || height <= 0) return;
   output.lines.push({
     page,
