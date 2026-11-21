@@ -473,22 +473,17 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
   ): void => {
     for (const item of items ?? []) {
       if ((item.anchorType ?? item.editAs) === "absolute") continue;
+      const mapAnchor = (coordinate: number): number =>
+        Math.max(1, transformAddress(coordinate, change) ?? change.at - 1);
       const start = change.axis === "row" ? item.row : item.col;
-      const mappedStart = transformAddress(start, change);
-      if (mappedStart === undefined) {
-        if (change.operation === "delete") {
-          if (change.axis === "row") item.row = change.at - 1;
-          else item.col = change.at - 1;
-        }
-      } else if (change.axis === "row") item.row = mappedStart;
+      const mappedStart = mapAnchor(start);
+      if (change.axis === "row") item.row = mappedStart;
       else item.col = mappedStart;
       if (item.toRow !== undefined && item.toCol !== undefined) {
         const end = change.axis === "row" ? item.toRow : item.toCol;
-        const mappedEnd = transformAddress(end, change);
-        if (mappedEnd !== undefined) {
-          if (change.axis === "row") item.toRow = mappedEnd;
-          else item.toCol = mappedEnd;
-        }
+        const mappedEnd = mapAnchor(end);
+        if (change.axis === "row") item.toRow = mappedEnd;
+        else item.toCol = mappedEnd;
       }
     }
   };
@@ -510,10 +505,10 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
       ref,
       ...(sortState.conditions
         ? {
-            conditions: sortState.conditions.map((condition) => ({
-              ...condition,
-              ref: transformCellReference(condition.ref, change) ?? condition.ref,
-            })),
+            conditions: sortState.conditions.flatMap((condition) => {
+              const ref = transformRangeReference(condition.ref, change);
+              return ref ? [{ ...condition, ref }] : [];
+            }),
           }
         : {}),
     };
@@ -794,7 +789,15 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
       );
       if (ref)
         customView.autoFilter =
-          typeof customView.autoFilter === "string" ? ref : { ...customView.autoFilter, ref };
+          typeof customView.autoFilter === "string"
+            ? ref
+            : {
+                ...customView.autoFilter,
+                ref,
+                ...(customView.autoFilter.sortState
+                  ? { sortState: transformSortState(customView.autoFilter.sortState) }
+                  : {}),
+              };
       else delete customView.autoFilter;
     }
     if (customView.topLeftCell)

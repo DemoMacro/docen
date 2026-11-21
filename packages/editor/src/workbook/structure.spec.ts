@@ -150,6 +150,111 @@ describe("worksheet structure address transforms", () => {
     expect(sheet.autoFilter.columns?.map((filter) => filter.colId)).toEqual([0, 3, 4]);
   });
 
+  it("transforms sort condition ranges with their parent sort range", () => {
+    const sheet = {
+      name: "Sheet1",
+      sortState: {
+        ref: "A2:D8",
+        conditions: [{ ref: "B2:B8", descending: true }],
+      },
+    };
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 4,
+      count: 2,
+      operation: "insert",
+    });
+    expect(sheet.sortState?.ref).toBe("A2:D10");
+    expect(sheet.sortState?.conditions?.[0]?.ref).toBe("B2:B10");
+
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 2,
+      count: 2,
+      operation: "delete",
+    });
+    expect(sheet.sortState?.ref).toBe("A2:D8");
+    expect(sheet.sortState?.conditions?.[0]?.ref).toBe("B2:B8");
+  });
+
+  it("drops sort conditions fully removed by a deletion", () => {
+    const sheet = {
+      name: "Sheet1",
+      sortState: {
+        ref: "A1:D8",
+        conditions: [{ ref: "B2:B3" }, { ref: "C6:C8" }],
+      },
+    };
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 2,
+      count: 2,
+      operation: "delete",
+    });
+    expect(sheet.sortState?.conditions).toEqual([{ ref: "C4:C6" }]);
+  });
+
+  it("clamps both ends of a drawing anchor when rows are deleted", () => {
+    const sheet = {
+      name: "Sheet1",
+      images: [
+        {
+          col: 1,
+          row: 1,
+          toCol: 4,
+          toRow: 8,
+          anchorType: "twoCell" as const,
+          type: "png" as const,
+        },
+      ],
+    };
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 4,
+      count: 3,
+      operation: "delete",
+    });
+    expect(sheet.images?.[0]).toMatchObject({ row: 1, toRow: 5 });
+
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 1,
+      count: 10,
+      operation: "delete",
+    });
+    expect(sheet.images?.[0]).toMatchObject({ row: 1, toRow: 1 });
+  });
+
+  it("updates sort conditions inside custom-view filters", () => {
+    const sheet = {
+      name: "Sheet1",
+      customSheetViews: [
+        {
+          guid: "{view}",
+          autoFilter: {
+            ref: "A1:D8",
+            sortState: {
+              ref: "A1:D8",
+              conditions: [{ ref: "B1:B8" }],
+            },
+          },
+        },
+      ],
+    };
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 4,
+      count: 2,
+      operation: "insert",
+    });
+    const filter = sheet.customSheetViews?.[0]?.autoFilter;
+    expect(typeof filter).toBe("object");
+    if (typeof filter === "object") {
+      expect(filter.ref).toBe("A1:D10");
+      expect(filter.sortState?.conditions?.[0]?.ref).toBe("B1:B10");
+    }
+  });
+
   it("rejects page breaks and updates chart data references", () => {
     expect(() =>
       transformWorksheetOptions(
