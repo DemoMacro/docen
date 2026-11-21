@@ -7,6 +7,8 @@ import {
   captureGeometry,
   hitSlide,
   offsetChild,
+  presentationOwnsKeyboardEvent,
+  projectedMemberAt,
   resizeChild,
   restoreGeometry,
   rotateChild,
@@ -93,6 +95,52 @@ describe("hitSlide", () => {
 
     expect(hitSlide(hits, 90, 10)).toBe(-1);
     expect(hitSlide(hits, 50, 50)).toBe(0);
+  });
+
+  it("hits a thick line within half its projected stroke width", () => {
+    const slide = {
+      children: [{ line: { x1: px(0), y1: px(0), x2: px(100), y2: px(0) } }],
+    } as SlideOptions;
+    const members = [
+      {
+        kind: "path",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 0,
+        d: "M 0 0 L 100 0",
+        sourceChildIndex: 0,
+        line: { px: 20 },
+      },
+    ] as never;
+    expect(hitSlide(slideHits(slide, members), 50, 9)).toBe(0);
+    expect(hitSlide(slideHits(slide, members), 50, 11)).toBe(-1);
+  });
+
+  it("resolves projected members by source address, not repeated geometry", () => {
+    const members = [
+      { sourceChildIndex: 0, childPath: undefined },
+      { sourceChildIndex: 1, childPath: undefined },
+      { sourceChildIndex: 2, childPath: [2, 0] },
+    ] as never;
+    expect(projectedMemberAt(members, 1)).toBe(members[1]);
+    expect(projectedMemberAt(members, 2, [0])).toBe(members[2]);
+  });
+
+  it("limits global keyboard ownership to the focused shadow editor", () => {
+    const editor = document.createElement("div");
+    const other = document.createElement("div");
+    const root = editor.attachShadow({ mode: "open" });
+    const input = document.createElement("input");
+    root.append(input);
+    document.body.append(editor, other);
+    input.focus();
+    const event = new KeyboardEvent("keydown", { bubbles: true, composed: true });
+    input.dispatchEvent(event);
+    expect(presentationOwnsKeyboardEvent(event, editor)).toBe(true);
+    expect(presentationOwnsKeyboardEvent(event, other)).toBe(false);
+    editor.remove();
+    other.remove();
   });
 });
 

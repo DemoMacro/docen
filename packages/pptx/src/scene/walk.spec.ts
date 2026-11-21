@@ -8,6 +8,45 @@ import { IDENTITY } from "./geometry";
 import { memberAt, memberByPath, offsetMemberByPath, childMembers } from "./walk";
 
 describe("group member transforms", () => {
+  it("preserves the source child path through alternate-content projection", () => {
+    const child: SlideChild = {
+      group: {
+        x: 0,
+        y: 0,
+        width: 100 * EMU_PER_PX,
+        height: 100 * EMU_PER_PX,
+        childOffsetX: 0,
+        childOffsetY: 0,
+        childExtentWidth: 100 * EMU_PER_PX,
+        childExtentHeight: 100 * EMU_PER_PX,
+        children: [
+          {
+            alternateContent: {
+              choices: [
+                {
+                  requires: "p14",
+                  child: {
+                    shape: {
+                      x: 10 * EMU_PER_PX,
+                      y: 20 * EMU_PER_PX,
+                      width: 30 * EMU_PER_PX,
+                      height: 40 * EMU_PER_PX,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    } as SlideChild;
+
+    expect(childMembers([child], IDENTITY, [])[0]).toMatchObject({
+      sourceChildIndex: 0,
+      childPath: [0, 0],
+    });
+  });
+
   it("hits nested members after the parent group scales child coordinates", () => {
     const child: SlideChild = {
       group: {
@@ -50,6 +89,34 @@ describe("group member transforms", () => {
     const center = { x: projected.x + projected.width / 2, y: projected.y + projected.height / 2 };
 
     expect(memberAt(child, center.x, center.y)?.path).toEqual([0, 0]);
+  });
+
+  it("hits a group line within a pointer tolerance", () => {
+    const child: SlideChild = {
+      group: {
+        x: 0,
+        y: 0,
+        width: 100 * EMU_PER_PX,
+        height: 100 * EMU_PER_PX,
+        childOffsetX: 0,
+        childOffsetY: 0,
+        childExtentWidth: 100 * EMU_PER_PX,
+        childExtentHeight: 100 * EMU_PER_PX,
+        children: [
+          {
+            line: {
+              x1: 10 * EMU_PER_PX,
+              y1: 50 * EMU_PER_PX,
+              x2: 90 * EMU_PER_PX,
+              y2: 50 * EMU_PER_PX,
+            },
+          },
+        ],
+      },
+    } as SlideChild;
+
+    expect(memberAt(child, 50, 55)?.path).toEqual([0]);
+    expect(memberAt(child, 50, 57)).toBeNull();
   });
 
   it("keeps hit and move coordinates through nested rotated, mirrored groups", () => {

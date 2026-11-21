@@ -19,7 +19,6 @@ import {
   leaferBaselinePadPx,
   ptToPx,
   type LayoutBlock,
-  type LayoutDrawingMember,
 } from "@docen/layout";
 import {
   generatePresentation,
@@ -133,6 +132,8 @@ import {
   canRotateChild,
   hitSlide,
   offsetChild,
+  presentationOwnsKeyboardEvent,
+  projectedMemberAt,
   rotationOf,
   resizeChild,
   rotateChild,
@@ -1351,6 +1352,10 @@ class DocenPresentation extends AddinHost {
     return children ? { children } : this.#presJson?.slides?.[index];
   }
 
+  #slideHits(index: number): ReturnType<typeof slideHits> {
+    return slideHits(this.#selectableSlide(index) ?? {}, this.#pres?.slides[index]?.members ?? []);
+  }
+
   // ── Slide-object selection ───────────────────────────────────────────────
 
   /** The wrapper that anchors the overlay (the stage itself is cleared per
@@ -1377,7 +1382,7 @@ class DocenPresentation extends AddinHost {
         rotation: m.rotation,
       };
     }
-    const hits = slideHits(this.#selectableSlide(sel.slide) ?? {});
+    const hits = this.#slideHits(sel.slide);
     if (this.#multiSelection && this.#multiSelection.length > 1) {
       const selected = this.#multiSelection
         .map((child) => hits.find((hit) => hit.child === child))
@@ -1453,9 +1458,7 @@ class DocenPresentation extends AddinHost {
     active = children.at(-1)!,
     anchor: number | null = active,
   ): void {
-    const selectable = new Set(
-      slideHits(this.#selectableSlide(slide) ?? {}).map((hit) => hit.child),
-    );
+    const selectable = new Set(this.#slideHits(slide).map((hit) => hit.child));
     const ordered = [...new Set(children)]
       .filter((child) => selectable.has(child))
       .sort((a, b) => a - b);
@@ -1485,7 +1488,7 @@ class DocenPresentation extends AddinHost {
       const frames =
         this.#multiSelection
           ?.map((child) => {
-            const selected = slideHits(this.#selectableSlide(this.#selection!.slide) ?? {}).find(
+            const selected = this.#slideHits(this.#selection!.slide).find(
               (entry) => entry.child === child,
             );
             return selected
@@ -1625,18 +1628,14 @@ class DocenPresentation extends AddinHost {
     if (!box) return;
     const scale = this.#zoom / 100;
     const stripY = box.y + sel.slide * (pres.heightPx + SLIDE_GAP_PX) + SLIDE_GAP_PX;
-    // The projected text-box member for this shape: boxes project with the
-    // same slide-absolute geometry (groups fold their affine in), so box
-    // equality identifies it. An empty body projects none — the fallbacks
-    // below resolve the same styles from the child itself.
-    const member = pres.slides[sel.slide]?.members.find(
-      (m): m is Extract<LayoutDrawingMember, { kind: "textBox" }> => {
-        if (m.kind !== "textBox") return false;
-        return (
-          m.x === box!.x && m.y === box!.y && m.width === box!.width && m.height === box!.height
-        );
-      },
+    // Resolve the projected text box by its source index/path. Geometry can
+    // repeat for several shapes and is not an address.
+    const projected = projectedMemberAt(
+      pres.slides[sel.slide]?.members ?? [],
+      sel.child,
+      sel.member,
     );
+    const member = projected?.kind === "textBox" ? projected : undefined;
     const body = "shape" in child ? child.shape.textBody : undefined;
     const bp = body?.bodyProperties;
     const anchorOf = (value: string | undefined): "top" | "center" | "bottom" =>
@@ -1869,9 +1868,8 @@ class DocenPresentation extends AddinHost {
   // ── Table cell editing ─────────────────────────────────────────────────
 
   /** The selected table's projected member and source table (payload cast —
-   *  the layout member carries `table` as unknown). Origin equality
-   *  identifies the member: a top-level frame projects from the same x/y the
-   *  hit test reads, a group member from the group walk's box. */
+   *  the layout member carries `table` as unknown). Source index/path is the
+   *  identity; geometry is only a rendered value and may legitimately repeat. */
   #tableMemberOf(): {
     slide: number;
     table: TableOptions;
@@ -1883,23 +1881,8 @@ class DocenPresentation extends AddinHost {
     if (!sel || !pres || !presJson) return null;
     const child = this.#selectedChild();
     if (!child || !("table" in child)) return null;
-    let origin: { x: number; y: number } | null = null;
-    if (sel.member) {
-      const group = presJson.slides?.[sel.slide]?.children?.[sel.child];
-      const m = group && memberByPath(group, sel.member);
-      if (m) origin = m;
-    } else {
-      const hit = slideHits(this.#selectableSlide(sel.slide) ?? {}).find(
-        (h) => h.child === sel.child,
-      );
-      if (hit) origin = hit.box;
-    }
-    if (!origin) return null;
-    const member = pres.slides[sel.slide]?.members.find(
-      (m): m is LayoutDrawingMember & { kind: "table" } =>
-        m.kind === "table" && m.x === origin!.x && m.y === origin!.y,
-    );
-    if (!member) return null;
+    const member = projectedMemberAt(pres.slides[sel.slide]?.members ?? [], sel.child, sel.member);
+    if (!member || member.kind !== "table") return null;
     return {
       slide: sel.slide,
       table: child.table,
@@ -2557,7 +2540,7 @@ class DocenPresentation extends AddinHost {
   #selectionHits(): ReturnType<typeof slideHits> {
     const selection = this.#selection;
     if (!selection || selection.member) return [];
-    const hits = slideHits(this.#selectableSlide(selection.slide) ?? {});
+    const hits = this.#slideHits(selection.slide);
     return (this.#multiSelection ?? [selection.child])
       .map((child) => hits.find((hit) => hit.child === child))
       .filter((hit): hit is NonNullable<typeof hit> => Boolean(hit));
@@ -3016,7 +2999,7 @@ class DocenPresentation extends AddinHost {
     const child = this.#selectedChild();
     const pres = this.#pres;
     const hit = slide
-      ? slideHits(this.#selectableSlide(sel.slide) ?? {}).find((entry) => entry.child === sel.child)
+      ? this.#slideHits(sel.slide).find((entry) => entry.child === sel.child)
       : null;
     if (!child || !pres || !hit) return;
     const dx =
@@ -3891,7 +3874,7 @@ class DocenPresentation extends AddinHost {
     const eraseAt = (x: number, y: number): void => {
       const slide = presJson.slides?.[point.slide];
       if (!slide) return;
-      const hit = hitSlide(slideHits(this.#selectableSlide(point.slide) ?? {}), x, y);
+      const hit = hitSlide(this.#slideHits(point.slide), x, y);
       if (hit < 0) return;
       const selection = this.#selection;
       const children = slide.children;
@@ -4145,7 +4128,7 @@ class DocenPresentation extends AddinHost {
     const pane = this.notesPane;
     const editor = this.notesEditor;
     if (!pane || !editor || pane.hidden) return;
-    if (document.activeElement === editor) return;
+    if (this.shadowRoot?.activeElement === editor) return;
     this.#notesSlideIndex = index;
     editor.value = slideNotesOf(this.#presJson?.slides?.[index] ?? {});
   }
@@ -4824,7 +4807,7 @@ class DocenPresentation extends AddinHost {
       entries.length === 0
     )
       return;
-    const hits = slideHits(this.#selectableSlide(index) ?? {});
+    const hits = this.#slideHits(index);
     const batches = memberBatches(this.#pres?.slides[index]?.members ?? []);
     const targetsFor = (entry: SlideAnimation): ShowAnimationTarget | null => {
       const source = findShowAnimationSource(slide.children ?? [], entry);
@@ -6279,7 +6262,7 @@ class DocenPresentation extends AddinHost {
    *  itself paint: skip it when no member is under the pointer so earlier
    *  text and background objects stay selectable through its empty canvas. */
   #hitChildAt(slideIndex: number, x: number, y: number): number {
-    const hits = slideHits(this.#selectableSlide(slideIndex) ?? {});
+    const hits = this.#slideHits(slideIndex);
     for (let index = hits.length - 1; index >= 0; index -= 1) {
       const hit = hits[index]!;
       if (hitSlide([hit], x, y) !== hit.child) continue;
@@ -6498,7 +6481,7 @@ class DocenPresentation extends AddinHost {
       // canvas poster keeps painting beneath the floating controls).
       const playback = this.#mediaPlaybackAt(point);
       if (playback) return this.#mediaPlayer?.show(playback);
-      const child = hitSlide(slideHits(this.#selectableSlide(point.slide) ?? {}), point.x, point.y);
+      const child = hitSlide(this.#slideHits(point.slide), point.x, point.y);
       const target =
         child >= 0 ? this.#presJson!.slides?.[point.slide]?.children?.[child] : undefined;
       if (child >= 0 && target && "table" in target)
@@ -6522,6 +6505,7 @@ class DocenPresentation extends AddinHost {
   };
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
+    if (!presentationOwnsKeyboardEvent(event, this)) return;
     // The show owns the keyboard while presenting: arrow/space paging,
     // Escape leaving. Everything else falls through.
     if (this.#presenting) {
@@ -6545,7 +6529,7 @@ class DocenPresentation extends AddinHost {
     // its Escape handler commits and leaves; undo is the browser's (the
     // textarea's own typing history).
     if (this.#textEditor) return;
-    const target = event.target;
+    const target = event.composedPath()[0];
     if (
       target instanceof Node &&
       target !== document.body &&

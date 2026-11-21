@@ -9,7 +9,13 @@
 
 import { measureEmu } from "@docen/core/geometry";
 import { EMU_PER_PX, emuToPx } from "@docen/layout";
-import { renderableChild, resizeTableGrid, type SlideChild, type SlideOptions } from "@docen/pptx";
+import {
+  renderableChild,
+  resizeTableGrid,
+  type ProjectedSlideMember,
+  type SlideChild,
+  type SlideOptions,
+} from "@docen/pptx";
 
 import type { Box } from "../drawing/geometry";
 
@@ -19,8 +25,39 @@ export interface SlideHit {
   child: number;
   box: Box;
   /** Clockwise degrees about the box center (the overlay's rotate handle
-   *  shows this angle); endpoint-model children never spin. */
+   *  shows this angle). */
   rotation: number;
+  segment?: { x1: number; y1: number; x2: number; y2: number };
+  tolerance?: number;
+}
+
+/** Find the painted member produced by one source child, or by an exact
+ *  nested child path. Geometry is deliberately not used as identity. */
+export function projectedMemberAt<
+  T extends Pick<ProjectedSlideMember, "sourceChildIndex" | "childPath">,
+>(members: readonly T[], child: number, path?: readonly number[]): T | undefined {
+  const expectedPath = path ? [child, ...path] : undefined;
+  return members.find((member) => {
+    if (expectedPath) {
+      return (
+        member.childPath?.length === expectedPath.length &&
+        member.childPath.every((index, depth) => index === expectedPath[depth])
+      );
+    }
+    return member.sourceChildIndex === child && member.childPath === undefined;
+  });
+}
+
+/** A document-level keyboard event belongs to the editor whose shadow tree
+ *  currently owns focus, not merely to any mounted presentation instance. */
+export function presentationOwnsKeyboardEvent(event: KeyboardEvent, editor: HTMLElement): boolean {
+  const root = editor.shadowRoot;
+  const active = root?.activeElement;
+  return Boolean(
+    editor.ownerDocument.activeElement === editor &&
+    event.composedPath().includes(editor) &&
+    (!active || event.composedPath().includes(active)),
+  );
 }
 
 /** A measure field to px (the projection's own conversion). */
@@ -30,7 +67,10 @@ const px = (v: unknown): number => emuToPx(measureEmu(v) ?? 0);
 const emu = (v: number): number => Math.round(v * EMU_PER_PX);
 
 /** The hit boxes for a slide's paintable children, in source order. */
-export function slideHits(slide: SlideOptions): SlideHit[] {
+export function slideHits(
+  slide: SlideOptions,
+  members: readonly ProjectedSlideMember[] = [],
+): SlideHit[] {
   const hits: SlideHit[] = [];
   (slide.children ?? []).forEach((child, i) => {
     const nv =
@@ -61,7 +101,26 @@ export function slideHits(slide: SlideOptions): SlideHit[] {
                               : undefined;
     if (nv?.hidden === true) return;
     const box = childBox(child);
-    if (box) hits.push({ child: i, box, rotation: rotationOf(child) });
+    if (!box) return;
+    const target = renderableChild(child);
+    const hit: SlideHit = { child: i, box, rotation: rotationOf(target) };
+    if ("line" in target || "connector" in target) {
+      const line = "line" in target ? target.line : target.connector;
+      const x1 = px(line.x1);
+      const y1 = px(line.y1);
+      const x2 = px(line.x2);
+      const y2 = px(line.y2);
+      const width = members.reduce(
+        (maximum, member) =>
+          member.sourceChildIndex === i && "line" in member
+            ? Math.max(maximum, member.line?.px ?? 0)
+            : maximum,
+        0,
+      );
+      hit.segment = { x1, y1, x2, y2 };
+      hit.tolerance = Math.max(6, width / 2);
+    }
+    hits.push(hit);
   });
   return hits;
 }
@@ -71,9 +130,42 @@ export function slideHits(slide: SlideOptions): SlideHit[] {
 export function hitSlide(hits: readonly SlideHit[], x: number, y: number): number {
   for (let i = hits.length - 1; i >= 0; i--) {
     const hit = hits[i]!;
-    if (hitContains(hit.box, hit.rotation, x, y)) return hit.child;
+    const contains = hit.segment
+      ? segmentContains(hit.segment, hit.rotation, hit.tolerance ?? 6, x, y)
+      : hitContains(hit.box, hit.rotation, x, y);
+    if (contains) return hit.child;
   }
   return -1;
+}
+
+function segmentContains(
+  segment: NonNullable<SlideHit["segment"]>,
+  rotation: number,
+  tolerance: number,
+  x: number,
+  y: number,
+): boolean {
+  const center = { x: (segment.x1 + segment.x2) / 2, y: (segment.y1 + segment.y2) / 2 };
+  const rad = (-rotation * Math.PI) / 180;
+  const dx = x - center.x;
+  const dy = y - center.y;
+  const point = {
+    x: center.x + dx * Math.cos(rad) - dy * Math.sin(rad),
+    y: center.y + dx * Math.sin(rad) + dy * Math.cos(rad),
+  };
+  const vx = segment.x2 - segment.x1;
+  const vy = segment.y2 - segment.y1;
+  const lengthSquared = vx * vx + vy * vy;
+  const projection = lengthSquared
+    ? Math.max(
+        0,
+        Math.min(1, ((point.x - segment.x1) * vx + (point.y - segment.y1) * vy) / lengthSquared),
+      )
+    : 0;
+  return (
+    Math.hypot(point.x - segment.x1 - projection * vx, point.y - segment.y1 - projection * vy) <=
+    tolerance
+  );
 }
 
 /** Undo the box's clockwise spin about its center before an AABB test. */
@@ -187,6 +279,8 @@ export function canRotateChild(child: SlideChild): boolean {
 
 /** The child's own spin in degrees (transform children only). */
 export function rotationOf(child: SlideChild): number {
+  if ("line" in child) return child.line.rotation ?? 0;
+  if ("connector" in child) return child.connector.rotation ?? 0;
   return transformOf(child)?.rotation ?? 0;
 }
 

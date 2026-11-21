@@ -120,6 +120,7 @@ export function childMembers(
   t: Xform,
   prefix: readonly number[],
   context: TextFieldContext = {},
+  sourcePath?: readonly number[],
 ): ProjectedSlideMember[] {
   const out: ProjectedSlideMember[] = [];
   children.forEach((child, i) => {
@@ -127,7 +128,7 @@ export function childMembers(
     const start = out.length;
     // The group-address path only exists below a group — a slide's own
     // members have nothing above them to address into.
-    const cp = prefix.length > 0 ? [...prefix, i] : undefined;
+    const cp = sourcePath ?? (prefix.length > 0 ? [...prefix, i] : undefined);
     if ("shape" in child) {
       out.push(...shapeMembers(child.shape, t, cp, context));
     } else if ("picture" in child) {
@@ -149,7 +150,7 @@ export function childMembers(
       out.push(...groupMembers(child.group, t, [...prefix, i], context));
     } else if ("alternateContent" in child) {
       const selected = alternateChildOf(child);
-      if (selected) out.push(...childMembers([selected], t, cp ?? [], context));
+      if (selected) out.push(...childMembers([selected], t, cp ?? [], context, cp));
     } else if ("lockedCanvas" in child) {
       for (const locked of child.lockedCanvas.children ?? []) {
         out.push(
@@ -512,6 +513,46 @@ function containsRotated(
   );
 }
 
+const GROUP_LINE_HIT_TOLERANCE_PX = 6;
+
+function segmentContains(
+  child: Extract<SlideChild, { line: unknown } | { connector: unknown }>,
+  space: MemberSpace,
+  x: number,
+  y: number,
+): boolean {
+  const line = "line" in child ? child.line : child.connector;
+  const x1 = emuOf(line.x1);
+  const y1 = emuOf(line.y1);
+  const x2 = emuOf(line.x2);
+  const y2 = emuOf(line.y2);
+  const center = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+  const rotation = ownRotationOf(child);
+  const radians = (-rotation * Math.PI) / 180;
+  const dx = x - center.x;
+  const dy = y - center.y;
+  const point = {
+    x: center.x + dx * Math.cos(radians) - dy * Math.sin(radians),
+    y: center.y + dx * Math.sin(radians) + dy * Math.cos(radians),
+  };
+  const scaleX = Math.abs(space.xform.sx);
+  const scaleY = Math.abs(space.xform.sy);
+  const ax = x1 * scaleX;
+  const ay = y1 * scaleY;
+  const bx = x2 * scaleX;
+  const by = y2 * scaleY;
+  const px = point.x * scaleX;
+  const py = point.y * scaleY;
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lengthSquared = vx * vx + vy * vy;
+  const projection = lengthSquared
+    ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lengthSquared))
+    : 0;
+  const distance = Math.hypot(px - ax - projection * vx, py - ay - projection * vy);
+  return distance <= GROUP_LINE_HIT_TOLERANCE_PX;
+}
+
 /** The child's unspun outer box in its own parent's child coordinates —
  *  transform variants from their xfrm, lines and connectors from endpoints.
  *  Unplaced children hit nothing. */
@@ -610,7 +651,12 @@ function hitMemberIn(
     const c = children[i]!;
     if (hiddenOf(c)) continue;
     const box = childBoxUnder(c);
-    if (!box || !containsRotated(box, ownRotationOf(c), x, y)) continue;
+    if (!box) continue;
+    const contains =
+      "line" in c || "connector" in c
+        ? segmentContains(c, space, x, y)
+        : containsRotated(box, ownRotationOf(c), x, y);
+    if (!contains) continue;
     if ("group" in c) {
       const deeper = hitGroupAt(c.group, space, x, y, [...prefix, i]);
       if (deeper) return deeper;

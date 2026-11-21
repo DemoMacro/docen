@@ -222,10 +222,13 @@ export class DrawingOverlay {
     const drag = this.#drag;
     if (!drag) return;
     const scale = this.#callbacks.scale();
-    const dx = (event.clientX - drag.startX) / scale;
-    const dy = (event.clientY - drag.startY) / scale;
+    const delta = inverseRotatedDelta(
+      (event.clientX - drag.startX) / scale,
+      (event.clientY - drag.startY) / scale,
+      this.#rotation,
+    );
     // Shift locks the ratio on an edge drag (corners lock by default).
-    const next = resizeBox(drag.origin, drag.handle, dx, dy, undefined, event.shiftKey);
+    const next = resizeBox(drag.origin, drag.handle, delta.dx, delta.dy, undefined, event.shiftKey);
     this.#box = next;
     this.#place();
   }
@@ -329,6 +332,22 @@ export class DrawingOverlay {
 /** Pointer travel (screen px) that separates a move drag from a plain click
  *  on the selection. */
 const MOVE_THRESHOLD = 3;
+
+/** Convert a screen-space pointer delta into the selected object's local
+ *  axes. Resize handles move with the rotated frame, while the pointer delta
+ *  arrives in the page axes. */
+export function inverseRotatedDelta(
+  dx: number,
+  dy: number,
+  rotation: number,
+): { dx: number; dy: number } {
+  if (!rotation) return { dx, dy };
+  const radians = (-rotation * Math.PI) / 180;
+  return {
+    dx: dx * Math.cos(radians) - dy * Math.sin(radians),
+    dy: dx * Math.sin(radians) + dy * Math.cos(radians),
+  };
+}
 
 const HANDLE_CURSORS: Record<HandleId, string> = {
   nw: "nwse-resize",
