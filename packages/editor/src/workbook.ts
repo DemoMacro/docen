@@ -39,9 +39,10 @@ import { wordWildcardToRegExp } from "./search/wildcard";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
 import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
 import { syncCommandSearchAvailability } from "./ui/components/workspace/command-search";
+import "./ui/components/context-menu";
 import type { CommentCard } from "./ui/components/workspace/comments-pane";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
-import { observeLang } from "./ui/i18n";
+import { observeLang, t } from "./ui/i18n";
 import { registerComponents } from "./ui/registry";
 import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
 import {
@@ -563,6 +564,12 @@ const styles = css`
     overflow: auto;
     background: #fff;
   }
+  docen-context-menu {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
   .canvas-surface {
     position: relative;
     min-width: 0;
@@ -679,9 +686,11 @@ const template = html<DocenWorkbook>`
           </button>
         </div>
         <div class="grid-wrap" data-role="grid">
-          <div class="canvas-surface" data-role="canvas" tabindex="0" aria-label="Worksheet">
-            <div class="canvas-viewport" data-role="canvas-viewport"></div>
-          </div>
+          <docen-context-menu part="context-menu">
+            <div class="canvas-surface" data-role="canvas" tabindex="0" aria-label="Worksheet">
+              <div class="canvas-viewport" data-role="canvas-viewport"></div>
+            </div>
+          </docen-context-menu>
         </div>
         <div class="sheets" data-role="sheets">
           <button type="button" data-action="add-sheet" aria-label="Add worksheet">+</button>
@@ -758,6 +767,7 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.addEventListener("command", this.#onCommand);
     this.shadowRoot?.addEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.addEventListener("change", this.#onChange);
+    this.shadowRoot?.addEventListener("contextmenu", this.#onContextMenu, true);
     this.shadowRoot?.addEventListener("find-replace:action", this.#onFindReplace);
     this.shadowRoot?.addEventListener("formula:insert", this.#onFormulaInsert);
     this.shadowRoot?.addEventListener("link:ok", this.#onLinkOk);
@@ -813,6 +823,7 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.removeEventListener("command", this.#onCommand);
     this.shadowRoot?.removeEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.removeEventListener("change", this.#onChange);
+    this.shadowRoot?.removeEventListener("contextmenu", this.#onContextMenu, true);
     this.shadowRoot?.removeEventListener("find-replace:action", this.#onFindReplace);
     this.shadowRoot?.removeEventListener("formula:insert", this.#onFormulaInsert);
     this.shadowRoot?.removeEventListener("link:ok", this.#onLinkOk);
@@ -999,6 +1010,58 @@ class DocenWorkbook extends FASTElement {
     else if (action === "add-sheet") this.#addSheet();
     else if (action === "toggle-formula-bar") this.#toggleFormulaBar();
     else if (target.dataset.sheet) this.#selectSheet(Number(target.dataset.sheet));
+  };
+
+  #onContextMenu = (event: Event): void => {
+    if (!(event instanceof MouseEvent)) return;
+    const menu = this.shadowRoot?.querySelector("docen-context-menu");
+    const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    if (!menu || !canvas || !event.composedPath().includes(canvas)) return;
+    event.preventDefault();
+
+    const header = this.#headerAtPoint(event);
+    const cell = header ? null : this.#cellAtPoint(event);
+    const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+    if (!bounds) return;
+    if (header?.kind === "corner") {
+      this.#selected = { row: 1, column: 1 };
+      this.#selectionAnchor = { row: bounds.rows, column: bounds.columns };
+      this.#selectionOverride = {
+        startRow: 1,
+        endRow: bounds.rows,
+        startColumn: 1,
+        endColumn: bounds.columns,
+      };
+      this.#additionalSelections = [];
+    } else if (header?.kind === "row") {
+      this.#selected = { row: header.index, column: 1 };
+      this.#selectionAnchor = { row: header.index, column: bounds.columns };
+      this.#selectionOverride = null;
+      this.#additionalSelections = [];
+    } else if (header?.kind === "column") {
+      this.#selected = { row: 1, column: header.index };
+      this.#selectionAnchor = { row: bounds.rows, column: header.index };
+      this.#selectionOverride = null;
+      this.#additionalSelections = [];
+    } else if (cell && !this.#contains(this.#selectionRange(), cell.row, cell.column)) {
+      this.#selected = this.#selectionOf(cell);
+      this.#selectionAnchor = { ...this.#selected };
+      this.#selectionOverride = null;
+      this.#additionalSelections = [];
+    }
+    this.#updateSelection();
+
+    menu.setAttribute(
+      "items",
+      JSON.stringify([
+        { text: t("Cut", this), event: "cut" },
+        { text: t("Copy", this), event: "copy" },
+        { text: "-" },
+        { text: t("Paste", this), event: "paste" },
+        { text: "-" },
+        { text: t("Clear", this), event: "clear-cell" },
+      ]),
+    );
   };
 
   #onCommand = (event: Event): void => {
@@ -2371,6 +2434,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #onCanvasPointerDown = (event: PointerEvent): void => {
+    if (event.button === 2) return;
     const fillRange = this.#fillHandleAtPoint(event);
     if (fillRange) {
       if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);

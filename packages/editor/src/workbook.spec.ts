@@ -133,6 +133,56 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("opens the workbook context menu without collapsing an in-range selection", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const root = editor.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    name.value = "A1:B2";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    const openMenu = vi.fn();
+    const fluentMenu = root
+      .querySelector("docen-context-menu")
+      ?.shadowRoot?.querySelector<HTMLElement>("fluent-menu");
+    Object.assign(fluentMenu!, { openMenu });
+
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      composed: true,
+      cancelable: true,
+      clientX: 138,
+      clientY: 50,
+    });
+    canvas.dispatchEvent(event);
+
+    expect(openMenu).toHaveBeenCalledOnce();
+    expect(event.defaultPrevented).toBe(true);
+    expect(name.value).toBe("A1:B2");
+    expect(JSON.parse(root.querySelector("docen-context-menu")!.getAttribute("items")!)).toEqual([
+      { text: "Cut", event: "cut" },
+      { text: "Copy", event: "copy" },
+      { text: "-" },
+      { text: "Paste", event: "paste" },
+      { text: "-" },
+      { text: "Clear", event: "clear-cell" },
+    ]);
+    editor.remove();
+  });
+
   it("follows worksheet hyperlinks with Ctrl+click", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const editor = new DocenWorkbook();
