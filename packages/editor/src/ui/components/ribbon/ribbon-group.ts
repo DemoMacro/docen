@@ -9,8 +9,10 @@ import {
 } from "@microsoft/fast-element";
 
 import { renderIcon } from "./command-helpers";
+import { ribbonLayoutStyles } from "./layout-styles";
 
 const styles = css`
+  ${ribbonLayoutStyles}
   :host {
     display: flex;
     flex-direction: column;
