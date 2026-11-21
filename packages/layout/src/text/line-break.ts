@@ -689,7 +689,11 @@ function candidateAfterHangingSpaces(
   const fragments = materializeRichInlineLineRange(group.prepared, range).fragments;
   const whitespacePx = trailingWhitespaceAdvance(group, range);
   const containsPreservedSpace = fragments.some((fragment) => fragment.text.includes(" "));
-  if (whitespacePx === 0 && !containsPreservedSpace) return undefined;
+  const nextItem = group.items[range.end.itemIndex];
+  const nextStartsWithPreservedSpace = nextItem?.text.startsWith(" ") ?? false;
+  if (whitespacePx === 0 && !containsPreservedSpace && !nextStartsWithPreservedSpace) {
+    return undefined;
+  }
   // A range that already contains preserved whitespace may end before another
   // run whose fit would turn a prior space into a required separator. Probe
   // one font-sized lookahead; the visible-width check remains the gate.
@@ -698,6 +702,16 @@ function candidateAfterHangingSpaces(
   const candidate =
     layoutNextRichInlineLineRange(group.prepared, query + lookaheadPx, start) ?? undefined;
   if (candidate === undefined) return undefined;
+  if (nextStartsWithPreservedSpace) {
+    const rangeText = fragments.map((fragment) => fragment.text).join("");
+    const candidateText = materializeRichInlineLineRange(group.prepared, candidate)
+      .fragments.map((fragment) => fragment.text)
+      .join("");
+    const addedText = candidateText.startsWith(rangeText)
+      ? candidateText.slice(rangeText.length)
+      : "";
+    if (!addedText.trimStart()) return undefined;
+  }
 
   // Candidate width includes the spaces that will hang at its new end. Those
   // spaces are not visible, but the whitespace that caused the original break

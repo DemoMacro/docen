@@ -81,6 +81,18 @@ describe("packLines", () => {
     expect(textsOf(lines[1])).toBe("c");
   });
 
+  it("keeps a preserved space at the start of the next run when it fits", () => {
+    const firstText = "to";
+    const secondText = " make no more than fifty (50) additional copies of ";
+    const first = text(firstText, timesNewRoman);
+    const second = text(secondText, timesNewRoman);
+    const natural = measurer.widthOf(`${firstText}${secondText}`, timesNewRoman);
+    const trailingSpace = measurer.widthOf(" ", timesNewRoman);
+    const lines = pack([first, second], natural - trailingSpace + 0.1);
+    expect(lines).toHaveLength(1);
+    expect(textsOf(lines[0])).toBe(`${firstText}${secondText}`);
+  });
+
   it("hangs a line-final comma after the hanging-space re-query", () => {
     // At 44px, "aaa " ends the base greedy line because the required gap plus
     // "bb" is 48px. The re-query must treat that gap as required, while still
