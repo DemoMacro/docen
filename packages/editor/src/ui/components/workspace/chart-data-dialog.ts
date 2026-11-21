@@ -1,4 +1,3 @@
-import type { ChartSeriesData } from "@docen/docx";
 import type { CategoryPointOptions, ChartValue } from "@docen/pptx";
 import { FASTElement, css, customElement, html, observable, ref } from "@microsoft/fast-element";
 
@@ -62,6 +61,12 @@ const styles = css`
 
 type FluentTextInput = HTMLElement & { value: string };
 type FluentButton = HTMLElement & { textContent: string };
+type ChartDataSeries = NonNullable<ChartDataOptions["series"]>[number];
+type ValueSeries = Extract<ChartDataSeries, { values: unknown }>;
+
+function isValueSeries(series: ChartDataSeries): series is ValueSeries {
+  return "values" in series;
+}
 
 /** The grid edits plain labels — a cached rich category/series point
  *  degrades to its text. */
@@ -137,15 +142,22 @@ class DocenChartDataDialog extends FASTElement {
     const categories = chart?.categories ?? [];
     // The grid edits category series; scatter/bubble series (no values field)
     // don't show — their data lives in xValues/yValues/bubbleSize.
-    const series = (chart?.series ?? []).filter((s): s is ChartSeriesData => "values" in s);
+    const series = chart?.series ?? [];
     // A rich title keeps its layout/style through the command; the grid edits
     // only the flattened visible text.
     if (this.titleInput) this.titleInput.value = chart?.title ? chartTitleTextOf(chart.title) : "";
     this.#categories = categories.map(labelTextOf);
-    this.#series = series.map((s) => ({
-      name: labelTextOf(s.name ?? ""),
-      values: s.values.map(numberValueOf),
-    }));
+    this.#series = series.flatMap((series, sourceIndex) =>
+      isValueSeries(series)
+        ? [
+            {
+              sourceIndex,
+              name: labelTextOf(series.name ?? ""),
+              values: series.values.map(numberValueOf),
+            },
+          ]
+        : [],
+    );
     this.#render();
     this.dialogEl?.show();
   }
@@ -160,6 +172,7 @@ class DocenChartDataDialog extends FASTElement {
       title: this.titleInput?.value.trim() ?? "",
       categories: this.#categories.map((c) => c.trim()),
       series: this.#series.map((s, i) => ({
+        sourceIndex: s.sourceIndex,
         name: s.name.trim() || `Series ${i + 1}`,
         values: [...s.values],
       })),
@@ -171,7 +184,7 @@ class DocenChartDataDialog extends FASTElement {
   /** The live grid state — mutated through #collect (before a structural
    *  change) so the user's unsaved edits survive every re-render. */
   #categories: string[] = [];
-  #series: { name: string; values: (number | null)[] }[] = [];
+  #series: { sourceIndex?: number; name: string; values: (number | null)[] }[] = [];
 
   /** Read the inputs back into the live state. DOM order: the header name
    *  inputs first, then row-major data rows (one category followed by its
