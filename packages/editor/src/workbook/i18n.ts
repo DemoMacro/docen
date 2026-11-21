@@ -30,6 +30,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   Zoom: "缩放",
   Window: "窗口",
   Paste: "粘贴",
+  Delete: "删除",
   "Paste values": "粘贴值",
   "Paste formulas": "粘贴公式",
   Cut: "剪切",

@@ -632,6 +632,7 @@ const styles = css`
   }
   .canvas-surface {
     position: relative;
+    flex: 0 0 auto;
     min-width: 0;
     min-height: 0;
     outline: none;
