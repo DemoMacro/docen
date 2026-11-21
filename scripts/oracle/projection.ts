@@ -14,7 +14,7 @@ export interface ProjectionInput {
   bytes: Uint8Array;
 }
 
-export const PROJECTION_CACHE_VERSION = "45";
+export const PROJECTION_CACHE_VERSION = "48";
 
 export function projectionFingerprint(
   format: ProjectionInput["format"],

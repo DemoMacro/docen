@@ -197,11 +197,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 async function run(): Promise<void> {
   const args = process.argv.slice(2);
-  const generate = args.includes("--generate");
+  const generate = args.includes("--generate") || args.includes("--projection-only");
   const force = args.includes("--force");
   const strict = args.includes("--strict");
   const retryFailed = args.includes("--retry-failed");
   const existing = args.includes("--existing");
+  const projectionOnly = args.includes("--projection-only");
   const updateBaseline = args.includes("--update-baseline");
   const local = args.includes("--local");
   const only = stringArg(args, "--only");
@@ -247,7 +248,7 @@ async function run(): Promise<void> {
     validSources.push(source);
   }
 
-  if (validSources.length > 0) {
+  if (validSources.length > 0 && !projectionOnly) {
     for (const source of validSources) {
       const directory = path.join(OUTPUT_ROOT, source.id);
       const wordPath = path.join(directory, "word.pdf");
@@ -345,6 +346,44 @@ async function run(): Promise<void> {
             exportedPdfMetadata.get("wps") ?? new Map(),
           );
           if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) {
+            if (projectionOnly) {
+              if (projectionTask) {
+                try {
+                  const projection = await projectionTask;
+                  fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
+                  fs.writeFileSync(fingerprintPath, `${expectedFingerprint}\n`);
+                } catch (error) {
+                  const projectionError = error instanceof Error ? error.message : String(error);
+                  reports.push({
+                    id: source.id,
+                    source: path.relative(SOURCE_ROOT, source.path),
+                    format: source.format,
+                    decision: "fail",
+                    oracleAgreement: 0,
+                    wordVote: false,
+                    wpsVote: false,
+                    wordFailures: [`projection failed: ${projectionError}`],
+                    wpsFailures: [`projection failed: ${projectionError}`],
+                    corpusPackage: source.corpusPackage,
+                    projectionError,
+                  });
+                  continue;
+                }
+              }
+              reports.push({
+                id: source.id,
+                source: path.relative(SOURCE_ROOT, source.path),
+                format: source.format,
+                decision: "oracle-split",
+                oracleAgreement: 0,
+                wordVote: false,
+                wpsVote: false,
+                wordFailures: ["projection-only: cached oracle PDF unavailable"],
+                wpsFailures: ["projection-only: cached oracle PDF unavailable"],
+                corpusPackage: source.corpusPackage,
+              });
+              continue;
+            }
             if (hasMalformedExport([wordPath, wpsPath])) {
               reports.push({
                 id: source.id,
@@ -442,6 +481,14 @@ async function run(): Promise<void> {
   fs.mkdirSync(OUTPUT_ROOT, { recursive: true });
   fs.mkdirSync(path.dirname(reportPath), { recursive: true });
   fs.writeFileSync(reportPath, `${JSON.stringify({ reports }, null, 2)}\n`);
+  if (projectionOnly) {
+    const projected = reports.filter((report) => report.projectionError === undefined).length;
+    console.log(
+      `\nprojection-only diagnostic: ${projected} projected, ${reports.length - projected} projection failures`,
+    );
+    console.log(`oracle report: ${path.relative(ROOT_DIR, reportPath)}`);
+    return;
+  }
   const passed = reports.filter((report) => report.decision === "pass").length;
   const split = reports.filter((report) => report.decision === "oracle-split").length;
   const failed = reports.filter((report) => report.decision === "fail").length;
