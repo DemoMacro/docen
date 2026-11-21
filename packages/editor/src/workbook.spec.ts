@@ -803,18 +803,17 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
-  it("offers every formula registered by the formula engine", () => {
+  it("opens the function picker backed by the formula catalog", () => {
     const controls = workbookRibbonTabs()
       .flatMap((tab) => tab.groups)
       .flatMap((group) => group.controls)
       .flatMap((control) => (control.type === "layout" ? control.controls : [control]));
-    const menu = controls.find(
-      (control): control is Extract<typeof control, { type: "menu" }> =>
-        control.type === "menu" && control.event === "insert-function",
+    const insertFunction = controls.find(
+      (control): control is Extract<typeof control, { type: "button" }> =>
+        control.type === "button" && control.event === "open-formula-dialog",
     );
-    expect(menu?.items).toEqual(
-      formulaFunctions.map((entry) => ({ text: entry.name, value: entry.name })),
-    );
+    expect(insertFunction).toMatchObject({ type: "button", event: "open-formula-dialog" });
+    expect(formulaFunctions.length).toBeGreaterThan(600);
   });
 
   it("sorts selected worksheet rows while moving formulas with their rows", () => {

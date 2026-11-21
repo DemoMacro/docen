@@ -33,6 +33,7 @@ export { default as DocenNoteSettingsDialog } from "./note-settings-dialog";
 export { default as DocenLineNumbersDialog } from "./line-numbers-dialog";
 export { default as DocenPageNumberFormatDialog } from "./page-number-format-dialog";
 export { default as DocenFieldDialog } from "./field-dialog";
+export { default as DocenFormulaDialog } from "./formula-dialog";
 export { default as DocenChartDataDialog } from "./chart-data-dialog";
 export { default as DocenCompressPicturesDialog } from "./compress-pictures-dialog";
 export { default as DocenCrossReferenceDialog } from "./cross-reference-dialog";

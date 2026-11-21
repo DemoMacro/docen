@@ -1,12 +1,5 @@
-import { formulaFunctions } from "@office-open/formula";
-
-import type { RibbonControlOrLayout, RibbonMenuItem, RibbonTab } from "../ui";
+import type { RibbonControlOrLayout, RibbonTab } from "../ui";
 import { localizeWorkbookRibbon } from "./i18n";
-
-const FORMULA_MENU_ITEMS = formulaFunctions.map((entry): RibbonMenuItem => ({
-  text: entry.name,
-  value: entry.name,
-}));
 
 const row = (controls: readonly RibbonControlOrLayout[]) => ({
   type: "layout" as const,
@@ -349,12 +342,11 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         controls: [
           column([
             {
-              type: "menu",
-              event: "insert-function",
+              type: "button",
+              event: "open-formula-dialog",
               icon: "equation",
               label: "Insert function",
               size: "large",
-              items: FORMULA_MENU_ITEMS,
             },
             {
               type: "button",

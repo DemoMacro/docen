@@ -28,6 +28,7 @@ import "./ui/components/workspace/title-bar";
 import "./ui/components/workspace/document-area";
 import "./ui/components/workspace/command-search";
 import "./ui/components/workspace/find-replace-dialog";
+import "./ui/components/workspace/formula-dialog";
 import "./ui/components/workspace/link-dialog";
 import "./ui/components/workspace/task-pane";
 import "./ui/components/workspace/comments-pane";
@@ -749,6 +750,7 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.addEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.addEventListener("change", this.#onChange);
     this.shadowRoot?.addEventListener("find-replace:action", this.#onFindReplace);
+    this.shadowRoot?.addEventListener("formula:insert", this.#onFormulaInsert);
     this.shadowRoot?.addEventListener("link:ok", this.#onLinkOk);
     this.shadowRoot?.addEventListener("comment:create", this.#onCommentCreate);
     this.shadowRoot?.addEventListener("comment:select", this.#onCommentSelect);
@@ -803,6 +805,7 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.removeEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.removeEventListener("change", this.#onChange);
     this.shadowRoot?.removeEventListener("find-replace:action", this.#onFindReplace);
+    this.shadowRoot?.removeEventListener("formula:insert", this.#onFormulaInsert);
     this.shadowRoot?.removeEventListener("link:ok", this.#onLinkOk);
     this.shadowRoot?.removeEventListener("comment:create", this.#onCommentCreate);
     this.shadowRoot?.removeEventListener("comment:select", this.#onCommentSelect);
@@ -1021,6 +1024,9 @@ class DocenWorkbook extends FASTElement {
         break;
       case "insert-function":
         if (detail.value) this.#insertFunction(detail.value);
+        break;
+      case "open-formula-dialog":
+        this.#openFormulaDialog();
         break;
       case "insert-table":
         this.#insertTable();
@@ -1268,6 +1274,23 @@ class DocenWorkbook extends FASTElement {
     created.show?.();
   }
 
+  #openFormulaDialog(): void {
+    const root = this.shadowRoot;
+    if (!root) return;
+    const dialog = root.querySelector("docen-formula-dialog") as
+      | (HTMLElement & { show?: () => void })
+      | null;
+    if (dialog) {
+      dialog.show?.();
+      return;
+    }
+    const created = document.createElement("docen-formula-dialog") as HTMLElement & {
+      show?: () => void;
+    };
+    root.append(created);
+    created.show?.();
+  }
+
   #openLinkDialog(): void {
     const cell = this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column);
     const hyperlink = this.#hyperlinkOf(this.#selected);
@@ -1312,6 +1335,12 @@ class DocenWorkbook extends FASTElement {
       wholeWord: request.wholeWord === true,
       wildcard: request.wildcard === true,
     });
+  };
+
+  #onFormulaInsert = (event: Event): void => {
+    if (!(event instanceof CustomEvent)) return;
+    const name = (event.detail as { name?: unknown } | null)?.name;
+    if (typeof name === "string") this.#insertFunction(name);
   };
 
   #onLinkOk = (event: Event): void => {

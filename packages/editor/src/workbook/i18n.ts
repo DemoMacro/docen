@@ -100,6 +100,83 @@ const TEXTS: Readonly<Record<string, string>> = {
   "Unfreeze panes": "取消冻结窗格",
 };
 
+const FORMULA_DIALOG_TEXTS: Readonly<Record<string, string>> = {
+  "formulaDialog.title": "Insert Function",
+  "formulaDialog.search": "Search",
+  "formulaDialog.category": "Category",
+  "formulaDialog.all": "All functions",
+  "formulaDialog.noResults": "No matching functions",
+  "formulaDialog.resultCount": "Showing {shown} of {total}",
+  "formulaDialog.arguments": "Arguments: {min}–{max}",
+  "formulaDialog.external": "May require external data or host support",
+  "formulaDialog.insert": "Insert",
+  ...Object.fromEntries(
+    [
+      "cube",
+      "database",
+      "dateTime",
+      "dynamicArray",
+      "engineering",
+      "financial",
+      "information",
+      "lambda",
+      "logical",
+      "lookupReference",
+      "math",
+      "openFormula",
+      "other",
+      "statistical",
+      "text",
+    ].map((category) => [
+      `formulaDialog.category.${category}`,
+      {
+        cube: "Cube",
+        database: "Database",
+        dateTime: "Date & Time",
+        dynamicArray: "Dynamic Array",
+        engineering: "Engineering",
+        financial: "Financial",
+        information: "Information",
+        lambda: "Lambda",
+        logical: "Logical",
+        lookupReference: "Lookup & Reference",
+        math: "Math & Trigonometry",
+        openFormula: "OpenFormula",
+        other: "Other",
+        statistical: "Statistical",
+        text: "Text",
+      }[category]!,
+    ]),
+  ),
+};
+
+const FORMULA_DIALOG_ZH: Readonly<Record<string, string>> = {
+  "formulaDialog.title": "插入函数",
+  "formulaDialog.search": "搜索",
+  "formulaDialog.category": "类别",
+  "formulaDialog.all": "全部函数",
+  "formulaDialog.noResults": "没有匹配的函数",
+  "formulaDialog.resultCount": "显示 {shown} / {total}",
+  "formulaDialog.arguments": "参数：{min}–{max}",
+  "formulaDialog.external": "可能需要外部数据或宿主支持",
+  "formulaDialog.insert": "插入",
+  "formulaDialog.category.cube": "多维数据",
+  "formulaDialog.category.database": "数据库",
+  "formulaDialog.category.dateTime": "日期和时间",
+  "formulaDialog.category.dynamicArray": "动态数组",
+  "formulaDialog.category.engineering": "工程",
+  "formulaDialog.category.financial": "财务",
+  "formulaDialog.category.information": "信息",
+  "formulaDialog.category.lambda": "Lambda",
+  "formulaDialog.category.logical": "逻辑",
+  "formulaDialog.category.lookupReference": "查找和引用",
+  "formulaDialog.category.math": "数学和三角",
+  "formulaDialog.category.openFormula": "OpenFormula",
+  "formulaDialog.category.other": "其他",
+  "formulaDialog.category.statistical": "统计",
+  "formulaDialog.category.text": "文本",
+};
+
 const textKeys = Object.fromEntries(
   Object.keys(TEXTS).map((text) => [text, `xlsx.ribbon.text.${text}`]),
 );
@@ -109,16 +186,20 @@ registerTranslation({
   $name: "English",
   $dir: "ltr",
   translations: Object.fromEntries(
-    Object.keys(TEXTS).map((text) => [`xlsx.ribbon.text.${text}`, text]),
+    Object.entries({ ...TEXTS, ...FORMULA_DIALOG_TEXTS }).map(([text, value]) => [
+      text.startsWith("formulaDialog.") ? text : `xlsx.ribbon.text.${text}`,
+      value,
+    ]),
   ),
 });
 registerTranslation({
   languageTag: "zh-CN",
   $name: "中文（简体）",
   $dir: "ltr",
-  translations: Object.fromEntries(
-    Object.entries(TEXTS).map(([text, translation]) => [textKeys[text]!, translation]),
-  ),
+  translations: Object.fromEntries([
+    ...Object.entries(TEXTS).map(([text, translation]) => [textKeys[text]!, translation]),
+    ...Object.entries(FORMULA_DIALOG_ZH),
+  ]),
 });
 
 function localizeText(text: string): string {
