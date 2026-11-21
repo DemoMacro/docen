@@ -48,7 +48,14 @@ const CJK_LEGACY: WordFontMetric = {
   cjkLeading: true,
 };
 
-const TIMES_NEW_ROMAN: WordFontMetric = { upem: 2048, winAscent: 1825, winDescent: 443 };
+const TIMES_NEW_ROMAN: WordFontMetric = {
+  upem: 2048,
+  winAscent: 1825,
+  winDescent: 443,
+  // Word's Times New Roman line box includes the face's font-table leading;
+  // the ascent/descent pair alone underestimates single spacing.
+  wordRatio: 1.15,
+};
 const ARIAL: WordFontMetric = { upem: 2048, winAscent: 1854, winDescent: 434 };
 const COURIER_NEW: WordFontMetric = { upem: 2048, winAscent: 1705, winDescent: 615 };
 const CALIBRI: WordFontMetric = { upem: 2048, winAscent: 1950, winDescent: 550 };

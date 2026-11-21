@@ -20,6 +20,8 @@ import {
   computePageNumberOffsets,
   type FlowPage,
   type LaidOutBlock,
+  type LaidOutStackItem,
+  type ProjectedPageFurniture,
   type ProjectedPageNumbering,
 } from "@docen/layout";
 
@@ -27,9 +29,24 @@ import {
   evaluateField,
   instructionName,
   LIVE_FIELD_NAMES,
+  styleRefKey,
   type FieldContext,
   type FieldFrame,
+  type StyleRefValue,
 } from "./fields";
+
+interface FurnitureSlot {
+  stack: readonly LaidOutStackItem[];
+}
+
+interface PageFieldSection {
+  pageNumbering?: ProjectedPageNumbering;
+  furniture?: ProjectedPageFurniture;
+  furnitureLaid?: {
+    header: readonly (FurnitureSlot | undefined)[];
+    footer: readonly (FurnitureSlot | undefined)[];
+  };
+}
 
 /** One page slice of the pagination result handed to the resolver. */
 export interface PageFieldContext {
@@ -45,6 +62,8 @@ export interface PageFieldContext {
   sectionPages: number;
   /** The section's w:numFmt token (absent = decimal). */
   pageFormat?: string;
+  /** The current page's style text used by STYLEREF. */
+  styleRefs?: ReadonlyMap<string, StyleRefValue>;
 }
 
 export interface PageFieldResolution {
@@ -74,7 +93,11 @@ export function liveFieldResolver(
   if (showFieldCodes) return () => null;
   return (instruction, page) =>
     LIVE_FIELD_NAMES.has(instructionName(instruction))
-      ? evaluateField(instruction, { ...base, frame: frameOfPage(page) })
+      ? evaluateField(instruction, {
+          ...base,
+          frame: frameOfPage(page),
+          styleRefs: page.styleRefs,
+        })
       : null;
 }
 
@@ -95,7 +118,7 @@ export interface BoundedPageFieldResolution {
  *  is a single pass. */
 export function resolvePageFieldsBounded(
   pages: FlowPage[],
-  sections: readonly { pageNumbering?: ProjectedPageNumbering }[],
+  sections: readonly PageFieldSection[],
   sectionOfPage: number[],
   resolve: (instruction: string, page: PageFieldContext) => string | null | undefined,
   relayout: () => { pages: FlowPage[]; sectionOfPage: number[] },
@@ -124,7 +147,7 @@ export function resolvePageFieldsBounded(
  *  one (the atom keeps its cache). */
 export function resolvePageFields(
   pages: readonly FlowPage[],
-  sections: readonly { pageNumbering?: ProjectedPageNumbering }[],
+  sections: readonly PageFieldSection[],
   sectionOfPage: readonly number[],
   resolve: (instruction: string, page: PageFieldContext) => string | null | undefined,
 ): PageFieldResolution {
@@ -134,12 +157,67 @@ export function resolvePageFields(
     sectionPages.set(section, (sectionPages.get(section) ?? 0) + 1);
   const changed = new Set<number>();
   let textChanged = false;
+  let previousStyleRefs = new Map<string, StyleRefValue>();
+  const sharedFields = new Set<unknown>();
+
+  const addStyleText = (refs: Map<string, StyleRefValue>, block: LaidOutBlock): void => {
+    if (block.kind === "paragraph") {
+      for (const line of block.lines) {
+        for (const item of line.items) {
+          if (item.kind !== "text") continue;
+          const inline = block.inline[item.inlineIndex];
+          if (inline?.kind !== "text" || inline.synthetic === true || !item.text) continue;
+          for (const id of [block.styleId, inline.style.styleId]) {
+            if (!id) continue;
+            const key = styleRefKey(id);
+            const previous = refs.get(key);
+            refs.set(
+              key,
+              previous
+                ? { first: previous.first, last: item.text }
+                : { first: item.text, last: item.text },
+            );
+          }
+        }
+      }
+      return;
+    }
+    if (block.kind === "table") {
+      for (const row of block.rows)
+        for (const cell of row.cells) for (const item of cell.stack) addStyleText(refs, item.block);
+      return;
+    }
+    if (block.kind === "group") {
+      for (const item of block.children) addStyleText(refs, item.block);
+    }
+  };
+
+  const furnitureSlot = (
+    section: PageFieldSection,
+    pageIndex: number,
+    sectionIndex: number,
+  ): number => {
+    const furniture = section.furniture;
+    if (!furniture) return 0;
+    const firstPage = sectionOfPage.findIndex((value) => value === sectionIndex);
+    const localPage = firstPage < 0 ? 0 : pageIndex - firstPage;
+    if (localPage === 0 && furniture.titlePage) return 1;
+    if ((pageIndex + 1) % 2 === 0 && furniture.evenAndOddHeaders) return 2;
+    if (
+      (pageIndex + 1) % 2 === 1 &&
+      furniture.evenAndOddHeaders &&
+      (furniture.oddHeader !== undefined || furniture.oddFooter !== undefined)
+    )
+      return 3;
+    return 0;
+  };
 
   const visit = (
     block: LaidOutBlock,
     pageIndex: number,
     page: PageFieldContext,
     seen: Set<unknown>,
+    shared = false,
   ): void => {
     if (block.kind === "paragraph") {
       for (const line of block.lines) {
@@ -150,6 +228,20 @@ export function resolvePageFields(
           seen.add(inline);
           const value = resolve(inline.instruction, page);
           if (value == null) continue;
+          if (shared) {
+            if (!sharedFields.has(inline)) {
+              sharedFields.add(inline);
+              inline.resolvedByPage?.clear();
+              inline.resolved = undefined;
+            }
+            const resolvedByPage = inline.resolvedByPage ?? new Map<number, string>();
+            inline.resolvedByPage = resolvedByPage;
+            if (resolvedByPage.get(pageIndex) !== value) {
+              resolvedByPage.set(pageIndex, value);
+              changed.add(pageIndex);
+            }
+            continue;
+          }
           if (inline.resolved !== value) {
             inline.resolved = value;
             changed.add(pageIndex);
@@ -168,19 +260,34 @@ export function resolvePageFields(
     if (block.kind === "table") {
       for (const row of block.rows) {
         for (const cell of row.cells) {
-          for (const item of cell.stack) visit(item.block, pageIndex, page, seen);
+          for (const item of cell.stack) visit(item.block, pageIndex, page, seen, shared);
         }
       }
       return;
     }
     if (block.kind === "group") {
-      for (const item of block.children) visit(item.block, pageIndex, page, seen);
+      for (const item of block.children) visit(item.block, pageIndex, page, seen, shared);
     }
   };
 
   pages.forEach((page, pageIndex) => {
     const section = sectionOfPage[pageIndex] ?? 0;
-    const format = sections[section]?.pageNumbering?.format;
+    const sectionOptions = sections[section];
+    const format = sectionOptions?.pageNumbering?.format;
+    const pageStyleRefs = new Map<string, StyleRefValue>();
+    for (const item of page.items) addStyleText(pageStyleRefs, item.block);
+    const slot = furnitureSlot(sectionOptions ?? {}, pageIndex, section);
+    const furniture = sectionOptions?.furnitureLaid;
+    const furnitureStacks: readonly (readonly LaidOutStackItem[])[] = [
+      furniture?.header[slot]?.stack ?? furniture?.header[0]?.stack ?? [],
+      furniture?.footer[slot]?.stack ?? furniture?.footer[0]?.stack ?? [],
+    ];
+    const styleRefs = new Map(pageStyleRefs);
+    for (const [key, value] of previousStyleRefs) {
+      if (!styleRefs.has(key)) {
+        styleRefs.set(key, { first: value.last, last: value.last });
+      }
+    }
     const context: PageFieldContext = {
       pageIndex,
       pageNumber: pageIndex + 1 + (offsets[section] ?? 0),
@@ -188,10 +295,14 @@ export function resolvePageFields(
       section: section + 1,
       sectionPages: sectionPages.get(section) ?? 1,
       ...(format ? { pageFormat: format } : {}),
+      styleRefs,
     };
     const seen = new Set<unknown>();
     for (const item of page.items) visit(item.block, pageIndex, context, seen);
     for (const item of page.footnotes?.items ?? []) visit(item.block, pageIndex, context, seen);
+    for (const stack of furnitureStacks)
+      for (const item of stack) visit(item.block, pageIndex, context, seen, true);
+    previousStyleRefs = styleRefs;
   });
 
   return { changedPages: [...changed].sort((a, b) => a - b), textChanged };

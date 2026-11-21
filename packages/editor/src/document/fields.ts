@@ -164,6 +164,8 @@ export interface FieldContext {
   /** The rendered page frame (PAGE/NUMPAGES/SECTION/SECTIONPAGES/PAGEREF).
    *  Absent = no pagination at hand; page-dependent fields keep their cache. */
   frame?: FieldFrame;
+  /** Paragraph style identity → the first and last visible text on the page. */
+  styleRefs?: ReadonlyMap<string, StyleRefValue>;
 }
 
 /** One page slice of the pagination result, as the field evaluators read it. */
@@ -197,6 +199,12 @@ export interface FieldBookmark {
   /** The target's reading-order document position — the `\p` switch's
    *  above/below comparison. */
   pos?: number;
+}
+
+/** Text exposed by STYLEREF for a style on the current page. */
+export interface StyleRefValue {
+  first: string;
+  last: string;
 }
 
 /** A parsed instruction: the field name plus its positional arguments and
@@ -377,6 +385,7 @@ export const LIVE_FIELD_NAMES: ReadonlySet<string> = new Set([
   "NUMPAGES",
   "SECTION",
   "SECTIONPAGES",
+  "STYLEREF",
 ]);
 
 /** INFO <argument> aliases — the document-information names Word's INFO
@@ -461,6 +470,13 @@ function aboveBelow(ctx: FieldContext, bookmark: FieldBookmark): string | null {
   return bookmark.pos < ctx.selfPos ? terms.above : terms.below;
 }
 
+export function styleRefKey(value: string): string {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
 export const FIELD_EVALUATORS: Readonly<Record<string, FieldEvaluator>> = {
   PAGE: (_field, ctx) =>
     ctx.frame?.page != null ? formatNumber(ctx.frame.pageFormat, ctx.frame.page) : null,
@@ -471,6 +487,13 @@ export const FIELD_EVALUATORS: Readonly<Record<string, FieldEvaluator>> = {
     ctx.frame?.sectionPages != null
       ? formatNumber(ctx.frame.pageFormat, ctx.frame.sectionPages)
       : null,
+  STYLEREF: (field, ctx) => {
+    const name = field.args[0];
+    if (!name || !ctx.styleRefs) return null;
+    const value = ctx.styleRefs.get(styleRefKey(name));
+    if (!value) return null;
+    return "l" in field.switches ? value.last : value.first;
+  },
   DATE: (field, ctx) =>
     formatDate(ctx.now ?? new Date(), field.switches["@"] ?? DATE_PICTURES.DATE!),
   TIME: (field, ctx) =>

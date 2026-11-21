@@ -56,6 +56,14 @@ describe("structured oracle comparison", () => {
     expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
   });
 
+  it("ignores extractor-inserted spaces before commas", () => {
+    const oracle = pdf(0.1);
+    oracle.lines[0]!.text = "one , two , three ,";
+    const projection = pdf(0.1);
+    projection.lines[0]!.text = "one, two, three,";
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
+  });
+
   it("ignores extractor-inserted spaces inside a word", () => {
     const oracle = pdf(0.1);
     oracle.lines[0]!.text = "F ooter";

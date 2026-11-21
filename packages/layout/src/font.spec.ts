@@ -25,8 +25,9 @@ describe("word font metrics table", () => {
 
   it("substitutes metric-compatible LibreOffice faces", () => {
     expect(WORD_FONT_METRICS["liberation serif"]).toBe(WORD_FONT_METRICS["times new roman"]);
+    expect(wordLineRatio(WORD_FONT_METRICS["times new roman"]!)).toBe(1.15);
     expect(WORD_FONT_METRICS.carlito).toBe(WORD_FONT_METRICS.calibri);
-    expect(cssFamilyOf("Liberation Serif")).toBe('"Liberation Serif", "Times New Roman", serif');
+    expect(cssFamilyOf("Liberation Serif")).toBe('"Times New Roman", serif');
     expect(cssFamilyOf("Calibri")).toBe('"Calibri", serif');
   });
 

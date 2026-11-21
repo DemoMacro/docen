@@ -68,6 +68,13 @@ describe("evaluateField", () => {
     expect(evaluateField("NUMPAGES", ctx)).toBeNull();
     expect(evaluateField("SEQ 图 \\* ARABIC", ctx)).toBeNull();
   });
+
+  it("resolves STYLEREF using normalized style names and first/last text", () => {
+    const styleRefs = new Map([["mainindexentry", { first: "handbooks", last: "modicum" }]]);
+    expect(evaluateField('STYLEREF "Main Index Entry"', { ...ctx, styleRefs })).toBe("handbooks");
+    expect(evaluateField('STYLEREF "Main Index Entry" \\l', { ...ctx, styleRefs })).toBe("modicum");
+    expect(evaluateField("STYLEREF Missing", { ...ctx, styleRefs })).toBeNull();
+  });
 });
 
 describe("fieldRef", () => {

@@ -323,6 +323,11 @@ export function projectPageFurniture(
     themeColors: themeColorsOf(doc.theme?.colorScheme),
     listCounters: new Map(),
     openComments: new Set(),
+    defaultTabStopPx:
+      measureTwip(doc.settings?.defaultTabStop) != null &&
+      measureTwip(doc.settings?.defaultTabStop)! > 0
+        ? twipToPx(measureTwip(doc.settings?.defaultTabStop)!)
+        : undefined,
     // Word forbids footnote references in headers/footers — a fresh counter
     // keeps the furniture walk independent even if malformed input carries one.
     footnoteOrdinals: new Map(),

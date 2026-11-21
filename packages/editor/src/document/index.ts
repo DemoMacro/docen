@@ -2564,6 +2564,25 @@ class DocenDocument extends AddinHost<Editor> {
     return { sections: stageSections, background, flowSections, viewMode: mode, continuous };
   }
 
+  #refreshFurniture(projected: ProjectedFlowInputs): void {
+    const laidFurniture = layFurnitureSections(projected.sections, browserFontMetrics);
+    projected.sections.forEach((section, index) => {
+      section.furnitureLaid = laidFurniture[index];
+    });
+    projected.flowSections = projected.flowSections.map((flowSection, index) => {
+      const section = projected.sections[index]!;
+      return {
+        ...flowSection,
+        opts: {
+          ...flowSection.opts,
+          pageInsets: projected.continuous
+            ? undefined
+            : this.#pageInsets(section.flow, section.furniture, section.furnitureLaid),
+        },
+      };
+    });
+  }
+
   /** The layout half in one synchronous drain — the pagination walk over the
    *  projected flow inputs, plus the continuous views' page-height correction
    *  (the unbounded layout reports where the content ends; the host sizes the
@@ -2647,7 +2666,10 @@ class DocenDocument extends AddinHost<Editor> {
       projected.sections,
       laid.sectionOfPage,
       liveFieldResolver(this.#renderFieldBase(doc), this.#fieldCodes),
-      () => this.#laySections(projected),
+      () => {
+        this.#refreshFurniture(projected);
+        return this.#laySections(projected);
+      },
       FIELD_RESOLVE_PASSES,
     );
   }

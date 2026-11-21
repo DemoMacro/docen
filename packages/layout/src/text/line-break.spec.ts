@@ -12,6 +12,7 @@ const measurer = new TextMeasurer(fakeFontMetrics);
 // Synthetic world: latin grapheme = em/2, CJK = em, space = em/4 (16px em →
 // 8 / 16 / 4). All expected widths below are hand-derived from that.
 const latin: LayoutTextStyle = { family: "serif", sizePx: 16 };
+const timesNewRoman: LayoutTextStyle = { family: "Times New Roman", sizePx: 16 };
 const cjk: LayoutTextStyle = { family: { latin: "serif", eastAsia: "SimSun" }, sizePx: 16 };
 
 const text = (t: string, style: LayoutTextStyle = latin): LayoutInline => ({
@@ -154,6 +155,13 @@ describe("packLines", () => {
     // A genuinely overflowing run still wraps — the 4% bound holds.
     const over = pack([text("测试机关名称、下级行政管理部门测试人员名单", cjk)], 269);
     expect(over.length).toBeGreaterThan(1);
+  });
+
+  it("does not over-compress a Times New Roman line to fit its next whole word", () => {
+    const lines = pack([text("abcd ef", timesNewRoman)], 49);
+    expect(lines).toHaveLength(2);
+    expect(textsOf(lines[0])).toBe("abcd ");
+    expect(textsOf(lines[1])).toBe("ef");
   });
 
   it("shrinks only the first line by the first-line indent", () => {

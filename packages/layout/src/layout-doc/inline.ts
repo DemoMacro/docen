@@ -5,6 +5,8 @@ import type { LayoutDrawingLine, LayoutDrawingMember, LayoutDrawingShadow } from
 export interface LayoutTextStyle {
   family: string | FontSlots;
   sizePx: number;
+  /** Source character-style identity used by page-dependent STYLEREF fields. */
+  styleId?: string;
   /** Hidden text (w:vanish) — excluded from layout and paint. */
   hidden?: boolean;
   bold?: boolean;
@@ -115,6 +117,10 @@ export type LayoutInline =
        *  document (real page/section numbers) — paint prefers it over `text`.
        *  Absent = the field was not resolved this render (cached value shows). */
       resolved?: string;
+      /** Page-local live values for shared header/footer furniture. A single
+       *  laid furniture stack is painted on multiple pages, so those fields
+       *  cannot store one shared `resolved` value. */
+      resolvedByPage?: Map<number, string>;
       /** Ids of the comments whose range covers this atom (w:commentRangeStart
        *  /commentRangeEnd): the painter tints the text's box (sorted, unique).
        *  Pure paint metadata — measuring and wrapping ignore it. */
@@ -206,7 +212,7 @@ export interface LayoutMathPart {
 
 /** A text atom's painted label — the shared field-display contract the
  *  projection, the render resolve pass and the painter all read: the render
- *  pass's `resolved` value wins, then the live page-number value for the
+ *  pass's page-local or `resolved` value wins, then the live page-number value for the
  *  dynamic markers (furniture atoms the page flow never resolved), else the
  *  measured text (the cached result, or the instruction under Alt+F9 — code
  *  atoms carry neither `resolved` nor a marker). */
@@ -220,6 +226,7 @@ export function fieldLabelOf(
   measured: string,
 ): string {
   return (
+    inline.resolvedByPage?.get(page.pageIndex) ??
     inline.resolved ??
     (inline.field === "page"
       ? formatNumber(page.pageNumber?.fmt, page.pageIndex + 1 + (page.pageNumber?.offset ?? 0))

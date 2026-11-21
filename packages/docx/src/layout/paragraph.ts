@@ -342,8 +342,9 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   // Tab stops: twips from the content-box left edge → px from the TEXT-box
   // edge (the engine measures x from the left indent). "decimal" renders as
   // left for now; the exotic bar/clear/end kinds carry no box.
-  const tabStops: LayoutTabStop[] | undefined = Array.isArray(pPr.tabStops)
-    ? pPr.tabStops.flatMap((ts) => {
+  const tabStopValue = pick([pPr, chainPPr, docPPr], "tabStops");
+  const tabStops: LayoutTabStop[] | undefined = Array.isArray(tabStopValue)
+    ? tabStopValue.flatMap((ts) => {
         if (!isRecord(ts)) return [];
         const positionPx = measureTwip(ts.position);
         if (positionPx == null) return [];

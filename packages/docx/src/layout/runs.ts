@@ -233,6 +233,7 @@ export function projectRuns(
         toFamily(own.font, fontAttr(chainRPr.font) ?? fontAttr(docRPr.font), ctx.themeFonts) ??
         defRun.family,
       sizePx: ptToPx(effectiveSizePt),
+      ...(styleId ? { styleId } : {}),
       kerning: kerningEnabled(kerningThresholdPt, effectiveSizePt) ?? defRun.kerning,
       hidden: own.hidden ?? defRun.hidden,
       bold: own.bold ?? defRun.bold,

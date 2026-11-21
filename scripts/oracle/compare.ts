@@ -35,7 +35,8 @@ function normalizedText(value: string): string {
       // Repeated tab-leader glyphs are decoration, not document text.
       .replace(/[.\u00B7_-]{2,}/g, "")
       .replace(/\s*([-\u2010-\u2015/'’])\s*/g, "$1")
-      .replace(/\s+([.,;:!?)\]}”]+)$/, "$1")
+      .replace(/\s*([.,;:!?)]|[\]}”])\s*/g, "$1")
+      .replace(/\s*([→←])\s*/g, "$1")
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase()

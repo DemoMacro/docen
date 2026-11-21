@@ -215,6 +215,9 @@ export function familyOfSlot(family: string | FontSlots, isCjk: boolean): string
 const METRIC_FAMILY_REPLACEMENTS: Readonly<Record<string, string>> = {
   aptos: "Arial",
   "aptos display": "Arial",
+  "liberation serif": "Times New Roman",
+  "liberation sans": "Arial",
+  "liberation mono": "Courier New",
 };
 
 /** Metric-compatible fallbacks for faces Word substitutes by design. They

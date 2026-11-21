@@ -18,11 +18,12 @@ import { evaluateField, instructionName, LIVE_FIELD_NAMES } from "./fields";
 // numbering fields resolve at render; everything else keeps its cache.
 
 const style = { family: "serif", sizePx: 16 };
+type LayoutTextInline = Extract<LayoutInline, { kind: "text" }>;
 
 const fieldAtom = (
   instruction: string,
   extra: Partial<{ field: "page" | "numPages"; result: string; text: string }> = {},
-): LayoutInline => ({
+): LayoutTextInline => ({
   kind: "text",
   text: extra.text ?? "0",
   style,
@@ -30,7 +31,7 @@ const fieldAtom = (
   ...extra,
 });
 
-const cachedAtom = (text: string, instruction: string): LayoutInline => ({
+const cachedAtom = (text: string, instruction: string): LayoutTextInline => ({
   kind: "text",
   text,
   style,
@@ -38,11 +39,12 @@ const cachedAtom = (text: string, instruction: string): LayoutInline => ({
   result: text,
 });
 
-const para = (inline: LayoutInline[]): LaidOutParagraph => ({
+const para = (inline: LayoutInline[], styleId?: string): LaidOutParagraph => ({
   kind: "paragraph",
   heightPx: 20,
   beforePx: 0,
   afterPx: 0,
+  ...(styleId ? { styleId } : {}),
   inline,
   lines: [
     {
@@ -76,13 +78,20 @@ const resolve = (instruction: string, page: PageFieldContext): string | null => 
       sectionPages: page.sectionPages,
       ...(page.pageFormat ? { pageFormat: page.pageFormat } : {}),
     },
+    styleRefs: page.styleRefs,
   });
 };
 
 const PAGE = (result = "1") => fieldAtom("PAGE", { field: "page", result });
 const NUMPAGES = (result = "1") => fieldAtom("NUMPAGES", { field: "numPages", result });
 
-type AtomView = { kind?: string; text?: string; resolved?: string; field?: string };
+type AtomView = {
+  kind?: string;
+  text?: string;
+  resolved?: string;
+  resolvedByPage?: Map<number, string>;
+  field?: string;
+};
 
 const atomsOf = (page: FlowPage, index = 0): readonly AtomView[] => {
   const block = page.items[index]!.block;
@@ -189,6 +198,45 @@ describe("resolvePageFields", () => {
       return resolve(instruction, page);
     });
     expect(calls).toBe(1);
+  });
+
+  it("resolves STYLEREF in furniture from the current page", () => {
+    const first = para([{ kind: "text", text: "handbooks", style }], "MainIndexEntry");
+    const last = para([{ kind: "text", text: "modicum", style }], "MainIndexEntry");
+    const firstHeaderAtom = fieldAtom('STYLEREF "Main Index Entry"', { text: "cached" });
+    const headerAtom = fieldAtom('STYLEREF "Main Index Entry" \\l', { text: "cached" });
+    const header = para([firstHeaderAtom, headerAtom]);
+    const section = {
+      furniture: {
+        header: [],
+        titlePage: false,
+        evenAndOddHeaders: false,
+        headerDistancePx: 48,
+        footerDistancePx: 48,
+      },
+      furnitureLaid: {
+        header: [{ stack: [{ yPx: 0, block: header }], heightPx: 20 }],
+        footer: [],
+      },
+    };
+    const pages: FlowPage[] = [
+      {
+        items: [
+          { yPx: 0, block: first },
+          { yPx: 20, block: last },
+        ],
+      },
+      { items: [] },
+    ];
+
+    const outcome = resolvePageFields(pages, [section], [0, 0], resolve);
+
+    expect(headerAtom).toMatchObject({ text: "cached" });
+    expect(firstHeaderAtom.resolvedByPage?.get(0)).toBe("handbooks");
+    expect(firstHeaderAtom.resolvedByPage?.get(1)).toBe("modicum");
+    expect(headerAtom.resolvedByPage?.get(0)).toBe("modicum");
+    expect(headerAtom.resolvedByPage?.get(1)).toBe("modicum");
+    expect(outcome.textChanged).toBe(false);
   });
 });
 

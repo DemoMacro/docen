@@ -14,7 +14,7 @@ export interface ProjectionInput {
   bytes: Uint8Array;
 }
 
-export const PROJECTION_CACHE_VERSION = "13";
+export const PROJECTION_CACHE_VERSION = "45";
 
 export function projectionFingerprint(
   format: ProjectionInput["format"],
@@ -63,6 +63,7 @@ const IMPORT_MAP = {
     "@docen/core/paint": "/node_modules/@docen/core/dist/paint/index.mjs",
     "@docen/core/paint/chart": "/node_modules/@docen/core/dist/paint/chart.mjs",
     "@docen/docx/layout": "/node_modules/@docen/docx/dist/layout/index.mjs",
+    "@docen/editor/field-resolve": "/node_modules/@docen/editor/dist/document/field-resolve.mjs",
     "@docen/docx/core": "/node_modules/@docen/docx/dist/core.mjs",
     "@docen/layout": "/node_modules/@docen/layout/dist/index.mjs",
     "@docen/pretext": "/node_modules/@docen/pretext/dist/layout.mjs",
@@ -326,6 +327,8 @@ function collectLaidBlock(
         ...item,
         style: block.inline?.[item.inlineIndex]?.style,
         field: block.inline?.[item.inlineIndex]?.field,
+        resolved: block.inline?.[item.inlineIndex]?.resolved,
+        resolvedByPage: block.inline?.[item.inlineIndex]?.resolvedByPage,
       }];
     });
       if (textItems.length === 0) continue;
@@ -381,7 +384,7 @@ function collectLaidBlock(
             ? fields?.pageNumber ?? "0"
             : item.field === "numPages"
               ? fields?.pageCount ?? "0"
-              : item.text).join(""),
+              : item.resolvedByPage?.get(page - 1) ?? item.resolved ?? item.text).join(""),
           source,
           script !== undefined,
           bucketKey ?? Math.round(
@@ -878,36 +881,56 @@ async function docxFeatures(bytes) {
   const parser = await import("@office-open/docx");
   const layout = await import("@docen/layout");
   const docx = await import("@docen/docx/layout");
+  const fields = await import("@docen/editor/field-resolve");
   globalThis.__DOCEN_LAYOUT__ = layout;
   const parsed = await parser.parseDocument(bytes);
   const projected = docx.projectDocument(parsed);
   const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
-  const laidFurniture = layoutFurnitureSections(projected.sections, layout, measurer);
-  const flowSections = projected.sections.map((section, index) => ({
-    blocks: section.blocks,
-    ...(section.type ? { type: section.type } : {}),
-    opts: {
-      ...section.flow,
-      columns: section.columns,
-      footnoteDefinitions: section.footnoteDefinitions,
-      endnoteDefinitions: section.endnoteDefinitions,
-      ...(furnitureInsets(section, laidFurniture[index])
-        ? {
-            pageInsets: {
-              ...furnitureInsets(section, laidFurniture[index]),
-            },
-          }
-        : {}),
-    },
+  let laidFurniture = layoutFurnitureSections(projected.sections, layout, measurer);
+  const sections = projected.sections.map((section, index) => ({
+    ...section,
+    furnitureLaid: laidFurniture[index],
   }));
-  const laid = layout.layoutFlowSections(flowSections, measurer);
+  const flowSectionsOf = () =>
+    projected.sections.map((section, index) => ({
+      blocks: section.blocks,
+      ...(section.type ? { type: section.type } : {}),
+      opts: {
+        ...section.flow,
+        columns: section.columns,
+        footnoteDefinitions: section.footnoteDefinitions,
+        endnoteDefinitions: section.endnoteDefinitions,
+        ...(furnitureInsets(section, laidFurniture[index])
+          ? {
+              pageInsets: {
+                ...furnitureInsets(section, laidFurniture[index]),
+              },
+            }
+          : {}),
+      },
+    }));
+  let laid = layout.layoutFlowSections(flowSectionsOf(), measurer);
+  const resolved = fields.resolvePageFieldsBounded(
+    laid.pages,
+    sections,
+    laid.sectionOfPage,
+    fields.liveFieldResolver({}, false),
+    () => {
+      laidFurniture = layoutFurnitureSections(projected.sections, layout, measurer);
+      sections.forEach((section, index) => {
+        section.furnitureLaid = laidFurniture[index];
+      });
+      return layout.layoutFlowSections(flowSectionsOf(), measurer);
+    },
+  );
+  laid = resolved;
   const output = { pageCount: laid.pages.length, pages: [], lines: [], graphics: [] };
-  const pageOffsets = layout.computePageNumberOffsets(projected.sections, laid.sectionOfPage);
+  const pageOffsets = layout.computePageNumberOffsets(sections, laid.sectionOfPage);
   const formatNumber = layout.formatNumber;
   const pageNumberValue = (page, offset) => page + (offset ?? 0);
   laid.pages.forEach((page, index) => {
     const sectionIndex = laid.sectionOfPage[index] ?? 0;
-    const section = projected.sections[sectionIndex];
+    const section = sections[sectionIndex];
     const flow = layout.flowBoxForPage(section?.flow ?? {}, index);
     const width = flow.pageWidthPx ?? 794;
     const height = flow.pageHeightPx ?? 1123;

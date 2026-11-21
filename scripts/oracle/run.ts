@@ -83,6 +83,7 @@ function pdfCacheMatches(
   return paths.every(([outputPath, engine]) => {
     const metadataPath = `${outputPath}.json`;
     const fingerprintPath = `${outputPath}.fingerprint`;
+    if (fs.existsSync(`${outputPath}.failed`)) return false;
     if (!fs.existsSync(outputPath) || !fs.existsSync(metadataPath)) return false;
 
     try {
@@ -141,6 +142,7 @@ function hasMalformedExport(outputPaths: readonly string[]): boolean {
 
 function isCachedPdf(outputPath: string, engine: "word" | "wps"): boolean {
   const metadataPath = `${outputPath}.json`;
+  if (fs.existsSync(`${outputPath}.failed`)) return false;
   if (!fs.existsSync(outputPath) || !fs.existsSync(metadataPath)) return false;
   try {
     const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;

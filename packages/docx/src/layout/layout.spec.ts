@@ -315,6 +315,54 @@ describe("projectDocument style cascade", () => {
     expect(blocks[0]).toMatchObject({ defaultTabStopPx: 48 });
   });
 
+  it("inherits tab stops through the header paragraph style chain", () => {
+    const { furniture } = oneSection({
+      styles: {
+        ...styles,
+        paragraphStyles: [
+          ...(styles.paragraphStyles ?? []),
+          {
+            id: "HeaderandFooter",
+            name: "Header and Footer",
+            paragraph: {
+              tabStops: [
+                { position: 709, type: "clear" },
+                { position: 4819, type: "center" },
+                { position: 9638, type: "right" },
+              ],
+            },
+          },
+          { id: "Header", name: "Header", basedOn: "HeaderandFooter" },
+        ],
+      },
+      settings: { defaultTabStop: 709 },
+      sections: [
+        {
+          headers: {
+            default: [
+              {
+                paragraph: {
+                  style: "Header",
+                  children: [{ children: [{ tab: true }] }, { text: "right" }],
+                },
+              },
+            ],
+          },
+          children: [],
+        },
+      ],
+    });
+    expect(furniture.header?.[0]).toMatchObject({
+      kind: "paragraph",
+      tabStops: [
+        { positionPx: expect.closeTo(709 / 15), type: "left" },
+        { positionPx: expect.closeTo(4819 / 15), type: "center" },
+        { positionPx: expect.closeTo(9638 / 15), type: "right" },
+      ],
+      defaultTabStopPx: expect.closeTo(709 / 15),
+    });
+  });
+
   it("resolves 0.15 theme tokens from the parsed theme", () => {
     const themedStyles: StylesOptions = {
       ...styles,
