@@ -183,6 +183,47 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("preserves a secondary range when right-clicking one of its cells", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const root = editor.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    name.value = "A1:B2,D4";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    const fluentMenu = root
+      .querySelector("docen-context-menu")
+      ?.shadowRoot?.querySelector<HTMLElement>("fluent-menu");
+    expect(fluentMenu).toBeTruthy();
+    Object.assign(fluentMenu!, { openMenu: vi.fn() });
+
+    canvas.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+        clientX: 266,
+        clientY: 90,
+      }),
+    );
+
+    expect(name.value).toBe("A1:B2,D4");
+    editor.remove();
+  });
+
   it("follows worksheet hyperlinks with Ctrl+click", () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const editor = new DocenWorkbook();

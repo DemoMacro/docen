@@ -1023,6 +1023,7 @@ class DocenWorkbook extends FASTElement {
     const cell = header ? null : this.#cellAtPoint(event);
     const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
     if (!bounds) return;
+    const selections = [this.#selectionRange(), ...this.#additionalSelections];
     if (header?.kind === "corner") {
       this.#selected = { row: 1, column: 1 };
       this.#selectionAnchor = { row: bounds.rows, column: bounds.columns };
@@ -1034,16 +1035,34 @@ class DocenWorkbook extends FASTElement {
       };
       this.#additionalSelections = [];
     } else if (header?.kind === "row") {
-      this.#selected = { row: header.index, column: 1 };
-      this.#selectionAnchor = { row: header.index, column: bounds.columns };
-      this.#selectionOverride = null;
-      this.#additionalSelections = [];
+      const selected = selections.some(
+        (range) =>
+          range.startColumn === 1 &&
+          range.endColumn === bounds.columns &&
+          header.index >= range.startRow &&
+          header.index <= range.endRow,
+      );
+      if (!selected) {
+        this.#selected = { row: header.index, column: 1 };
+        this.#selectionAnchor = { row: header.index, column: bounds.columns };
+        this.#selectionOverride = null;
+        this.#additionalSelections = [];
+      }
     } else if (header?.kind === "column") {
-      this.#selected = { row: 1, column: header.index };
-      this.#selectionAnchor = { row: bounds.rows, column: header.index };
-      this.#selectionOverride = null;
-      this.#additionalSelections = [];
-    } else if (cell && !this.#contains(this.#selectionRange(), cell.row, cell.column)) {
+      const selected = selections.some(
+        (range) =>
+          range.startRow === 1 &&
+          range.endRow === bounds.rows &&
+          header.index >= range.startColumn &&
+          header.index <= range.endColumn,
+      );
+      if (!selected) {
+        this.#selected = { row: 1, column: header.index };
+        this.#selectionAnchor = { row: bounds.rows, column: header.index };
+        this.#selectionOverride = null;
+        this.#additionalSelections = [];
+      }
+    } else if (cell && !selections.some((range) => this.#contains(range, cell.row, cell.column))) {
       this.#selected = this.#selectionOf(cell);
       this.#selectionAnchor = { ...this.#selected };
       this.#selectionOverride = null;
