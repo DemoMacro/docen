@@ -164,6 +164,8 @@ export interface LaidOutParagraph {
   paragraphNumber?: string;
   /** The full formatted list number including ancestor levels. */
   paragraphNumberFull?: string;
+  /** The full list number with literal level text removed for STYLEREF \\t. */
+  paragraphNumberFullWithoutText?: string;
   /** Input contextual-spacing flag, mirrored for stacking callers. */
   contextualSpacing?: boolean;
   /** Spacing margins for the stacking caller: `beforePx` above, `afterPx`

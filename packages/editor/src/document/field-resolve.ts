@@ -94,6 +94,10 @@ export interface PageFieldContext {
   pageFormat?: string;
   /** The current page's style text used by STYLEREF. */
   styleRefs?: ReadonlyMap<string, StyleRefValue>;
+  /** The full list number of the paragraph containing the field. */
+  paragraphNumberFull?: string;
+  /** The same number with literal level text removed for STYLEREF \\t. */
+  paragraphNumberFullWithoutText?: string;
 }
 
 export interface PageFieldResolution {
@@ -127,6 +131,8 @@ export function liveFieldResolver(
           ...base,
           frame: frameOfPage(page),
           styleRefs: page.styleRefs,
+          currentParagraphNumberFull: page.paragraphNumberFull,
+          currentParagraphNumberFullWithoutText: page.paragraphNumberFullWithoutText,
         })
       : null;
 }
@@ -209,6 +215,7 @@ export function resolvePageFields(
         text: string,
         number: string | undefined,
         fullNumber: string | undefined,
+        fullNumberWithoutText: string | undefined,
       ): void => {
         for (const key of keysFor(styleId)) {
           const normalized = styleRefKey(key);
@@ -220,6 +227,10 @@ export function resolvePageFields(
             lastNumber: number ?? null,
             firstFullNumber: previous ? previous.firstFullNumber : (fullNumber ?? null),
             lastFullNumber: fullNumber ?? null,
+            firstFullNumberWithoutText: previous
+              ? previous.firstFullNumberWithoutText
+              : (fullNumberWithoutText ?? null),
+            lastFullNumberWithoutText: fullNumberWithoutText ?? null,
           });
         }
       };
@@ -235,6 +246,7 @@ export function resolvePageFields(
               item.text,
               id === block.styleId ? block.paragraphNumber : undefined,
               id === block.styleId ? block.paragraphNumberFull : undefined,
+              id === block.styleId ? block.paragraphNumberFullWithoutText : undefined,
             );
           }
         }
@@ -312,7 +324,16 @@ export function resolvePageFields(
             inline.resolvedByPage?.clear();
             inline.resolved = undefined;
           }
-          const value = resolve(inline.instruction, page);
+          const fieldPage = {
+            ...page,
+            ...(block.kind === "paragraph"
+              ? {
+                  paragraphNumberFull: block.paragraphNumberFull,
+                  paragraphNumberFullWithoutText: block.paragraphNumberFullWithoutText,
+                }
+              : {}),
+          };
+          const value = resolve(inline.instruction, fieldPage);
           if (value == null) continue;
           if (shared) {
             if (!sharedFields.has(inline)) {
@@ -377,6 +398,9 @@ export function resolvePageFields(
       if (text !== undefined) {
         const firstNumber = previous ? previous.lastNumber : following?.firstNumber;
         const firstFullNumber = previous ? previous.lastFullNumber : following?.firstFullNumber;
+        const firstFullNumberWithoutText = previous
+          ? previous.lastFullNumberWithoutText
+          : following?.firstFullNumberWithoutText;
         styleRefs.set(key, {
           first: text,
           last: text,
@@ -384,6 +408,8 @@ export function resolvePageFields(
           lastNumber: firstNumber,
           firstFullNumber,
           lastFullNumber: firstFullNumber,
+          firstFullNumberWithoutText,
+          lastFullNumberWithoutText: firstFullNumberWithoutText,
         });
       }
     }

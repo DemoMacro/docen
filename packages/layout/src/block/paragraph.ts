@@ -217,6 +217,7 @@ export function layoutParagraph(
     styleId: para.styleId,
     paragraphNumber: para.paragraphNumber,
     paragraphNumberFull: para.paragraphNumberFull,
+    paragraphNumberFullWithoutText: para.paragraphNumberFullWithoutText,
     contextualSpacing: para.contextualSpacing,
     heightPx,
     beforePx: isCollapsedContinuousEnd ? 0 : (para.spacing?.beforePx ?? 0),

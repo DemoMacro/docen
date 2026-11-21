@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { defaultInstruction, evaluateField, fieldRef, formatDate, instructionName } from "./fields";
+import {
+  defaultInstruction,
+  evaluateField,
+  fieldRef,
+  formatDate,
+  instructionName,
+  type StyleRefValue,
+} from "./fields";
 
 describe("formatDate", () => {
   // Fixed date: 2026-03-09 is a Monday; 14:05:09.
@@ -93,6 +100,77 @@ describe("evaluateField", () => {
     expect(evaluateField("STYLEREF Heading2 \\n", { ...ctx, styleRefs })).toBeNull();
     expect(evaluateField("STYLEREF Heading2 \\l \\n", { ...ctx, styleRefs })).toBe("b");
     expect(evaluateField("STYLEREF Heading2 \\l \\w", { ...ctx, styleRefs })).toBe("3.b");
+  });
+
+  it("resolves relative STYLEREF numbering from the containing paragraph", () => {
+    const styleRefs = new Map([
+      [
+        "heading2",
+        {
+          first: "Overview",
+          last: "Overview",
+          firstFullNumber: "4.5.2",
+          lastFullNumber: "4.5.2",
+        },
+      ],
+    ]);
+    const current = {
+      currentParagraphNumberFull: "4.3.1",
+      styleRefs,
+    };
+    expect(evaluateField("STYLEREF Heading2 \\r", { ...ctx, ...current })).toBe("5.2");
+    expect(evaluateField("STYLEREF Heading2 \\l \\r", { ...ctx, ...current })).toBe("5.2");
+    expect(
+      evaluateField("STYLEREF Heading2 \\r", {
+        ...ctx,
+        ...current,
+        currentParagraphNumberFull: "4:3/1",
+        styleRefs: new Map<string, StyleRefValue>([
+          [
+            "heading2",
+            {
+              first: "Overview",
+              last: "Overview",
+              firstFullNumber: "4:5/2",
+              lastFullNumber: "4:5/2",
+            },
+          ],
+        ]),
+      }),
+    ).toBe("5/2");
+    expect(evaluateField("STYLEREF Heading2 \\r", { ...ctx, styleRefs })).toBeNull();
+  });
+
+  it("removes literal list text for STYLEREF \\t", () => {
+    const styleRefs = new Map([
+      [
+        "heading2",
+        {
+          first: "Overview",
+          last: "Overview",
+          firstFullNumber: "Chapter 4.5.2",
+          lastFullNumber: "Chapter 4.5.2",
+          firstFullNumberWithoutText: "4.5.2",
+          lastFullNumberWithoutText: "4.5.2",
+        },
+      ],
+    ]);
+    expect(
+      evaluateField("STYLEREF Heading2 \\w \\t", {
+        ...ctx,
+        styleRefs,
+        currentParagraphNumberFull: "Chapter 4.3.1",
+        currentParagraphNumberFullWithoutText: "4.3.1",
+      }),
+    ).toBe("4.5.2");
+    expect(
+      evaluateField("STYLEREF Heading2 \\r \\t", {
+        ...ctx,
+        styleRefs,
+        currentParagraphNumberFull: "Chapter 4.3.1",
+        currentParagraphNumberFullWithoutText: "4.3.1",
+      }),
+    ).toBe("5.2");
   });
 });
 

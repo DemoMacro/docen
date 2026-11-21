@@ -62,6 +62,8 @@ export interface LayoutParagraph {
   paragraphNumber?: string;
   /** The full formatted list number including ancestor levels. */
   paragraphNumberFull?: string;
+  /** The full list number with literal level text removed for STYLEREF \\t. */
+  paragraphNumberFullWithoutText?: string;
   /** w:contextualSpacing: suppress before/after space against an adjacent
    *  paragraph with the same style identity. */
   contextualSpacing?: boolean;

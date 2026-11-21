@@ -43,7 +43,10 @@ const cachedAtom = (text: string, instruction: string): LayoutTextInline => ({
 const para = (
   inline: LayoutInline[],
   styleId?: string,
-  numbering: Pick<LaidOutParagraph, "paragraphNumber" | "paragraphNumberFull"> = {},
+  numbering: Pick<
+    LaidOutParagraph,
+    "paragraphNumber" | "paragraphNumberFull" | "paragraphNumberFullWithoutText"
+  > = {},
 ): LaidOutParagraph => ({
   kind: "paragraph",
   heightPx: 20,
@@ -85,6 +88,8 @@ const resolve = (instruction: string, page: PageFieldContext): string | null => 
       ...(page.pageFormat ? { pageFormat: page.pageFormat } : {}),
     },
     styleRefs: page.styleRefs,
+    currentParagraphNumberFull: page.paragraphNumberFull,
+    currentParagraphNumberFullWithoutText: page.paragraphNumberFullWithoutText,
   });
 };
 
@@ -301,6 +306,41 @@ describe("resolvePageFields", () => {
     expect(firstNumber.resolvedByPage?.get(0)).toBeUndefined();
     expect(lastNumber.resolvedByPage?.get(0)).toBe("b");
     expect(fullNumber.resolvedByPage?.get(0)).toBe("3.b");
+  });
+
+  it("passes the containing paragraph number to relative STYLEREF", () => {
+    const heading = para([{ kind: "text", text: "Target", style }], "Heading2", {
+      paragraphNumber: "2",
+      paragraphNumberFull: "4.5.2",
+      paragraphNumberFullWithoutText: "4.5.2",
+    });
+    const relative = fieldAtom("STYLEREF Heading2 \\r");
+    const current = para([relative], "BodyText", {
+      paragraphNumber: "1",
+      paragraphNumberFull: "4.3.1",
+      paragraphNumberFullWithoutText: "4.3.1",
+    });
+    const sections = [
+      {
+        furnitureLaid: { header: [], footer: [] },
+      },
+    ];
+
+    resolvePageFields(
+      [
+        {
+          items: [
+            { yPx: 0, block: heading },
+            { yPx: 20, block: current },
+          ],
+        },
+      ],
+      sections,
+      [0],
+      resolve,
+    );
+
+    expect(relative.resolved).toBe("5.2");
   });
 
   it("clears stale STYLEREF furniture results when no matching style remains", () => {

@@ -2021,6 +2021,40 @@ describe("projectDocument style cascade", () => {
     expect(markers).toEqual(["1.", "a)", "一、", "b)", "(I)", "2."]);
   });
 
+  it("projects STYLEREF numbering without literal level text", () => {
+    const { blocks } = oneSection({
+      numbering: {
+        abstractNumberings: [
+          {
+            reference: "L",
+            levels: [
+              { level: 0, format: "decimal", text: "Chapter %1." },
+              { level: 1, format: "decimal", text: "Section %1-%2." },
+            ],
+          },
+        ],
+      },
+      sections: [
+        {
+          children: [
+            { paragraph: { numbering: { reference: "L", level: 0 }, children: ["Chapter"] } },
+            { paragraph: { numbering: { reference: "L", level: 1 }, children: ["Section"] } },
+          ],
+        },
+      ],
+    });
+    const paragraphs = blocks.filter(
+      (block): block is Extract<(typeof blocks)[number], { kind: "paragraph" }> =>
+        block?.kind === "paragraph",
+    );
+
+    expect(paragraphs.map((block) => block.paragraphNumberFull)).toEqual([
+      "Chapter 1",
+      "Section 1-1",
+    ]);
+    expect(paragraphs.map((block) => block.paragraphNumberFullWithoutText)).toEqual(["1", "1-1"]);
+  });
+
   it("converts exact/atLeast line rules and twip indents to px", () => {
     const { blocks } = oneSection(
       doc([

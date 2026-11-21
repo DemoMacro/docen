@@ -405,6 +405,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     inline: LayoutInline[];
     number?: string;
     fullNumber?: string;
+    fullNumberWithoutText?: string;
   } = (() => {
     if (!level) return { inline: [], number: undefined, fullNumber: undefined };
     if (level.format === "bullet") {
@@ -417,10 +418,16 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
           : [],
         number: undefined,
         fullNumber: undefined,
+        fullNumberWithoutText: undefined,
       };
     }
     if (level.format === "none" || !numReference)
-      return { inline: [], number: undefined, fullNumber: undefined };
+      return {
+        inline: [],
+        number: undefined,
+        fullNumber: undefined,
+        fullNumberWithoutText: undefined,
+      };
     const counters = ctx.listCounters.get(numReference) ?? [];
     ctx.listCounters.set(numReference, counters);
     for (let index = 0; index < numLevelIndex; index += 1) {
@@ -432,11 +439,25 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     // own w:start (Word's first "10.1" proves the parent began at 10, not 1).
     const displayedCounter = (index: number): number =>
       counters[index] ?? levels?.[index]?.start ?? 1;
-    const marker = (level.text ?? "%1.").replace(/%([1-9])/g, (_, k: string) => {
+    const markerTemplate = level.text ?? "%1.";
+    const replaceLevel = (_: string, k: string): string => {
       const idx = Number(k) - 1;
       const lvl = levels?.[idx];
       return formatListNumber(lvl?.format ?? level.format, displayedCounter(idx));
-    });
+    };
+    const marker = markerTemplate.replace(/%([1-9])/g, replaceLevel);
+    let fullNumberWithoutText = "";
+    let literalEnd = 0;
+    for (const match of markerTemplate.matchAll(/%([1-9])/g)) {
+      const start = match.index ?? 0;
+      fullNumberWithoutText += markerTemplate
+        .slice(literalEnd, start)
+        .replace(/[^\p{P}\p{S}]+/gu, "");
+      fullNumberWithoutText += replaceLevel(match[0], match[1]!);
+      literalEnd = start + match[0].length;
+    }
+    fullNumberWithoutText += markerTemplate.slice(literalEnd).replace(/[^\p{P}\p{S}]+/gu, "");
+    fullNumberWithoutText = fullNumberWithoutText.trim();
     const suffix = level.suffix ?? "tab";
     const markerText = suffix === "space" ? `${marker} ` : marker;
     const markerInline: LayoutInline[] = [
@@ -447,6 +468,7 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
       inline: markerInline,
       number: formatListNumber(level.format, displayedCounter(numLevelIndex)),
       fullNumber: marker.replace(/[.。]+$/u, ""),
+      fullNumberWithoutText: fullNumberWithoutText.replace(/[.。]+$/u, ""),
     };
   })();
 
@@ -458,7 +480,11 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
     inline: marker.inline.length ? marker.inline.concat(inline) : inline,
     styleId,
     ...(marker.number
-      ? { paragraphNumber: marker.number, paragraphNumberFull: marker.fullNumber }
+      ? {
+          paragraphNumber: marker.number,
+          paragraphNumberFull: marker.fullNumber,
+          paragraphNumberFullWithoutText: marker.fullNumberWithoutText,
+        }
       : {}),
     contextualSpacing: pick([pPr, chainPPr], "contextualSpacing") === true,
     drawings: drawings.length > 0 ? drawings : undefined,

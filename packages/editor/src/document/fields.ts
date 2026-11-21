@@ -166,6 +166,10 @@ export interface FieldContext {
   frame?: FieldFrame;
   /** Paragraph style identity → the first and last visible text on the page. */
   styleRefs?: ReadonlyMap<string, StyleRefValue>;
+  /** The full list number of the paragraph containing the field. */
+  currentParagraphNumberFull?: string;
+  /** The same number with literal level text removed for STYLEREF \\t. */
+  currentParagraphNumberFullWithoutText?: string;
 }
 
 /** One page slice of the pagination result, as the field evaluators read it. */
@@ -209,6 +213,38 @@ export interface StyleRefValue {
   lastNumber?: string | null;
   firstFullNumber?: string | null;
   lastFullNumber?: string | null;
+  firstFullNumberWithoutText?: string | null;
+  lastFullNumberWithoutText?: string | null;
+}
+
+function relativeParagraphNumber(target: string, current: string): string {
+  const partsOf = (value: string): { text: string; start: number }[] => {
+    const parts: { text: string; start: number }[] = [];
+    for (const match of value.matchAll(/[^.。·:：;；\-–—/]+/gu)) {
+      parts.push({ text: match[0]!, start: match.index ?? 0 });
+    }
+    return parts;
+  };
+  const targetParts = partsOf(target);
+  const currentParts = partsOf(current);
+  let shared = 0;
+  while (shared < targetParts.length && shared < currentParts.length) {
+    if (targetParts[shared]!.text !== currentParts[shared]!.text) break;
+    shared += 1;
+  }
+  const start = targetParts[shared]?.start;
+  return (start == null ? target : target.slice(start)).replace(/[.。·:：;；\-–—/]+$/u, "").trim();
+}
+
+function fullStyleRefNumber(
+  value: StyleRefValue,
+  last: boolean,
+  stripText: boolean,
+): string | null | undefined {
+  if (stripText) {
+    return last ? value.lastFullNumberWithoutText : value.firstFullNumberWithoutText;
+  }
+  return last ? value.lastFullNumber : value.firstFullNumber;
 }
 
 /** A parsed instruction: the field name plus its positional arguments and
@@ -497,13 +533,23 @@ export const FIELD_EVALUATORS: Readonly<Record<string, FieldEvaluator>> = {
     const value = ctx.styleRefs.get(styleRefKey(name));
     if (!value) return null;
     const last = "l" in field.switches;
+    const stripText = "t" in field.switches;
     if ("n" in field.switches) {
       const number = last ? value.lastNumber : value.firstNumber;
       return number?.replace(/[.。]+$/u, "") ?? null;
     }
     if ("w" in field.switches) {
-      const number = last ? value.lastFullNumber : value.firstFullNumber;
+      const number = fullStyleRefNumber(value, last, stripText);
       return number?.replace(/[.。]+$/u, "") ?? null;
+    }
+    if ("r" in field.switches) {
+      const target = fullStyleRefNumber(value, last, stripText);
+      const current = stripText
+        ? ctx.currentParagraphNumberFullWithoutText
+        : ctx.currentParagraphNumberFull;
+      if (!target || !current) return null;
+      const relative = relativeParagraphNumber(target, current);
+      return relative || null;
     }
     return last ? value.last : value.first;
   },
