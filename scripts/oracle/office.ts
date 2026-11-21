@@ -16,11 +16,15 @@ const OFFICE_POWERSHELL_PATH = join(
   "powershell.exe",
 );
 
-function sanitizeOfficeExportError(error: unknown): string {
-  return String(error instanceof Error ? error.message : error).replace(
-    /[A-Za-z]:[\\/](?:[^\r\n"'|<>]*[^\r\n"'|<>\s.)])/g,
-    "<local-path>",
-  );
+export function sanitizeOfficeExportError(error: unknown): string {
+  return String(error instanceof Error ? error.message : error)
+    .replace(/["']([A-Za-z]:[\\/][^"']+)["']/g, "<local-path>")
+    .replace(/[A-Za-z]:[\\/].*?\.[A-Za-z0-9]{1,8}(?=[\s"'|<>)]|$)/g, "<local-path>")
+    .replace(/[A-Za-z]:[\\/][^\s"'|<>]+/g, "<local-path>");
+}
+
+function writeExportFailure(outputPath: string, error: unknown): void {
+  writeFileSync(`${outputPath}.failed`, `${sanitizeOfficeExportError(error)}\n`);
 }
 
 function isExportTimeout(error: unknown): error is ExecFileException {
@@ -166,10 +170,7 @@ export async function exportOfficePdfBatch(
       const results = parseExportResults(stdout);
       for (const result of results) {
         if (!result.ok || !result.name || !result.version || !result.path) {
-          writeFileSync(
-            `${result.outputPath}.failed`,
-            `${result.error ?? "office-export-failed"}\n`,
-          );
+          writeExportFailure(result.outputPath, result.error ?? "office-export-failed");
           continue;
         }
         metadataByOutput.set(
@@ -196,10 +197,7 @@ export async function exportOfficePdfBatch(
       const results = parseExportResults(partialStdout);
       for (const result of results) {
         if (!result.ok || !result.name || !result.version || !result.path) {
-          writeFileSync(
-            `${result.outputPath}.failed`,
-            `${result.error ?? "office-export-failed"}\n`,
-          );
+          writeExportFailure(result.outputPath, result.error ?? "office-export-failed");
           continue;
         }
         metadataByOutput.set(
