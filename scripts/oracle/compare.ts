@@ -56,7 +56,7 @@ function equivalentText(left: string, right: string): boolean {
   if (stripBullet(left) !== left || stripBullet(right) !== right) {
     if (semanticText(stripBullet(left)) === semanticText(stripBullet(right))) return true;
   }
-  return left.replace(/\s+/g, "") === right.replace(/\s+/g, "");
+  return semanticText(left).replace(/\s+/g, "") === semanticText(right).replace(/\s+/g, "");
 }
 
 function isBulletPrefixProjection(expected: string): boolean {

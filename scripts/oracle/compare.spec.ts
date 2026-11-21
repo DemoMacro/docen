@@ -72,6 +72,14 @@ describe("structured oracle comparison", () => {
     expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
   });
 
+  it("ignores extractor-inserted spaces around text with tab leaders", () => {
+    const oracle = pdf(0.1);
+    oracle.lines[0]!.text = "row fs ................................ 1";
+    const projection = pdf(0.1);
+    projection.lines[0]!.text = "row fs 1";
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
+  });
+
   it("ignores extractor-specific private-use glyph decorations", () => {
     const oracle = pdf(0.1);
     oracle.lines[0]!.text = "label";
