@@ -1,3 +1,4 @@
+import { formulaFunctions } from "@office-open/formula";
 import { generateWorkbook, parseWorkbook } from "@office-open/xlsx";
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
@@ -800,6 +801,20 @@ describe("DocenWorkbook", () => {
       .querySelector<HTMLInputElement>('[data-role="canvas"] input.editor')
       ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     editor.remove();
+  });
+
+  it("offers every formula registered by the formula engine", () => {
+    const controls = workbookRibbonTabs()
+      .flatMap((tab) => tab.groups)
+      .flatMap((group) => group.controls)
+      .flatMap((control) => (control.type === "layout" ? control.controls : [control]));
+    const menu = controls.find(
+      (control): control is Extract<typeof control, { type: "menu" }> =>
+        control.type === "menu" && control.event === "insert-function",
+    );
+    expect(menu?.items).toEqual(
+      formulaFunctions.map((entry) => ({ text: entry.name, value: entry.name })),
+    );
   });
 
   it("sorts selected worksheet rows while moving formulas with their rows", () => {

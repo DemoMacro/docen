@@ -1,7 +1,7 @@
 import { lineEndMembersOf, strokePropsOf } from "@docen/core/geometry";
 import { ptToPx } from "@docen/layout";
 import { attr, css, customElement, FASTElement, html } from "@microsoft/fast-element";
-import { shiftFormula as shiftOfficeFormula } from "@office-open/formula";
+import { formulaFunctions, shiftFormula as shiftOfficeFormula } from "@office-open/formula";
 import {
   columnToLetter,
   generateWorkbook,
@@ -68,6 +68,8 @@ const PICTURE_TYPES = new Map<string, PictureOptions["type"]>([
   ["image/gif", "gif"],
   ["image/webp", "webp"],
 ]);
+
+const FORMULA_FUNCTION_NAMES = new Set(formulaFunctions.map((entry) => entry.name));
 
 function readFileAsDataURL(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -3239,9 +3241,8 @@ class DocenWorkbook extends FASTElement {
   }
 
   #insertFunction(value: string): void {
-    const functions = new Set(["SUM", "AVERAGE", "COUNT", "MIN", "MAX"]);
     const name = value.trim().toUpperCase();
-    if (!functions.has(name)) return;
+    if (!FORMULA_FUNCTION_NAMES.has(name)) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     this.#startCellEdit(`=${name}(`);
   }
