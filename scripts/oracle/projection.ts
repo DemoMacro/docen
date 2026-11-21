@@ -135,7 +135,7 @@ function pushMarker(
   text,
   markerKind,
 ) {
-  const clean = text.replace(/\s+/g, " ").trim();
+  const clean = text.replace(/s+/g, " ").trim();
   if (!clean || width <= 0 || height <= 0) return;
   output.lines.push({
     page,
@@ -1251,8 +1251,8 @@ export class ProjectionRunner {
   }
 
   async read(input: ProjectionInput): Promise<StructuredPdf> {
+    let page: Page | undefined;
     try {
-      let page: Page;
       try {
         page = await this.browser.newPage();
       } catch (error) {
@@ -1303,6 +1303,8 @@ export class ProjectionRunner {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`projection error: ${input.path}: ${message}`);
+    } finally {
+      await page?.close().catch(() => {});
     }
   }
 
