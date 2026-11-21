@@ -3567,6 +3567,8 @@ class DocenWorkbook extends FASTElement {
     const sortedRows = [...sourceRows].sort((left, right) => {
       const leftValue = valueOf(left);
       const rightValue = valueOf(right);
+      if (leftValue === "" && rightValue !== "") return 1;
+      if (rightValue === "" && leftValue !== "") return -1;
       if (typeof leftValue === "number" && typeof rightValue === "number")
         return direction === "ascending" ? leftValue - rightValue : rightValue - leftValue;
       if (typeof leftValue === "number") return direction === "ascending" ? -1 : 1;

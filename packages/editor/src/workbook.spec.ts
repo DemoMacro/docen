@@ -1242,6 +1242,65 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("keeps blank cells after values in ascending and descending sorts", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Name" },
+                { reference: "B1", value: "Score" },
+              ],
+            },
+            {
+              rowNumber: 2,
+              cells: [
+                { reference: "A2", value: "Bob" },
+                { reference: "B2", value: 2 },
+              ],
+            },
+            { rowNumber: 3, cells: [{ reference: "A3", value: "No score" }] },
+            {
+              rowNumber: 4,
+              cells: [
+                { reference: "A4", value: "Ada" },
+                { reference: "B4", value: 1 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "B2";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+
+    for (const [direction, expected] of [
+      ["ascending", ["Ada", "Bob", "No score"]],
+      ["descending", ["Bob", "Ada", "No score"]],
+    ] as const) {
+      root.dispatchEvent(
+        new CustomEvent("command", { detail: { event: "sort", value: direction } }),
+      );
+      const rows = editor.getContent()?.worksheets?.[0]?.rows ?? [];
+      expect(
+        [2, 3, 4].map(
+          (rowNumber) =>
+            rows
+              .find((row) => row.rowNumber === rowNumber)
+              ?.cells?.find((cell) => cell.reference === `A${rowNumber}`)?.value,
+        ),
+      ).toEqual(expected);
+    }
+
+    editor.remove();
+  });
+
   it("keeps the drawing viewport bounded for cells at the sheet limits", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
