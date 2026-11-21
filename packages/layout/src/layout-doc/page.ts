@@ -17,10 +17,8 @@ export interface ProjectedFlowBox {
    *  margins, moving this content box without changing its width. */
   mirrorMargins?: boolean;
   linePitchPx?: number;
-  /** Section vertical alignment (w:vAlign) — only the shifted modes survive
-   *  the projection; Word's "both" (justified stretch) is unmodeled and
-   *  drops to top. */
-  verticalAlign?: "top" | "center" | "bottom";
+  /** Section vertical alignment (w:vAlign) for underfull pages. */
+  verticalAlign?: "top" | "center" | "both" | "bottom";
 }
 
 /** Page furniture (headers/footers) projected for painting: the block lists

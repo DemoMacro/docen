@@ -276,9 +276,10 @@ export function projectFlowBox(
     contentTopPx: top + (gutterAtTop ? gutter : 0),
     mirrorMargins: isOn(settings?.mirrorMargins) ? true : undefined,
     linePitchPx,
-    // Word's "both" (justified vertical stretch) is unmodeled — it flows as top.
     verticalAlign:
-      sp.verticalAlign === "center" || sp.verticalAlign === "bottom" ? sp.verticalAlign : undefined,
+      sp.verticalAlign === "center" || sp.verticalAlign === "both" || sp.verticalAlign === "bottom"
+        ? sp.verticalAlign
+        : undefined,
   };
 }
 

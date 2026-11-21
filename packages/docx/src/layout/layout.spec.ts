@@ -3737,6 +3737,10 @@ describe("projectFlowBox", () => {
     expect(flow.contentWidthPx).toBeCloseTo((11906 - 3600) / 15, 5);
   });
 
+  it("projects justified section alignment into vertical flow", () => {
+    expect(projectFlowBox({ verticalAlign: "both" }).verticalAlign).toBe("both");
+  });
+
   it("moves a top gutter into the vertical flow box", () => {
     const flow = projectFlowBox(
       {

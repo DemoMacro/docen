@@ -133,10 +133,8 @@ export interface FlowOptions {
    *  page reports its content bottom via {@link FlowPage.contentBottomPx}.
    *  `contentHeightPx` is ignored. */
   unbounded?: boolean;
-  /** Section vertical alignment (w:vAlign) — underfull pages shift their
-   *  content down (center) or to the bottom. Word's "both" (justified
-   *  stretch) is not modeled; the projection drops it to top. */
-  verticalAlign?: "top" | "center" | "bottom";
+  /** Section vertical alignment (w:vAlign) for underfull pages. */
+  verticalAlign?: "top" | "center" | "both" | "bottom";
   /** Body top for a continuous section sharing a physical page (px from the
    *  content-box top). Absent pages start at their furniture inset; later
    *  pages always restart at the inset. */
@@ -165,6 +163,25 @@ export function layoutFlow(
 function alignPageVertical(page: FlowPage, opts: FlowOptions): FlowPage {
   const mode = opts.verticalAlign;
   if (!mode || mode === "top" || opts.unbounded) return page;
+  if (mode === "both") {
+    const columns = new Map<number, FlowItem[]>();
+    for (const item of page.items) {
+      const column = item.xPx ?? 0;
+      const items = columns.get(column);
+      if (items) items.push(item);
+      else columns.set(column, [item]);
+    }
+    const bottomLimit = page.footnotes?.yPx ?? opts.contentHeightPx;
+    for (const items of columns.values()) {
+      if (items.length < 2) continue;
+      let contentBottom = 0;
+      for (const item of items)
+        contentBottom = Math.max(contentBottom, item.yPx + item.block.heightPx);
+      const gap = Math.max(0, bottomLimit - contentBottom) / (items.length - 1);
+      for (const [index, item] of items.entries()) item.yPx += gap * index;
+    }
+    return page;
+  }
   let ink = 0;
   for (const item of page.items) ink = Math.max(ink, item.yPx + item.block.heightPx);
   const offset = mode === "center" ? (opts.contentHeightPx - ink) / 2 : opts.contentHeightPx - ink;
@@ -302,8 +319,18 @@ export function* layoutSectionsIncremental(
       effectiveSection.type === "continuous" &&
       canShareContinuousPage(previousPage, effectiveSection, previousSection?.opts ?? section.opts);
     const startYPx = shared ? continuousStartPx(previousPage!) : undefined;
+    const previousOptions = previousSection?.opts ?? section.opts;
+    const nextSection = sections[sectionIndex + 1];
+    const sharesPageWithContinuousNeighbor =
+      (effectiveSection.type === "continuous" &&
+        sameContinuousPageBox(previousOptions, effectiveSection.opts)) ||
+      (nextSection?.type === "continuous" &&
+        sameContinuousPageBox(effectiveSection.opts, nextSection.opts));
     const opts: FlowOptions = {
       ...effectiveSection.opts,
+      ...(effectiveSection.opts.verticalAlign === "both" && sharesPageWithContinuousNeighbor
+        ? { verticalAlign: "top" }
+        : {}),
       pageOffset,
       ...(startYPx == null ? {} : { startYPx }),
     };

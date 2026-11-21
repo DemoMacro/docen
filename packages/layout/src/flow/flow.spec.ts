@@ -62,6 +62,46 @@ describe("layoutFlow", () => {
     expect(pages[0].items[2].yPx).toBe(40);
   });
 
+  it("justifies underfull pages by distributing space between blocks", () => {
+    const pages = layoutFlow(
+      [para(1), para(1), para(1)],
+      { contentWidthPx: 300, contentHeightPx: 100, verticalAlign: "both" },
+      measurer,
+    );
+
+    expect(pages[0].items.map((item) => item.yPx)).toEqual([0, 40, 80]);
+  });
+
+  it("does not stretch a single block or a full page", () => {
+    const single = layoutFlow(
+      [para(1)],
+      { contentWidthPx: 300, contentHeightPx: 100, verticalAlign: "both" },
+      measurer,
+    );
+    const full = layoutFlow(
+      [para(1), para(1), para(1), para(1), para(1)],
+      { contentWidthPx: 300, contentHeightPx: 100, verticalAlign: "both" },
+      measurer,
+    );
+
+    expect(single[0].items[0]!.yPx).toBe(0);
+    expect(full[0].items.map((item) => item.yPx)).toEqual([0, 20, 40, 60, 80]);
+  });
+
+  it("does not justify across a continuous section boundary", () => {
+    const options = { contentWidthPx: 300, contentHeightPx: 100, verticalAlign: "both" as const };
+    const result = layoutFlowSections(
+      [
+        { blocks: [para(1)], opts: options },
+        { blocks: [para(1)], opts: options, type: "continuous" },
+      ],
+      measurer,
+    );
+
+    expect(result.pages).toHaveLength(1);
+    expect(result.pages[0]!.items.map((item) => item.yPx)).toEqual([0, 20]);
+  });
+
   it("splits a paragraph at line boundaries across pages", () => {
     // 9 lines of 20px in a 100px page: page 1 gets 5 lines, page 2 the rest.
     const pages = flow([para(9)], 100);
