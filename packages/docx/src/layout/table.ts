@@ -159,11 +159,7 @@ function projectCell(
     fill,
     verticalAlign:
       c.verticalAlign === "center" || c.verticalAlign === "bottom" ? c.verticalAlign : undefined,
-    blocks: c.children.flatMap((child) => {
-      const projected = projectChild(child, ctx);
-      if (projected == null) return [];
-      return Array.isArray(projected) ? projected : [projected];
-    }),
+    blocks: [],
   };
 }
 
@@ -242,7 +238,20 @@ function collectHorizontalSpans(rows: { cells: unknown[] }[]): Map<TableCellOpti
   return spans;
 }
 
-export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable {
+interface ProjectedTableCell {
+  source: TableCellOptions;
+  target: LayoutCell;
+}
+
+interface ProjectedTableFrame {
+  cells: ProjectedTableCell[];
+  cellIndex: number;
+  childIndex: number;
+  context: ProjectContext;
+  table: LayoutTable;
+}
+
+function projectTableFrame(t: TableOptions, ctx: ProjectContext): ProjectedTableFrame {
   const cellContext = t.style
     ? { ...ctx, tableStyleParagraph: mergeTableStyleParagraph(ctx.styles?.tableStyles, t.style) }
     : ctx;
@@ -252,6 +261,7 @@ export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable 
   const rowSpans = collectRowSpans(expandedRows);
   const horizontalSpans = collectHorizontalSpans(expandedRows);
   const rows: LayoutTable["rows"] = [];
+  const projectedCells: ProjectedTableCell[] = [];
   for (const row of expandedRows) {
     const trHeight: Rec = isRecord(row.height) ? row.height : {};
     const heightValue = measureTwip(trHeight.value);
@@ -262,18 +272,21 @@ export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable 
             px: twipToPx(heightValue),
           }
         : undefined;
+    const cells = row.cells
+      .filter((cell) => cell.verticalMerge !== "continue")
+      .filter((cell) => cell.horizontalMerge !== "continue" || horizontalSpans.has(cell))
+      .map((cell) => {
+        const target = projectCell(
+          cell,
+          cellContext,
+          rowSpans.get(cell),
+          horizontalSpans.get(cell) ?? cell.columnSpan,
+        );
+        projectedCells.push({ source: cell, target });
+        return target;
+      });
     rows.push({
-      cells: row.cells
-        .filter((cell) => cell.verticalMerge !== "continue")
-        .filter((cell) => cell.horizontalMerge !== "continue" || horizontalSpans.has(cell))
-        .map((cell) =>
-          projectCell(
-            cell,
-            cellContext,
-            rowSpans.get(cell),
-            horizontalSpans.get(cell) ?? cell.columnSpan,
-          ),
-        ),
+      cells,
       height,
       tableHeader: row.tableHeader || undefined,
       cantSplit: row.cantSplit || undefined,
@@ -294,19 +307,59 @@ export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable 
       : measureTwip(indentRaw);
   const indentPx = indentTwips ? twipToPx(indentTwips) : undefined;
   return {
-    kind: "table",
-    width: toTableWidth(t.width),
-    layout: t.layout,
-    align:
-      alignment === "center"
-        ? "center"
-        : alignment === "right" || alignment === "end"
-          ? "right"
-          : undefined,
-    indentPx,
-    columnWidthsPx: columnWidthsPx && columnWidthsPx.length > 0 ? columnWidthsPx : undefined,
-    cellInsets: toCellInsets(t.margins) ?? WORD_DEFAULT_CELL_INSETS,
-    borders: toTableBorders(t.borders, styleTable, ctx.themeColors),
-    rows,
+    cells: projectedCells,
+    cellIndex: 0,
+    childIndex: 0,
+    context: cellContext,
+    table: {
+      kind: "table",
+      width: toTableWidth(t.width),
+      layout: t.layout,
+      align:
+        alignment === "center"
+          ? "center"
+          : alignment === "right" || alignment === "end"
+            ? "right"
+            : undefined,
+      indentPx,
+      columnWidthsPx: columnWidthsPx && columnWidthsPx.length > 0 ? columnWidthsPx : undefined,
+      cellInsets: toCellInsets(t.margins) ?? WORD_DEFAULT_CELL_INSETS,
+      borders: toTableBorders(t.borders, styleTable, ctx.themeColors),
+      rows,
+    },
   };
+}
+
+export function projectTable(t: TableOptions, ctx: ProjectContext): LayoutTable {
+  const root = projectTableFrame(t, ctx);
+  const pending = [root];
+
+  while (pending.length > 0) {
+    const frame = pending[pending.length - 1]!;
+    if (frame.cellIndex >= frame.cells.length) {
+      pending.pop();
+      continue;
+    }
+
+    const { source, target } = frame.cells[frame.cellIndex]!;
+    if (frame.childIndex >= source.children.length) {
+      frame.cellIndex++;
+      frame.childIndex = 0;
+      continue;
+    }
+
+    const child = source.children[frame.childIndex++]!;
+    if ("table" in child) {
+      const nested = projectTableFrame(child.table, frame.context);
+      target.blocks.push(nested.table);
+      pending.push(nested);
+      continue;
+    }
+
+    const projected = projectChild(child, frame.context);
+    if (Array.isArray(projected)) target.blocks.push(...projected);
+    else if (projected) target.blocks.push(projected);
+  }
+
+  return root.table;
 }

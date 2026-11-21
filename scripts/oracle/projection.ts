@@ -190,21 +190,42 @@ function collectLaidStack(
   rowKey,
   columnKey,
 ) {
-  for (const item of stack) {
-    collectLaidBlock(
-      item.block,
+  const pending = [];
+  for (let index = stack.length - 1; index >= 0; index--) {
+    const item = stack[index];
+    pending.push({
+      block: item.block,
       output,
       page,
       width,
       height,
-      originX + (item.xPx ?? 0),
-      originY + item.yPx,
+      originX: originX + (item.xPx ?? 0),
+      originY: originY + item.yPx,
       fields,
       measurer,
       source,
       bucketKey,
       rowKey,
       columnKey,
+    });
+  }
+  while (pending.length > 0) {
+    const task = pending.pop();
+    collectLaidBlock(
+      task.block,
+      task.output,
+      task.page,
+      task.width,
+      task.height,
+      task.originX,
+      task.originY,
+      task.fields,
+      task.measurer,
+      task.source,
+      task.bucketKey,
+      task.rowKey,
+      task.columnKey,
+      pending,
     );
   }
 }
@@ -264,6 +285,7 @@ function collectLaidBlock(
   bucketKey,
   rowKey,
   columnKey,
+  pending = [],
 ) {
   if (block.kind === "pageBreak") {
     pushMarker(
@@ -439,6 +461,7 @@ function collectLaidBlock(
     const columnCount = block.columnWidthsPx.length;
     for (const row of block.rows) rowY.push(rowY.at(-1) + row.heightPx);
     const occupied = block.rows.map(() => []);
+    const cellTasks = [];
     block.rows.forEach((row, rowIndex) => {
       let col = 0;
       for (const cell of row.cells) {
@@ -452,42 +475,51 @@ function collectLaidBlock(
         const cellX = originX + colX[col] + (cell.insets?.left ?? 0);
         const cellY = originY + rowY[rowIndex] + (cell.insets?.top ?? 0) +
           (cell.contentOffsetYPx ?? 0);
-        collectLaidStack(
-          cell.stack,
-          output,
-          page,
-          width,
-          height,
-          cellX,
-          cellY,
-          fields,
-          measurer,
-          "table",
-          Math.round((cellX * 8 + cellY) * 4),
-          rowIndex,
-          columnKey,
-        );
+        for (let itemIndex = 0; itemIndex < cell.stack.length; itemIndex++) {
+          const item = cell.stack[itemIndex];
+          cellTasks.push({
+            block: item.block,
+            output,
+            page,
+            width,
+            height,
+            originX: cellX + (item.xPx ?? 0),
+            originY: cellY + item.yPx,
+            fields,
+            measurer,
+            source: "table",
+            bucketKey: Math.round((cellX * 8 + cellY) * 4),
+            rowKey: rowIndex,
+            columnKey,
+          });
+        }
         col += colspan;
       }
     });
+    for (let index = cellTasks.length - 1; index >= 0; index--) {
+      pending.push(cellTasks[index]);
+    }
     return;
   }
   if (block.kind === "group") {
-    collectLaidStack(
-      block.children,
-      output,
-      page,
-      width,
-      height,
-      originX,
-      originY,
-      fields,
-      measurer,
-      source,
-      bucketKey,
-      rowKey,
-      columnKey,
-    );
+    for (let index = block.children.length - 1; index >= 0; index--) {
+      const item = block.children[index];
+      pending.push({
+        block: item.block,
+        output,
+        page,
+        width,
+        height,
+        originX: originX + (item.xPx ?? 0),
+        originY: originY + item.yPx,
+        fields,
+        measurer,
+        source,
+        bucketKey,
+        rowKey,
+        columnKey,
+      });
+    }
   }
 }
 

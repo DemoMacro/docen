@@ -12,6 +12,7 @@ import type {
   SectionPropertiesOptions,
   StylesOptions,
   TableCellOptions,
+  TableOptions,
   VerticalPositionOptions,
 } from "@office-open/docx";
 import { generateDocumentSync, parseDocumentSync } from "@office-open/docx";
@@ -2317,6 +2318,28 @@ describe("projectDocument style cascade", () => {
 });
 
 describe("projectDocument blocks", () => {
+  it("projects deeply nested tables without overflowing the call stack", () => {
+    let nested: TableOptions = {
+      rows: [{ cells: [{ children: [{ paragraph: { children: ["leaf"] } }] }] }],
+    };
+    for (let level = 0; level < 5000; level++) {
+      nested = {
+        rows: [{ cells: [{ children: [{ table: nested }] }] }],
+      };
+    }
+
+    const { blocks } = oneSection(doc([{ table: nested }]));
+    let current = blocks[0];
+    let depth = 0;
+    while (current?.kind === "table") {
+      const child = current.rows[0]?.cells[0]?.blocks[0];
+      current = child;
+      depth++;
+    }
+    expect(depth).toBe(5001);
+    expect(current?.kind).toBe("paragraph");
+  });
+
   it("splits a paragraph at run-level page breaks into pageBreak blocks", () => {
     const { blocks } = oneSection(
       doc([

@@ -4,12 +4,19 @@
 // `after` count into its height), and adjacent siblings collapse at the
 // max of after/before.
 
-import type { LayoutBlock, LayoutBlockContext, LayoutFloatZone } from "../layout-doc";
+import type { LayoutBlock, LayoutBlockContext, LayoutFloatZone, LayoutTable } from "../layout-doc";
 import { wrapEffectsOf } from "../layout-doc";
-import type { LaidOutBlock, LaidOutStackItem } from "../layout-result";
+import type { LaidOutBlock, LaidOutStackItem, LaidOutTable } from "../layout-result";
 import type { TextMeasurer } from "../text/measure";
 import { layoutParagraph } from "./paragraph";
 import { layoutTable } from "./table";
+
+type TableLayoutResolver = (
+  table: LayoutTable,
+  width: number,
+  ctx: LayoutBlockContext | undefined,
+  measurer: TextMeasurer,
+) => LaidOutTable;
 
 /** Lay out any block at `width` (the container's content width). */
 export function layoutBlock(
@@ -18,13 +25,25 @@ export function layoutBlock(
   ctx: LayoutBlockContext | undefined,
   measurer: TextMeasurer,
 ): LaidOutBlock {
+  return layoutBlockWithResolver(block, width, ctx, measurer);
+}
+
+function layoutBlockWithResolver(
+  block: LayoutBlock,
+  width: number,
+  ctx: LayoutBlockContext | undefined,
+  measurer: TextMeasurer,
+  resolveTable?: TableLayoutResolver,
+): LaidOutBlock {
   switch (block.kind) {
     case "paragraph":
       return layoutParagraph(block, width, ctx, measurer);
     case "table":
-      return layoutTable(block, width, ctx, measurer);
+      return resolveTable
+        ? resolveTable(block, width, ctx, measurer)
+        : layoutTable(block, width, ctx, measurer);
     case "group": {
-      const stacked = stackBlocks(block.blocks, width, ctx, measurer);
+      const stacked = stackBlocksWithResolver(block.blocks, width, ctx, measurer, resolveTable);
       return { kind: "group", heightPx: stacked.heightPx, children: stacked.stack };
     }
     case "placeholder":
@@ -54,6 +73,16 @@ export function stackBlocks(
   ctx: LayoutBlockContext | undefined,
   measurer: TextMeasurer,
 ): StackedBlocks {
+  return stackBlocksWithResolver(blocks, width, ctx, measurer);
+}
+
+export function stackBlocksWithResolver(
+  blocks: readonly LayoutBlock[],
+  width: number,
+  ctx: LayoutBlockContext | undefined,
+  measurer: TextMeasurer,
+  resolveTable?: TableLayoutResolver,
+): StackedBlocks {
   const stack: LaidOutStackItem[] = [];
   let heightPx = 0;
   let prevAfter = 0;
@@ -72,7 +101,7 @@ export function stackBlocks(
     const blockCtx: LayoutBlockContext | undefined = cellZones
       ? { ...ctx, floatZones: cellZones, startY: heightPx, wrapPage: undefined }
       : ctx;
-    const out = layoutBlock(block, width, blockCtx, measurer);
+    const out = layoutBlockWithResolver(block, width, blockCtx, measurer, resolveTable);
     const before = out.kind === "paragraph" ? out.beforePx : 0;
     const after = out.kind === "paragraph" ? out.afterPx : 0;
     // One stack rule everywhere (body flow and table cells alike, the BFC

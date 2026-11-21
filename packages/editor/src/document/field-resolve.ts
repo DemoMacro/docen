@@ -205,61 +205,74 @@ export function resolvePageFields(
   const sharedFields = new Set<unknown>();
 
   const addStyleText = (refs: Map<string, StyleRefValue>, block: LaidOutBlock): void => {
-    if (block.kind === "paragraph") {
-      const keysFor = (styleId: string): string[] => [
-        styleId,
-        ...(styleAliases.get(styleId) ?? []),
-      ];
-      const setStyleText = (
-        styleId: string,
-        text: string,
-        number: string | undefined,
-        fullNumber: string | undefined,
-        fullNumberWithoutText: string | undefined,
-      ): void => {
-        for (const key of keysFor(styleId)) {
-          const normalized = styleRefKey(key);
-          const previous = refs.get(normalized);
-          refs.set(normalized, {
-            first: previous?.first ?? text,
-            last: text,
-            firstNumber: previous ? previous.firstNumber : (number ?? null),
-            lastNumber: number ?? null,
-            firstFullNumber: previous ? previous.firstFullNumber : (fullNumber ?? null),
-            lastFullNumber: fullNumber ?? null,
-            firstFullNumberWithoutText: previous
-              ? previous.firstFullNumberWithoutText
-              : (fullNumberWithoutText ?? null),
-            lastFullNumberWithoutText: fullNumberWithoutText ?? null,
-          });
-        }
-      };
-      for (const line of block.lines) {
-        for (const item of line.items) {
-          if (item.kind !== "text") continue;
-          const inline = block.inline[item.inlineIndex];
-          if (inline?.kind !== "text" || inline.synthetic === true || !item.text) continue;
-          for (const id of [block.styleId, inline.style.styleId]) {
-            if (!id) continue;
-            setStyleText(
-              id,
-              item.text,
-              id === block.styleId ? block.paragraphNumber : undefined,
-              id === block.styleId ? block.paragraphNumberFull : undefined,
-              id === block.styleId ? block.paragraphNumberFullWithoutText : undefined,
-            );
+    const pending: LaidOutBlock[] = [block];
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      if (current.kind === "paragraph") {
+        const keysFor = (styleId: string): string[] => [
+          styleId,
+          ...(styleAliases.get(styleId) ?? []),
+        ];
+        const setStyleText = (
+          styleId: string,
+          text: string,
+          number: string | undefined,
+          fullNumber: string | undefined,
+          fullNumberWithoutText: string | undefined,
+        ): void => {
+          for (const key of keysFor(styleId)) {
+            const normalized = styleRefKey(key);
+            const previous = refs.get(normalized);
+            refs.set(normalized, {
+              first: previous?.first ?? text,
+              last: text,
+              firstNumber: previous ? previous.firstNumber : (number ?? null),
+              lastNumber: number ?? null,
+              firstFullNumber: previous ? previous.firstFullNumber : (fullNumber ?? null),
+              lastFullNumber: fullNumber ?? null,
+              firstFullNumberWithoutText: previous
+                ? previous.firstFullNumberWithoutText
+                : (fullNumberWithoutText ?? null),
+              lastFullNumberWithoutText: fullNumberWithoutText ?? null,
+            });
+          }
+        };
+        for (const line of current.lines) {
+          for (const item of line.items) {
+            if (item.kind !== "text") continue;
+            const inline = current.inline[item.inlineIndex];
+            if (inline?.kind !== "text" || inline.synthetic === true || !item.text) continue;
+            for (const id of [current.styleId, inline.style.styleId]) {
+              if (!id) continue;
+              setStyleText(
+                id,
+                item.text,
+                id === current.styleId ? current.paragraphNumber : undefined,
+                id === current.styleId ? current.paragraphNumberFull : undefined,
+                id === current.styleId ? current.paragraphNumberFullWithoutText : undefined,
+              );
+            }
           }
         }
+        continue;
       }
-      return;
-    }
-    if (block.kind === "table") {
-      for (const row of block.rows)
-        for (const cell of row.cells) for (const item of cell.stack) addStyleText(refs, item.block);
-      return;
-    }
-    if (block.kind === "group") {
-      for (const item of block.children) addStyleText(refs, item.block);
+      if (current.kind === "table") {
+        for (let rowIndex = current.rows.length - 1; rowIndex >= 0; rowIndex--) {
+          const row = current.rows[rowIndex]!;
+          for (let cellIndex = row.cells.length - 1; cellIndex >= 0; cellIndex--) {
+            const cell = row.cells[cellIndex]!;
+            for (let itemIndex = cell.stack.length - 1; itemIndex >= 0; itemIndex--) {
+              pending.push(cell.stack[itemIndex]!.block);
+            }
+          }
+        }
+        continue;
+      }
+      if (current.kind === "group") {
+        for (let index = current.children.length - 1; index >= 0; index--) {
+          pending.push(current.children[index]!.block);
+        }
+      }
     }
   };
 
@@ -305,75 +318,81 @@ export function resolvePageFields(
     seen: Set<unknown>,
     shared = false,
   ): void => {
-    if (block.kind === "paragraph") {
-      for (const line of block.lines) {
-        for (const item of line.items) {
-          const inline = block.inline[item.inlineIndex];
-          if (!inline || inline.kind !== "text" || !inline.instruction || seen.has(inline))
-            continue;
-          seen.add(inline);
-          if (
-            shared &&
-            instructionName(inline.instruction) === "STYLEREF" &&
-            !sharedFields.has(inline)
-          ) {
-            sharedFields.add(inline);
-            for (const resolvedPage of inline.resolvedByPage?.keys() ?? []) {
-              if (resolvedPage < pages.length) changed.add(resolvedPage);
-            }
-            inline.resolvedByPage?.clear();
-            inline.resolved = undefined;
-          }
-          const fieldPage = {
-            ...page,
-            ...(block.kind === "paragraph"
-              ? {
-                  paragraphNumberFull: block.paragraphNumberFull,
-                  paragraphNumberFullWithoutText: block.paragraphNumberFullWithoutText,
-                }
-              : {}),
-          };
-          const value = resolve(inline.instruction, fieldPage);
-          if (value == null) continue;
-          if (shared) {
-            if (!sharedFields.has(inline)) {
+    const pending: LaidOutBlock[] = [block];
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      if (current.kind === "paragraph") {
+        for (const line of current.lines) {
+          for (const item of line.items) {
+            const inline = current.inline[item.inlineIndex];
+            if (!inline || inline.kind !== "text" || !inline.instruction || seen.has(inline))
+              continue;
+            seen.add(inline);
+            if (
+              shared &&
+              instructionName(inline.instruction) === "STYLEREF" &&
+              !sharedFields.has(inline)
+            ) {
               sharedFields.add(inline);
+              for (const resolvedPage of inline.resolvedByPage?.keys() ?? []) {
+                if (resolvedPage < pages.length) changed.add(resolvedPage);
+              }
               inline.resolvedByPage?.clear();
               inline.resolved = undefined;
             }
-            const resolvedByPage = inline.resolvedByPage ?? new Map<number, string>();
-            inline.resolvedByPage = resolvedByPage;
-            if (resolvedByPage.get(pageIndex) !== value) {
-              resolvedByPage.set(pageIndex, value);
+            const fieldPage = {
+              ...page,
+              paragraphNumberFull: current.paragraphNumberFull,
+              paragraphNumberFullWithoutText: current.paragraphNumberFullWithoutText,
+            };
+            const value = resolve(inline.instruction, fieldPage);
+            if (value == null) continue;
+            if (shared) {
+              if (!sharedFields.has(inline)) {
+                sharedFields.add(inline);
+                inline.resolvedByPage?.clear();
+                inline.resolved = undefined;
+              }
+              const resolvedByPage = inline.resolvedByPage ?? new Map<number, string>();
+              inline.resolvedByPage = resolvedByPage;
+              if (resolvedByPage.get(pageIndex) !== value) {
+                resolvedByPage.set(pageIndex, value);
+                changed.add(pageIndex);
+              }
+              continue;
+            }
+            if (inline.resolved !== value) {
+              inline.resolved = value;
               changed.add(pageIndex);
             }
-            continue;
-          }
-          if (inline.resolved !== value) {
-            inline.resolved = value;
-            changed.add(pageIndex);
-          }
-          // Dynamic page numbers keep their measuring placeholder — their
-          // value depends on the pagination a rewrite would move.
-          if (inline.field == null && inline.text !== value) {
-            inline.text = value;
-            textChanged = true;
-            changed.add(pageIndex);
+            // Dynamic page numbers keep their measuring placeholder — their
+            // value depends on the pagination a rewrite would move.
+            if (inline.field == null && inline.text !== value) {
+              inline.text = value;
+              textChanged = true;
+              changed.add(pageIndex);
+            }
           }
         }
+        continue;
       }
-      return;
-    }
-    if (block.kind === "table") {
-      for (const row of block.rows) {
-        for (const cell of row.cells) {
-          for (const item of cell.stack) visit(item.block, pageIndex, page, seen, shared);
+      if (current.kind === "table") {
+        for (let rowIndex = current.rows.length - 1; rowIndex >= 0; rowIndex--) {
+          const row = current.rows[rowIndex]!;
+          for (let cellIndex = row.cells.length - 1; cellIndex >= 0; cellIndex--) {
+            const cell = row.cells[cellIndex]!;
+            for (let itemIndex = cell.stack.length - 1; itemIndex >= 0; itemIndex--) {
+              pending.push(cell.stack[itemIndex]!.block);
+            }
+          }
+        }
+        continue;
+      }
+      if (current.kind === "group") {
+        for (let index = current.children.length - 1; index >= 0; index--) {
+          pending.push(current.children[index]!.block);
         }
       }
-      return;
-    }
-    if (block.kind === "group") {
-      for (const item of block.children) visit(item.block, pageIndex, page, seen, shared);
     }
   };
 

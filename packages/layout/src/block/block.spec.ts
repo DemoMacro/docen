@@ -879,4 +879,29 @@ describe("layoutTable autofit", () => {
     if (block.kind !== "paragraph") throw new Error("expected paragraph");
     expect(block.lines).toHaveLength(1);
   });
+
+  it("lays out deeply nested tables without overflowing the call stack", () => {
+    let nested: LayoutTable = {
+      kind: "table",
+      columnWidthsPx: [100],
+      rows: [{ cells: [{ blocks: [cellPara("leaf")] }] }],
+    };
+    for (let level = 0; level < 5000; level++) {
+      nested = {
+        kind: "table",
+        columnWidthsPx: [100],
+        rows: [{ cells: [{ blocks: [nested] }] }],
+      };
+    }
+
+    const laid = layoutBlock(nested, 100, undefined, measurer);
+    let current = laid;
+    let depth = 0;
+    while (current?.kind === "table") {
+      current = current.rows[0]?.cells[0]?.stack[0]?.block;
+      depth++;
+    }
+    expect(depth).toBe(5001);
+    expect(current.kind).toBe("paragraph");
+  });
 });

@@ -18,7 +18,23 @@ import type {
 import type { LaidOutCell, LaidOutTable } from "../layout-result";
 import { minWidthOfInline } from "../text/line-break";
 import type { TextMeasurer } from "../text/measure";
-import { stackBlocks } from "./block";
+import { stackBlocksWithResolver } from "./block";
+
+type TableLayoutResolver = (
+  table: LayoutTable,
+  width: number,
+  ctx: LayoutBlockContext | undefined,
+  measurer: TextMeasurer,
+) => LaidOutTable;
+
+interface TableLayoutTask {
+  table: LayoutTable;
+  width: number;
+  context: LayoutBlockContext | undefined;
+  key: string;
+}
+
+const ITERATIVE_TABLE_DEPTH = 64;
 
 /** Lay out a table at its container's content width. */
 export function layoutTable(
@@ -26,6 +42,19 @@ export function layoutTable(
   containerWidth: number,
   ctx: LayoutBlockContext | undefined,
   measurer: TextMeasurer,
+): LaidOutTable {
+  if (nestedTableDepth(table) > ITERATIVE_TABLE_DEPTH) {
+    return layoutDeepTableTree(table, containerWidth, ctx, measurer);
+  }
+  return layoutTableWithResolver(table, containerWidth, ctx, measurer);
+}
+
+function layoutTableWithResolver(
+  table: LayoutTable,
+  containerWidth: number,
+  ctx: LayoutBlockContext | undefined,
+  measurer: TextMeasurer,
+  resolveTable?: TableLayoutResolver,
 ): LaidOutTable {
   const widthPx = tableWidthOf(table, containerWidth);
   // w:tblLayout autofit re-fits the columns to their content (and, for an
@@ -42,7 +71,7 @@ export function layoutTable(
     const availableWidth = page.pageWidthPx - page.contentLeftPx - left;
     if (availableWidth > 0 && tableWidth > availableWidth) {
       const scale = availableWidth / tableWidth;
-      return layoutTable(
+      return layoutTableWithResolver(
         {
           ...table,
           width: { type: "px", px: tableWidth * scale },
@@ -51,6 +80,7 @@ export function layoutTable(
         containerWidth,
         ctx,
         measurer,
+        resolveTable,
       );
     }
   }
@@ -127,7 +157,13 @@ export function layoutTable(
         cellWidth - hInsetPx - borderEdgePx(leftEdge) - borderEdgePx(rightEdge),
       );
 
-      const stacked = stackBlocks(cell.blocks, innerWidthPx, cellCtx, measurer);
+      const stacked = stackBlocksWithResolver(
+        cell.blocks,
+        innerWidthPx,
+        cellCtx,
+        measurer,
+        resolveTable,
+      );
       // Vertical overhead: top+bottom insets, plus only the MAX of the
       // top/bottom borders (adjacent rows share one line under collapse).
       const vOverheadPx =
@@ -199,6 +235,126 @@ export function layoutTable(
     borders: table.borders,
     rows,
   };
+}
+
+function nestedTableDepth(root: LayoutTable): number {
+  const pending: { block: LayoutBlock; depth: number }[] = [{ block: root, depth: 0 }];
+  let maximum = 0;
+  while (pending.length > 0) {
+    const { block, depth } = pending.pop()!;
+    if (block.kind === "group") {
+      for (const child of block.blocks) pending.push({ block: child, depth });
+      continue;
+    }
+    if (block.kind !== "table") continue;
+    const tableDepth = depth + 1;
+    maximum = Math.max(maximum, tableDepth);
+    for (const row of block.rows) {
+      for (const cell of row.cells) {
+        for (const child of cell.blocks) pending.push({ block: child, depth: tableDepth });
+      }
+    }
+  }
+  return maximum;
+}
+
+function tableLayoutKey(width: number, ctx: LayoutBlockContext | undefined): string {
+  const page = ctx?.wrapPage;
+  return JSON.stringify([
+    width,
+    ctx?.linePitchPx,
+    ctx?.onGrid,
+    ctx?.inTable,
+    ctx?.adjustLinesInTable,
+    page
+      ? [
+          page.flowZeroPx,
+          page.contentHeightPx,
+          page.contentWidthPx,
+          page.pageWidthPx,
+          page.pageHeightPx,
+          page.contentTopPx,
+          page.contentLeftPx,
+          page.columnLeftPx,
+        ]
+      : undefined,
+  ]);
+}
+
+function layoutDeepTableTree(
+  root: LayoutTable,
+  width: number,
+  ctx: LayoutBlockContext | undefined,
+  measurer: TextMeasurer,
+): LaidOutTable {
+  const tasks: TableLayoutTask[] = [];
+  const taskIndexes = new WeakMap<LayoutTable, Map<string, number>>();
+  const layouts = new WeakMap<LayoutTable, Map<string, LaidOutTable>>();
+
+  function enqueue(
+    table: LayoutTable,
+    containerWidth: number,
+    context: LayoutBlockContext | undefined,
+  ): void {
+    const key = tableLayoutKey(containerWidth, context);
+    let tableTasks = taskIndexes.get(table);
+    if (!tableTasks) {
+      tableTasks = new Map();
+      taskIndexes.set(table, tableTasks);
+    }
+    if (tableTasks.has(key)) return;
+    tableTasks.set(key, tasks.length);
+    tasks.push({ table, width: containerWidth, context, key });
+  }
+
+  enqueue(root, width, ctx);
+  const unresolved: LaidOutTable = {
+    kind: "table",
+    widthPx: 0,
+    columnWidthsPx: [],
+    heightPx: 0,
+    rows: [],
+  };
+
+  for (let index = 0; index < tasks.length; index++) {
+    const task = tasks[index]!;
+    layoutTableWithResolver(
+      task.table,
+      task.width,
+      task.context,
+      measurer,
+      (child, childWidth, childContext) => {
+        enqueue(child, childWidth, childContext);
+        return unresolved;
+      },
+    );
+  }
+
+  for (let index = tasks.length - 1; index >= 0; index--) {
+    const task = tasks[index]!;
+    const result = layoutTableWithResolver(
+      task.table,
+      task.width,
+      task.context,
+      measurer,
+      (child, childWidth, childContext) => {
+        const childKey = tableLayoutKey(childWidth, childContext);
+        const childLayout = layouts.get(child)?.get(childKey);
+        if (!childLayout) throw new Error("Nested table layout was not prepared");
+        return childLayout;
+      },
+    );
+    let tableLayouts = layouts.get(task.table);
+    if (!tableLayouts) {
+      tableLayouts = new Map();
+      layouts.set(task.table, tableLayouts);
+    }
+    tableLayouts.set(task.key, result);
+  }
+
+  const rootLayout = layouts.get(root)?.get(tableLayoutKey(width, ctx));
+  if (!rootLayout) throw new Error("Root table layout was not prepared");
+  return rootLayout;
 }
 
 /** Table content width: pct → percent of the container; px → as-is; absent →
