@@ -325,6 +325,36 @@ function shiftFormula(
   };
 }
 
+interface SortableDrawingAnchor {
+  anchorType?: string;
+  col: number;
+  row: number;
+  toCol?: number;
+  toRow?: number;
+}
+
+function remapDrawingRows<T extends SortableDrawingAnchor>(
+  drawings: T[] | undefined,
+  range: CellRange,
+  targetRows: ReadonlyMap<number, number>,
+): void {
+  for (const drawing of drawings ?? []) {
+    if (
+      drawing.anchorType === "absolute" ||
+      drawing.row < range.startRow ||
+      drawing.row > range.endRow ||
+      drawing.col < range.startColumn ||
+      drawing.col > range.endColumn
+    )
+      continue;
+    const targetRow = targetRows.get(drawing.row);
+    if (targetRow === undefined) continue;
+    const rowDelta = targetRow - drawing.row;
+    drawing.row = targetRow;
+    if (drawing.toRow !== undefined) drawing.toRow += rowDelta;
+  }
+}
+
 interface FormulaCacheSnapshot {
   cell: CellOptions;
   key: string;
@@ -3576,6 +3606,7 @@ class DocenWorkbook extends FASTElement {
       const result = leftValue.localeCompare(rightValue);
       return direction === "ascending" ? result : -result;
     });
+    const targetRows = new Map(sortedRows.map((row, index) => [row.rowNumber, dataStart + index]));
     const before = structuredClone(sheet);
     for (const [index, target] of sortedRows.entries()) {
       const targetRowNumber = dataStart + index;
@@ -3601,6 +3632,52 @@ class DocenWorkbook extends FASTElement {
       targetRow.cells = [...outside, ...moved];
       if (targetRow.cells.length === 0) delete targetRow.cells;
     }
+    const targetReference = (reference: string): string | undefined => {
+      const position = parseA1Cell(reference);
+      if (
+        !position ||
+        position.row < dataStart ||
+        position.row > selected.endRow ||
+        position.col < selected.startColumn ||
+        position.col > selected.endColumn
+      )
+        return undefined;
+      const row = targetRows.get(position.row);
+      return row === undefined ? undefined : this.#referenceOf(row, position.col);
+    };
+    sheet.hyperlinks = sheet.hyperlinks?.map((hyperlink) => {
+      const cell = targetReference(hyperlink.cell);
+      return cell ? { ...hyperlink, cell } : hyperlink;
+    });
+    sheet.comments = sheet.comments?.map((comment) => {
+      const cell = targetReference(comment.cell);
+      if (!cell) return comment;
+      const position = parseA1Cell(comment.cell)!;
+      const targetRow = targetRows.get(position.row)!;
+      const rowDelta = targetRow - position.row;
+      return {
+        ...comment,
+        cell,
+        ...(comment.anchor
+          ? {
+              anchor: {
+                ...comment.anchor,
+                from: { ...comment.anchor.from, row: comment.anchor.from.row + rowDelta },
+                to: { ...comment.anchor.to, row: comment.anchor.to.row + rowDelta },
+              },
+            }
+          : {}),
+      };
+    });
+    const drawingRange = { ...selected, startRow: dataStart };
+    remapDrawingRows(sheet.images, drawingRange, targetRows);
+    remapDrawingRows(sheet.charts, drawingRange, targetRows);
+    remapDrawingRows(sheet.chartExs, drawingRange, targetRows);
+    remapDrawingRows(sheet.smartArts, drawingRange, targetRows);
+    remapDrawingRows(sheet.shapes, drawingRange, targetRows);
+    remapDrawingRows(sheet.connectors, drawingRange, targetRows);
+    remapDrawingRows(sheet.groups, drawingRange, targetRows);
+    remapDrawingRows(sheet.contentParts, drawingRange, targetRows);
     sheet.rows?.sort(
       (left, right) =>
         (left.rowNumber ?? sheet.rows!.indexOf(left) + 1) -

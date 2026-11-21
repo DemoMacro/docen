@@ -1272,6 +1272,29 @@ describe("DocenWorkbook", () => {
               ],
             },
           ],
+          hyperlinks: [{ cell: "A2", url: "https://example.com/bob" }],
+          comments: [
+            {
+              cell: "A2",
+              author: "Author",
+              text: "Bob's note",
+              anchor: {
+                from: { col: 0, row: 1 },
+                to: { col: 2, row: 3 },
+              },
+            },
+          ],
+          images: [
+            {
+              type: "png",
+              data: "AA==",
+              col: 1,
+              row: 2,
+              anchorType: "twoCell",
+              toCol: 1,
+              toRow: 4,
+            },
+          ],
         },
       ],
     });
@@ -1296,6 +1319,14 @@ describe("DocenWorkbook", () => {
               ?.cells?.find((cell) => cell.reference === `A${rowNumber}`)?.value,
         ),
       ).toEqual(expected);
+      const sheet = editor.getContent()?.worksheets?.[0];
+      const bobRow = direction === "ascending" ? 3 : 2;
+      expect(sheet?.hyperlinks?.[0]?.cell).toBe(`A${bobRow}`);
+      expect(sheet?.comments?.[0]?.cell).toBe(`A${bobRow}`);
+      expect(sheet?.comments?.[0]?.anchor?.from.row).toBe(bobRow - 1);
+      expect(sheet?.comments?.[0]?.anchor?.to.row).toBe(bobRow + 1);
+      expect(sheet?.images?.[0]?.row, direction).toBe(bobRow);
+      expect(sheet?.images?.[0]?.toRow, direction).toBe(bobRow + 2);
     }
 
     editor.remove();
