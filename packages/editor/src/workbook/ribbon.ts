@@ -213,6 +213,25 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
           ]),
         ],
       },
+      {
+        id: "cells",
+        label: "Cells",
+        controls: [
+          {
+            type: "menu",
+            event: "axis-visibility",
+            icon: "table",
+            label: "Format",
+            size: "large",
+            items: [
+              { text: "Hide rows", value: "hide-rows" },
+              { text: "Unhide rows", value: "unhide-rows" },
+              { text: "Hide columns", value: "hide-columns" },
+              { text: "Unhide columns", value: "unhide-columns" },
+            ],
+          },
+        ],
+      },
     ],
   },
   {

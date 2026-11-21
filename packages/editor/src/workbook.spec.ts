@@ -1941,6 +1941,32 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("routes row visibility commands from the Home ribbon", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [{ rowNumber: 1, cells: [{ reference: "A1", value: "heading" }] }],
+        },
+      ],
+    });
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    name!.value = "A1:A1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    editor.shadowRoot?.querySelector("docen-ribbon")?.dispatchEvent(
+      new CustomEvent("command", {
+        bubbles: true,
+        composed: true,
+        detail: { event: "axis-visibility", value: "hide-rows" },
+      }),
+    );
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.hidden).toBe(true);
+    editor.remove();
+  });
+
   it("adds a worksheet without reusing an existing default name", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

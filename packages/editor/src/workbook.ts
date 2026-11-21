@@ -1114,6 +1114,12 @@ class DocenWorkbook extends FASTElement {
       case "unhide-axis":
         if (this.#contextAxis) this.#setAxisHidden(this.#contextAxis, false);
         break;
+      case "axis-visibility":
+        if (detail.value === "hide-rows") this.#setAxisHidden("row", true);
+        else if (detail.value === "unhide-rows") this.#setAxisHidden("row", false);
+        else if (detail.value === "hide-columns") this.#setAxisHidden("column", true);
+        else if (detail.value === "unhide-columns") this.#setAxisHidden("column", false);
+        break;
       case "find":
         this.#openFindDialog();
         break;
