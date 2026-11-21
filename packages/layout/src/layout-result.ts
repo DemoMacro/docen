@@ -160,6 +160,10 @@ export interface LaidOutParagraph {
   heightPx: number;
   /** Input style identity, mirrored for contextual-spacing collapse. */
   styleId?: string;
+  /** The current list level's formatted number, without trailing punctuation. */
+  paragraphNumber?: string;
+  /** The full formatted list number including ancestor levels. */
+  paragraphNumberFull?: string;
   /** Input contextual-spacing flag, mirrored for stacking callers. */
   contextualSpacing?: boolean;
   /** Spacing margins for the stacking caller: `beforePx` above, `afterPx`

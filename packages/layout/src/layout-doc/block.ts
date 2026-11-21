@@ -58,6 +58,10 @@ export interface LayoutParagraph {
   inline: LayoutInline[];
   /** The paragraph's style identity (w:pStyle), used by contextual spacing. */
   styleId?: string;
+  /** The current list level's formatted number, without trailing punctuation. */
+  paragraphNumber?: string;
+  /** The full formatted list number including ancestor levels. */
+  paragraphNumberFull?: string;
   /** w:contextualSpacing: suppress before/after space against an adjacent
    *  paragraph with the same style identity. */
   contextualSpacing?: boolean;

@@ -40,12 +40,17 @@ const cachedAtom = (text: string, instruction: string): LayoutTextInline => ({
   result: text,
 });
 
-const para = (inline: LayoutInline[], styleId?: string): LaidOutParagraph => ({
+const para = (
+  inline: LayoutInline[],
+  styleId?: string,
+  numbering: Pick<LaidOutParagraph, "paragraphNumber" | "paragraphNumberFull"> = {},
+): LaidOutParagraph => ({
   kind: "paragraph",
   heightPx: 20,
   beforePx: 0,
   afterPx: 0,
   ...(styleId ? { styleId } : {}),
+  ...numbering,
   inline,
   lines: [
     {
@@ -262,6 +267,40 @@ describe("resolvePageFields", () => {
 
     expect(byName.resolvedByPage?.get(0)).toBe("Chapter title");
     expect(byLevel.resolvedByPage?.get(0)).toBe("Chapter title");
+  });
+
+  it("resolves STYLEREF numbering from the selected heading paragraph", () => {
+    const unnumbered = para([{ kind: "text", text: "Preface", style }], "Heading2");
+    const numbered = para([{ kind: "text", text: "Overview", style }], "Heading2", {
+      paragraphNumber: "b",
+      paragraphNumberFull: "3.b",
+    });
+    const firstNumber = fieldAtom('STYLEREF "Heading 2" \\n');
+    const lastNumber = fieldAtom('STYLEREF "Heading 2" \\l \\n');
+    const fullNumber = fieldAtom('STYLEREF "Heading 2" \\l \\w');
+    const header = para([firstNumber, lastNumber, fullNumber]);
+    const sections = [
+      {
+        furnitureLaid: {
+          header: [{ stack: [{ yPx: 0, block: header }], heightPx: 20 }],
+          footer: [],
+        },
+      },
+    ];
+    const pages: FlowPage[] = [
+      {
+        items: [
+          { yPx: 0, block: unnumbered },
+          { yPx: 20, block: numbered },
+        ],
+      },
+    ];
+
+    resolvePageFields(pages, sections, [0], resolve);
+
+    expect(firstNumber.resolvedByPage?.get(0)).toBeUndefined();
+    expect(lastNumber.resolvedByPage?.get(0)).toBe("b");
+    expect(fullNumber.resolvedByPage?.get(0)).toBe("3.b");
   });
 
   it("clears stale STYLEREF furniture results when no matching style remains", () => {

@@ -204,14 +204,23 @@ export function resolvePageFields(
         styleId,
         ...(styleAliases.get(styleId) ?? []),
       ];
-      const setStyleText = (styleId: string, text: string): void => {
+      const setStyleText = (
+        styleId: string,
+        text: string,
+        number: string | undefined,
+        fullNumber: string | undefined,
+      ): void => {
         for (const key of keysFor(styleId)) {
           const normalized = styleRefKey(key);
           const previous = refs.get(normalized);
-          refs.set(
-            normalized,
-            previous ? { first: previous.first, last: text } : { first: text, last: text },
-          );
+          refs.set(normalized, {
+            first: previous?.first ?? text,
+            last: text,
+            firstNumber: previous ? previous.firstNumber : (number ?? null),
+            lastNumber: number ?? null,
+            firstFullNumber: previous ? previous.firstFullNumber : (fullNumber ?? null),
+            lastFullNumber: fullNumber ?? null,
+          });
         }
       };
       for (const line of block.lines) {
@@ -221,7 +230,12 @@ export function resolvePageFields(
           if (inline?.kind !== "text" || inline.synthetic === true || !item.text) continue;
           for (const id of [block.styleId, inline.style.styleId]) {
             if (!id) continue;
-            setStyleText(id, item.text);
+            setStyleText(
+              id,
+              item.text,
+              id === block.styleId ? block.paragraphNumber : undefined,
+              id === block.styleId ? block.paragraphNumberFull : undefined,
+            );
           }
         }
       }
@@ -360,7 +374,18 @@ export function resolvePageFields(
       const previous = previousStyleRefs.get(key);
       const following = followingRefs.get(key);
       const text = previous?.last ?? following?.first;
-      if (text !== undefined) styleRefs.set(key, { first: text, last: text });
+      if (text !== undefined) {
+        const firstNumber = previous ? previous.lastNumber : following?.firstNumber;
+        const firstFullNumber = previous ? previous.lastFullNumber : following?.firstFullNumber;
+        styleRefs.set(key, {
+          first: text,
+          last: text,
+          firstNumber,
+          lastNumber: firstNumber,
+          firstFullNumber,
+          lastFullNumber: firstFullNumber,
+        });
+      }
     }
     const context: PageFieldContext = {
       pageIndex,

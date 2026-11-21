@@ -401,18 +401,26 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   // The list marker: a bullet emits its glyph; a numbered level advances its
   // counter (resetting deeper levels) and substitutes %k in w:lvlText with the
   // formatted counter of level k-1 — "%1.%2" at level 1 → "2.3".
-  const markerInline: LayoutInline[] = (() => {
-    if (!level) return [];
+  const marker: {
+    inline: LayoutInline[];
+    number?: string;
+    fullNumber?: string;
+  } = (() => {
+    if (!level) return { inline: [], number: undefined, fullNumber: undefined };
     if (level.format === "bullet") {
-      return level.text
-        ? [
-            { kind: "text", text: level.text, style: defaultTextStyle, synthetic: true },
-            { kind: "tab", toPx: 0 },
-          ]
-        : [];
+      return {
+        inline: level.text
+          ? [
+              { kind: "text", text: level.text, style: defaultTextStyle, synthetic: true },
+              { kind: "tab", toPx: 0 },
+            ]
+          : [],
+        number: undefined,
+        fullNumber: undefined,
+      };
     }
-    if (level.format === "none") return [];
-    if (!numReference) return [];
+    if (level.format === "none" || !numReference)
+      return { inline: [], number: undefined, fullNumber: undefined };
     const counters = ctx.listCounters.get(numReference) ?? [];
     ctx.listCounters.set(numReference, counters);
     for (let index = 0; index < numLevelIndex; index += 1) {
@@ -435,7 +443,11 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
       { kind: "text", text: markerText, style: defaultTextStyle, synthetic: true },
     ];
     if (suffix === "tab") markerInline.push({ kind: "tab", toPx: 0 });
-    return markerInline;
+    return {
+      inline: markerInline,
+      number: formatListNumber(level.format, displayedCounter(numLevelIndex)),
+      fullNumber: marker.replace(/[.。]+$/u, ""),
+    };
   })();
 
   const runs: readonly unknown[] = childRunsOf(p);
@@ -443,8 +455,11 @@ export function projectParagraph(p: BodyParagraph, ctx: ProjectContext): LayoutP
   const inline = projectRuns(runs, chainRPr, docRPr, defaultTextStyle, ctx);
   return {
     kind: "paragraph",
-    inline: markerInline.length ? markerInline.concat(inline) : inline,
+    inline: marker.inline.length ? marker.inline.concat(inline) : inline,
     styleId,
+    ...(marker.number
+      ? { paragraphNumber: marker.number, paragraphNumberFull: marker.fullNumber }
+      : {}),
     contextualSpacing: pick([pPr, chainPPr], "contextualSpacing") === true,
     drawings: drawings.length > 0 ? drawings : undefined,
     spacing,

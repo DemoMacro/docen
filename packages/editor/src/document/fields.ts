@@ -205,6 +205,10 @@ export interface FieldBookmark {
 export interface StyleRefValue {
   first: string;
   last: string;
+  firstNumber?: string | null;
+  lastNumber?: string | null;
+  firstFullNumber?: string | null;
+  lastFullNumber?: string | null;
 }
 
 /** A parsed instruction: the field name plus its positional arguments and
@@ -492,7 +496,16 @@ export const FIELD_EVALUATORS: Readonly<Record<string, FieldEvaluator>> = {
     if (!name || !ctx.styleRefs) return null;
     const value = ctx.styleRefs.get(styleRefKey(name));
     if (!value) return null;
-    return "l" in field.switches ? value.last : value.first;
+    const last = "l" in field.switches;
+    if ("n" in field.switches) {
+      const number = last ? value.lastNumber : value.firstNumber;
+      return number?.replace(/[.。]+$/u, "") ?? null;
+    }
+    if ("w" in field.switches) {
+      const number = last ? value.lastFullNumber : value.firstFullNumber;
+      return number?.replace(/[.。]+$/u, "") ?? null;
+    }
+    return last ? value.last : value.first;
   },
   DATE: (field, ctx) =>
     formatDate(ctx.now ?? new Date(), field.switches["@"] ?? DATE_PICTURES.DATE!),

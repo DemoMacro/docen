@@ -75,6 +75,25 @@ describe("evaluateField", () => {
     expect(evaluateField('STYLEREF "Main Index Entry" \\l', { ...ctx, styleRefs })).toBe("modicum");
     expect(evaluateField("STYLEREF Missing", { ...ctx, styleRefs })).toBeNull();
   });
+
+  it("resolves STYLEREF numbering without trailing punctuation", () => {
+    const styleRefs = new Map([
+      [
+        "heading2",
+        {
+          first: "Preface",
+          last: "Overview",
+          firstNumber: null,
+          lastNumber: "b.",
+          firstFullNumber: null,
+          lastFullNumber: "3.b.",
+        },
+      ],
+    ]);
+    expect(evaluateField("STYLEREF Heading2 \\n", { ...ctx, styleRefs })).toBeNull();
+    expect(evaluateField("STYLEREF Heading2 \\l \\n", { ...ctx, styleRefs })).toBe("b");
+    expect(evaluateField("STYLEREF Heading2 \\l \\w", { ...ctx, styleRefs })).toBe("3.b");
+  });
 });
 
 describe("fieldRef", () => {
