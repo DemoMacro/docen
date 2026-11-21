@@ -2391,6 +2391,66 @@ describe("text bullet projection", () => {
     });
   });
 
+  it("resolves picture bullets from their owning slide relationship", () => {
+    const { slides } = project({
+      rawParts: [{ path: "ppt/media/bullet.png", data: png }],
+      passthroughRelationships: [
+        {
+          source: "ppt/slides/slide1.xml",
+          rId: "rIdBullet",
+          relationshipType:
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+          target: "../media/bullet.png",
+        },
+      ],
+      slides: [
+        {
+          sourcePath: "ppt/slides/slide1.xml",
+          children: [
+            {
+              shape: {
+                x: 0,
+                y: 0,
+                width: 1905000,
+                height: 952500,
+                textBody: {
+                  paragraphs: [
+                    {
+                      properties: { bullet: { type: "picture", embed: "rIdBullet" } },
+                      text: "item",
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const member = slides[0]!.members[0]!;
+    if (member.kind !== "textBox") throw new Error("expected a text box member");
+    const block = member.blocks[0];
+    if (block?.kind !== "paragraph") throw new Error("expected a paragraph block");
+    expect(block.inline[0]).toMatchObject({
+      kind: "picture",
+      widthPx: ptToPx(18),
+      heightPx: ptToPx(18),
+      src: pngSrc,
+    });
+  });
+
+  it("omits a picture bullet when its relationship is unavailable", () => {
+    const blocks = textBlocks(
+      bodyOf([
+        {
+          properties: { bullet: { type: "picture", embed: "missing" } },
+          children: ["item"],
+        },
+      ]),
+    );
+    expect(blocks[0]!.inline).toEqual([{ kind: "text", text: "item", style: expect.any(Object) }]);
+  });
+
   it("projects line spacing as an exact or multiple line height", () => {
     const blocks = textBlocks(
       bodyOf([

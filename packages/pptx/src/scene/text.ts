@@ -96,6 +96,12 @@ export interface TextFieldContext {
   tableStyles?: Record<string, TableStyleRegions>;
   /** The layout metrics table auto-height uses before painting. */
   metrics?: FontMetrics;
+  /** Embedded picture-bullet sources keyed by `sourcePath\0rId`. */
+  pictureBulletSources?: ReadonlyMap<string, string>;
+  /** Relationship owner for the text body currently being projected. */
+  pictureBulletSourcePath?: string;
+  /** Relationship owners for top-level children in one source part. */
+  pictureBulletSourcePaths?: ReadonlyMap<number, string | undefined>;
 }
 
 /** A body's paragraphs as projected blocks; the paragraph shape (not the
@@ -289,9 +295,25 @@ function markerInline(
       codePoint != null && typeface != null && /^(symbol|wingdings|webdings)$/i.test(typeface)
         ? (ICON_FONT_BULLETS.get(codePoint) ?? bullet.char ?? "•")
         : (bullet.char ?? "•");
+  } else if (bullet.type === "picture") {
+    const sourceKey = context.pictureBulletSourcePath
+      ? `${context.pictureBulletSourcePath}\0${bullet.embed}`
+      : undefined;
+    const src = sourceKey ? context.pictureBulletSources?.get(sourceKey) : undefined;
+    const sizePx =
+      bullet.sizePoints != null
+        ? ptToPx(bullet.sizePoints)
+        : bullet.size != null
+          ? (runStyle.sizePx * bullet.size) / 100
+          : runStyle.sizePx;
+    if (src) {
+      return [
+        { kind: "picture", widthPx: sizePx, heightPx: sizePx, src },
+        { kind: "tab", toPx: 0 },
+      ];
+    }
+    return null;
   } else {
-    // Picture bullets need the image relationship the projection can't name
-    // (r:embed) — they degrade to no marker until a media-aware pass.
     return null;
   }
   // buFont/buClr/buSz win over the run when explicit; the "follows text"

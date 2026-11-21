@@ -8,6 +8,7 @@
 import { measureEmu, solidFillOf } from "@docen/core/geometry";
 import { transformColor, type ResolvedColor } from "@docen/core/paint";
 import { browserFontMetrics, emuToPx } from "@docen/layout";
+import { toUint8Array } from "@office-open/core";
 import type {
   ColorTransformOptions,
   FillOptions,
@@ -18,6 +19,7 @@ import type {
   TextStylesOptions,
 } from "@office-open/core/drawing";
 import type { StyleMatrixReferenceOptions } from "@office-open/core/drawing";
+import { resolveRelationshipTarget } from "@office-open/core/opc";
 import type {
   ColorMappingOptions,
   FontSchemeOptions,
@@ -111,6 +113,7 @@ export type ProjectedSlideBackground =
 export function projectPresentation(pres: PresentationOptions): ProjectedPresentation {
   const { widthPx, heightPx } = slideSizePx(pres.size);
   const size = { widthPx, heightPx };
+  const pictureBulletSources = pictureBulletSourcesOf(pres);
   return {
     widthPx,
     heightPx,
@@ -122,6 +125,7 @@ export function projectPresentation(pres: PresentationOptions): ProjectedPresent
         pres.slides?.length,
         pres.masters,
         size,
+        pictureBulletSources,
       ),
     ),
   };
@@ -275,6 +279,7 @@ function projectSlide(
   slideCount: number | undefined,
   masters: PresentationOptions["masters"],
   size: { widthPx: number; heightPx: number },
+  pictureBulletSources: ReadonlyMap<string, string>,
 ): ProjectedSlide {
   const context = tableContextOf(pres, slide.master, masters, slide);
   const override = slide.colorMappingOverride;
@@ -284,30 +289,54 @@ function projectSlide(
     context.colorMapping = context.masterColorMapping;
   }
   const background = slideBackgroundOf(slide, masters, context, size);
-  const inheritedChildren = inheritedSlideChildrenOf(slide, masters);
+  const inherited = inheritedSlideChildrenOf(slide, masters);
   const children = inheritPlaceholderGeometry(slide.children ?? [], slide, masters, context);
   const textFieldContext = {
     slideNumber,
     slideCount,
     now: new Date(),
     metrics: typeof document === "undefined" ? undefined : browserFontMetrics,
+    pictureBulletSources,
     ...context,
   };
-  const inheritedMembers = childMembers(inheritedChildren, IDENTITY, [], textFieldContext).map(
-    (member) => {
-      delete member.sourceChildIndex;
-      return member as ProjectedSlideMember;
-    },
-  );
+  const inheritedMembers = childMembers(inherited.children, IDENTITY, [], {
+    ...textFieldContext,
+    pictureBulletSourcePaths: inherited.sourcePaths,
+  }).map((member) => {
+    delete member.sourceChildIndex;
+    return member as ProjectedSlideMember;
+  });
   return {
     ...(background ? { background } : {}),
     children,
     members: [
       ...inheritedMembers,
-      ...childMembers(children, IDENTITY, [], textFieldContext),
+      ...childMembers(children, IDENTITY, [], {
+        ...textFieldContext,
+        pictureBulletSourcePaths: new Map(children.map((_, index) => [index, slide.sourcePath])),
+      }),
       ...controlMembers(slide.controls ?? [], IDENTITY),
     ],
   };
+}
+
+function pictureBulletSourcesOf(pres: PresentationOptions): Map<string, string> {
+  const sources = new Map<string, string>();
+  for (const relationship of pres.passthroughRelationships ?? []) {
+    if (!relationship.relationshipType.endsWith("/image")) continue;
+    const path = resolveRelationshipTarget(relationship.source, relationship.target);
+    const raw = pres.rawParts?.find((part) => part.path.toLowerCase() === path.toLowerCase())?.data;
+    if (raw === undefined || typeof raw === "string") continue;
+    const src = pictureSrcOf(toUint8Array(raw), pictureTypeOf(path));
+    if (!src) continue;
+    sources.set(`${relationship.source}\0${relationship.rId}`, src);
+  }
+  return sources;
+}
+
+function pictureTypeOf(path: string): string {
+  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  return extension === "jpeg" ? "jpg" : extension;
 }
 
 /** Layout/master shapes drawn beneath a slide. Placeholder shapes are
@@ -316,16 +345,23 @@ function projectSlide(
 function inheritedSlideChildrenOf(
   slide: SlideOptions,
   masters: PresentationOptions["masters"],
-): SlideChild[] {
+): { children: SlideChild[]; sourcePaths: ReadonlyMap<number, string | undefined> } {
   const owner = masters?.find((master) => master.name === slide.master) ?? masters?.[0];
   const layout = preferredLayoutOf(slide, owner);
-  const children = layout?.children ?? [];
+  const layoutChildren = layout?.children ?? [];
   const masterShapes = slide.showMasterShapes !== false && layout?.showMasterShapes !== false;
-  const masterChildren = masterShapes ? (owner?.children ?? []) : [];
-  return [...children, ...masterChildren.filter(isSlideChild)].filter((child) => {
+  const masterChildren = masterShapes ? (owner?.children ?? []).filter(isSlideChild) : [];
+  const combined = [
+    ...layoutChildren.map((child) => ({ child, sourcePath: layout?.sourcePath })),
+    ...masterChildren.map((child) => ({ child, sourcePath: owner?.sourcePath })),
+  ].filter(({ child }) => {
     const shape = "shape" in child ? child.shape : undefined;
     return placeholderTypeOf(shape) === undefined;
   });
+  return {
+    children: combined.map(({ child }) => child),
+    sourcePaths: new Map(combined.map(({ sourcePath }, index) => [index, sourcePath])),
+  };
 }
 
 /** Resolve a slide shape's missing geometry from its layout placeholder.

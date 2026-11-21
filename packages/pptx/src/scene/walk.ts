@@ -126,16 +126,23 @@ export function childMembers(
   children.forEach((child, i) => {
     if (hiddenOf(child)) return;
     const start = out.length;
+    const childContext = context.pictureBulletSourcePaths?.has(i)
+      ? {
+          ...context,
+          pictureBulletSourcePath: context.pictureBulletSourcePaths.get(i),
+          pictureBulletSourcePaths: undefined,
+        }
+      : context;
     // The group-address path only exists below a group — a slide's own
     // members have nothing above them to address into.
     const cp = sourcePath ?? (prefix.length > 0 ? [...prefix, i] : undefined);
     if ("shape" in child) {
-      out.push(...shapeMembers(child.shape, t, cp, context));
+      out.push(...shapeMembers(child.shape, t, cp, childContext));
     } else if ("picture" in child) {
-      const m = pictureMember(child.picture, t, cp, context);
+      const m = pictureMember(child.picture, t, cp, childContext);
       if (m) out.push(m);
     } else if ("line" in child) {
-      out.push(...endpointMembers(child.line, t, cp, {}, context));
+      out.push(...endpointMembers(child.line, t, cp, {}, childContext));
     } else if ("connector" in child) {
       out.push(
         ...endpointMembers(
@@ -143,14 +150,14 @@ export function childMembers(
           t,
           cp,
           geometryOf(child.connector.properties?.geometry),
-          context,
+          childContext,
         ),
       );
     } else if ("group" in child) {
-      out.push(...groupMembers(child.group, t, [...prefix, i], context));
+      out.push(...groupMembers(child.group, t, [...prefix, i], childContext));
     } else if ("alternateContent" in child) {
       const selected = alternateChildOf(child);
-      if (selected) out.push(...childMembers([selected], t, cp ?? [], context, cp));
+      if (selected) out.push(...childMembers([selected], t, cp ?? [], childContext, cp));
     } else if ("lockedCanvas" in child) {
       for (const locked of child.lockedCanvas.children ?? []) {
         out.push(
@@ -165,18 +172,18 @@ export function childMembers(
             },
             t,
             cp,
-            context,
+            childContext,
           ),
         );
       }
     } else if ("smartart" in child) {
-      out.push(smartArtMember(child.smartart, t, cp, context.themeColors));
+      out.push(smartArtMember(child.smartart, t, cp, childContext.themeColors));
     } else if ("video" in child) {
       out.push(mediaMember("video", child.video, t, cp));
     } else if ("audio" in child) {
       out.push(mediaMember("audio", child.audio, t, cp));
     } else if ("table" in child) {
-      out.push(tableMember(child.table, t, cp, context));
+      out.push(tableMember(child.table, t, cp, childContext));
     } else if ("chart" in child) {
       const c = child.chart;
       out.push({
@@ -187,12 +194,12 @@ export function childMembers(
         height: t.sy * emuOf(c.height),
         ...(cp ? { childPath: cp } : {}),
         chart: resolveChartColors(c, {
-          ...context,
+          ...childContext,
           themeColors: chartThemeColorsOf(
-            context.themeColors,
+            childContext.themeColors,
             c.themeOverride?.options.colorScheme,
           ),
-          colorMapping: c.colorMappingOverride ?? context.colorMapping,
+          colorMapping: c.colorMappingOverride ?? childContext.colorMapping,
         }),
       });
     } else if ("ole" in child) {
@@ -215,7 +222,7 @@ export function childMembers(
           },
           t,
           cp,
-          context,
+          childContext,
         );
         if (member?.kind === "picture" && (member.src || member.line)) out.push(member);
         else out.push(olePlaceholderMember(o, t, cp));
