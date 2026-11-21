@@ -237,6 +237,21 @@ export function resolvePageFields(
     }
   };
 
+  const pageStyleRefs = pages.map((page) => {
+    const refs = new Map<string, StyleRefValue>();
+    for (const item of page.items) addStyleText(refs, item.block);
+    return refs;
+  });
+  const followingStyleRefs: Map<string, StyleRefValue>[] = Array.from(
+    { length: pages.length },
+    () => new Map(),
+  );
+  const nextStyleRefs = new Map<string, StyleRefValue>();
+  for (let index = pages.length - 1; index >= 0; index -= 1) {
+    followingStyleRefs[index] = new Map(nextStyleRefs);
+    for (const [key, value] of pageStyleRefs[index]!) nextStyleRefs.set(key, value);
+  }
+
   const furnitureSlot = (
     section: PageFieldSection,
     pageIndex: number,
@@ -331,19 +346,21 @@ export function resolvePageFields(
     const section = sectionOfPage[pageIndex] ?? 0;
     const sectionOptions = sections[section];
     const format = sectionOptions?.pageNumbering?.format;
-    const pageStyleRefs = new Map<string, StyleRefValue>();
-    for (const item of page.items) addStyleText(pageStyleRefs, item.block);
+    const pageRefs = pageStyleRefs[pageIndex]!;
     const slot = furnitureSlot(sectionOptions ?? {}, pageIndex, section);
     const furniture = sectionOptions?.furnitureLaid;
     const furnitureStacks: readonly (readonly LaidOutStackItem[])[] = [
       furniture?.header[slot]?.stack ?? furniture?.header[0]?.stack ?? [],
       furniture?.footer[slot]?.stack ?? furniture?.footer[0]?.stack ?? [],
     ];
-    const styleRefs = new Map(pageStyleRefs);
-    for (const [key, value] of previousStyleRefs) {
-      if (!styleRefs.has(key)) {
-        styleRefs.set(key, { first: value.last, last: value.last });
-      }
+    const styleRefs = new Map(pageRefs);
+    const followingRefs = followingStyleRefs[pageIndex]!;
+    for (const key of new Set([...previousStyleRefs.keys(), ...followingRefs.keys()])) {
+      if (styleRefs.has(key)) continue;
+      const previous = previousStyleRefs.get(key);
+      const following = followingRefs.get(key);
+      const text = previous?.last ?? following?.first;
+      if (text !== undefined) styleRefs.set(key, { first: text, last: text });
     }
     const context: PageFieldContext = {
       pageIndex,
@@ -359,7 +376,7 @@ export function resolvePageFields(
     for (const item of page.footnotes?.items ?? []) visit(item.block, pageIndex, context, seen);
     for (const stack of furnitureStacks)
       for (const item of stack) visit(item.block, pageIndex, context, seen, true);
-    previousStyleRefs = styleRefs;
+    for (const [key, value] of pageRefs) previousStyleRefs.set(key, value);
   });
 
   return { changedPages: [...changed].sort((a, b) => a - b), textChanged };

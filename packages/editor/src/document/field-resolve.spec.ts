@@ -291,6 +291,23 @@ describe("resolvePageFields", () => {
     expect(headerAtom.resolved).toBeUndefined();
     expect(outcome.changedPages).toEqual([0, 1]);
   });
+
+  it("falls back to the next page when a header has no matching style", () => {
+    const heading = para([{ kind: "text", text: "Next heading", style }], "Heading2");
+    const headerAtom = fieldAtom('STYLEREF "Heading 2"');
+    const header = para([headerAtom]);
+    const section = {
+      furnitureLaid: {
+        header: [{ stack: [{ yPx: 0, block: header }], heightPx: 20 }],
+        footer: [],
+      },
+    };
+    const pages: FlowPage[] = [{ items: [] }, { items: [{ yPx: 0, block: heading }] }];
+
+    resolvePageFields(pages, [section], [0, 0], resolve, styleRefAliasesOf({}));
+
+    expect(headerAtom.resolvedByPage?.get(0)).toBe("Next heading");
+  });
 });
 
 describe("resolvePageFieldsBounded", () => {
