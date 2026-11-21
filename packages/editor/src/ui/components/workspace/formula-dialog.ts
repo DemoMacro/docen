@@ -36,6 +36,15 @@ export function filterFormulaFunctions(
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 
+export function formulaFunctionResults(
+  query: string,
+  category: FormulaFunctionCategory | "all",
+  visibleCount: number,
+): { entries: typeof formulaFunctions; total: number } {
+  const matches = filterFormulaFunctions(query, category);
+  return { entries: matches.slice(0, Math.max(RESULT_LIMIT, visibleCount)), total: matches.length };
+}
+
 const styles = css`
   :host {
     display: contents;
@@ -105,6 +114,9 @@ const styles = css`
     padding: 12px;
     color: var(--colorNeutralForeground3, #616161);
   }
+  .more {
+    align-self: flex-start;
+  }
   .details {
     min-height: 74px;
     padding: 8px 10px;
@@ -149,6 +161,7 @@ const template = html<DocenFormulaDialog>`
       <div class="results">
         <div class="list" role="listbox" tabindex="0" ${ref("list")}></div>
         <div data-role="count" aria-live="polite"></div>
+        <fluent-button class="more" ${ref("moreBtn")}></fluent-button>
       </div>
     </div>
     <div slot="action">
@@ -171,9 +184,11 @@ class DocenFormulaDialog extends FASTElement {
   @observable details?: HTMLElement;
   @observable insertBtn?: HTMLElement;
   @observable cancelBtn?: HTMLElement;
+  @observable moreBtn?: HTMLElement;
 
   #matches: typeof formulaFunctions = [];
   #selected = "";
+  #visibleCount = RESULT_LIMIT;
   #unsubscribe?: () => void;
 
   connectedCallback(): void {
@@ -186,6 +201,7 @@ class DocenFormulaDialog extends FASTElement {
     this.categorySelect?.addEventListener("change", this.#onFilterChange);
     this.list?.addEventListener("keydown", this.#onListKeyDown);
     this.list?.addEventListener("click", this.#onListClick);
+    this.moreBtn?.addEventListener("click", this.#onShowMore);
     this.#unsubscribe = observeLang(() => {
       this.#applyLabels();
       this.#renderCategories();
@@ -199,6 +215,7 @@ class DocenFormulaDialog extends FASTElement {
     this.categorySelect?.removeEventListener("change", this.#onFilterChange);
     this.list?.removeEventListener("keydown", this.#onListKeyDown);
     this.list?.removeEventListener("click", this.#onListClick);
+    this.moreBtn?.removeEventListener("click", this.#onShowMore);
     this.#unsubscribe?.();
     this.#unsubscribe = undefined;
     super.disconnectedCallback();
@@ -223,7 +240,15 @@ class DocenFormulaDialog extends FASTElement {
     this.hide();
   }
 
-  #onFilterChange = (): void => this.#renderResults();
+  #onFilterChange = (): void => {
+    this.#visibleCount = RESULT_LIMIT;
+    this.#renderResults();
+  };
+
+  #onShowMore = (): void => {
+    this.#visibleCount += RESULT_LIMIT;
+    this.#renderResults();
+  };
 
   #onSearchKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "ArrowDown" || this.#matches.length === 0) return;
@@ -275,8 +300,8 @@ class DocenFormulaDialog extends FASTElement {
     const query = this.searchInput?.value ?? "";
     const selectedCategory = this.categorySelect?.value ?? "all";
     const category = CATEGORIES.find((candidate) => candidate === selectedCategory) ?? "all";
-    const matches = filterFormulaFunctions(query, category);
-    this.#matches = matches.slice(0, RESULT_LIMIT);
+    const page = formulaFunctionResults(query, category, this.#visibleCount);
+    this.#matches = page.entries;
     if (!this.#matches.some((entry) => entry.name === this.#selected))
       this.#selected = this.#matches[0]?.name ?? "";
     const results: HTMLElement[] = this.#matches.map((entry) => {
@@ -299,7 +324,11 @@ class DocenFormulaDialog extends FASTElement {
     if (count)
       count.textContent = t("formulaDialog.resultCount", this)
         .replace("{shown}", String(this.#matches.length))
-        .replace("{total}", String(matches.length));
+        .replace("{total}", String(page.total));
+    if (this.moreBtn) {
+      this.moreBtn.hidden = this.#matches.length >= page.total;
+      this.moreBtn.textContent = t("formulaDialog.showMore", this);
+    }
     this.#renderDetails();
   }
 
@@ -339,6 +368,7 @@ class DocenFormulaDialog extends FASTElement {
       this.searchInput.setAttribute("aria-label", t("formulaDialog.search", this));
     if (this.cancelBtn) this.cancelBtn.textContent = t("options.cancel", this);
     if (this.insertBtn) this.insertBtn.textContent = t("formulaDialog.insert", this);
+    if (this.moreBtn) this.moreBtn.textContent = t("formulaDialog.showMore", this);
     this.shadowRoot?.querySelectorAll<HTMLElement>("[data-i18n]").forEach((element) => {
       element.textContent = t(element.dataset.i18n!, this);
     });
