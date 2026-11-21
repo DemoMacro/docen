@@ -2649,6 +2649,177 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("breaks only the edited member out of a shared formula group", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: 5 },
+                {
+                  reference: "B1",
+                  formula: { formula: "A1*2", type: "shared", sharedIndex: 4 },
+                  value: 10,
+                },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A2", value: 3 },
+                {
+                  reference: "B2",
+                  formula: { formula: "", type: "shared", sharedIndex: 4 },
+                  value: 6,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
+    name!.value = "B1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "=A1*3";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[1]).toMatchObject({
+      formula: { formula: "A1*3", type: "shared", sharedIndex: 4 },
+      value: 15,
+    });
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[1]).toMatchObject({
+      formula: { type: "shared", sharedIndex: 4 },
+      value: 9,
+    });
+
+    name!.value = "B2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "=A2*10";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    const cells =
+      editor.getContent()?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? []) ?? [];
+    expect(cells).toContainEqual(
+      expect.objectContaining({
+        reference: "B1",
+        formula: { formula: "A1*3", type: "shared", sharedIndex: 4 },
+        value: 15,
+      }),
+    );
+    expect(cells).toContainEqual(
+      expect.objectContaining({
+        reference: "B2",
+        formula: { formula: "A2*10", type: "normal" },
+        value: 30,
+      }),
+    );
+    editor.remove();
+  });
+
+  it("dissolves a shared formula group when its master becomes a value", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: 5 },
+                {
+                  reference: "B1",
+                  formula: { formula: "A1*2", type: "shared", sharedIndex: 8 },
+                  value: 10,
+                },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A2", value: 3 },
+                {
+                  reference: "B2",
+                  formula: { formula: "", type: "shared", sharedIndex: 8 },
+                  value: 6,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
+    name!.value = "B1";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "9";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    const cells =
+      editor.getContent()?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? []) ?? [];
+    expect(cells).toContainEqual(expect.objectContaining({ reference: "B1", value: 9 }));
+    expect(cells).toContainEqual(
+      expect.objectContaining({
+        reference: "B2",
+        formula: { formula: "A2*2", type: "normal" },
+        value: 6,
+      }),
+    );
+    editor.remove();
+  });
+
+  it("rejects editing a non-master cell inside an array formula range", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                {
+                  reference: "A1",
+                  formula: { formula: "B1:B2", type: "array", reference: "A1:A2" },
+                  value: 4,
+                },
+                { reference: "B1", value: 1 },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A2", value: 8 },
+                { reference: "B2", value: 3 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
+    name!.value = "A2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    formula!.value = "99";
+    formula!.dispatchEvent(new Event("change", { bubbles: true }));
+
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[1]?.cells?.[0]).toMatchObject({
+      reference: "A2",
+      value: 8,
+    });
+    expect(editor.shadowRoot?.querySelector("docen-status-bar")?.getAttribute("message")).toBe(
+      "Cannot change part of an array formula.",
+    );
+    editor.remove();
+  });
+
   it("does not rewrite a rich-text value when the displayed entry is unchanged", () => {
     const editor = new DocenWorkbook();
     const value = {

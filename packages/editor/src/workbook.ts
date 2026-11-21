@@ -1461,6 +1461,14 @@ class DocenWorkbook extends FASTElement {
     const entries: CellChangeEntry[] = [];
     const replacePattern = this.#patternOf(request, request.action === "replace-all");
     if (!replacePattern) return;
+    if (
+      targets.some((match) =>
+        this.#isArrayFormulaFollower(this.activeSheet!, match.row, match.column),
+      )
+    ) {
+      this.#rejectArrayFormulaEdit();
+      return;
+    }
     for (const match of targets) {
       const replacement = match.value.replace(replacePattern, () => request.replace);
       if (replacement === match.value) continue;
@@ -2887,6 +2895,10 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     const target = this.#selectionRange();
+    if (this.#hasArrayFormulaFollower(sheet, target)) {
+      this.#rejectArrayFormulaEdit();
+      return;
+    }
     const entries: CellChangeEntry[] = [];
     const bounds = this.#boundsOf(sheet);
     for (const item of clipboard.cells) {
@@ -2955,6 +2967,10 @@ class DocenWorkbook extends FASTElement {
     const selected = this.#selectionRange();
     const containing = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
     const range = mode === "unmerge" && containing ? containing : selected;
+    if (mode === "merge" && this.#hasArrayFormulaFollower(sheet, range)) {
+      this.#rejectArrayFormulaEdit();
+      return;
+    }
     const reference = `${this.#referenceOf(range.startRow, range.startColumn)}:${this.#referenceOf(range.endRow, range.endColumn)}`;
     const before = structuredClone(sheet);
 
@@ -3485,6 +3501,10 @@ class DocenWorkbook extends FASTElement {
       selection.startRow === selection.endRow && selection.startColumn === selection.endColumn
         ? (this.#usedRangeContaining(sheet, this.#selected) ?? selection)
         : selection;
+    if (this.#hasArrayFormulaFollower(sheet, selected)) {
+      this.#rejectArrayFormulaEdit();
+      return;
+    }
     const sourceColumn = this.#selected.column;
     if (sourceColumn < selected.startColumn || sourceColumn > selected.endColumn) return;
     const rows = Array.from({ length: selected.endRow - selected.startRow + 1 }, (_, index) => {
@@ -3526,10 +3546,15 @@ class DocenWorkbook extends FASTElement {
   #clearSelectedContents(): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
+    const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    if (ranges.some((range) => this.#hasArrayFormulaFollower(sheet, range))) {
+      this.#rejectArrayFormulaEdit();
+      return;
+    }
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     const entries: CellChangeEntry[] = [];
     const seen = new Set<string>();
-    for (const range of [this.#selectionRange(), ...this.#additionalSelections]) {
+    for (const range of ranges) {
       for (const coordinate of this.#existingCellsInRange(sheet, range)) {
         const key = `${coordinate.row}:${coordinate.column}`;
         if (seen.has(key)) continue;
@@ -3691,14 +3716,53 @@ class DocenWorkbook extends FASTElement {
       this.#render();
       return;
     }
+    if (this.#isArrayFormulaFollower(sheet, this.#selected.row, this.#selected.column)) {
+      this.#discardCellEdit();
+      this.#render();
+      this.#showError("Cannot change part of an array formula.");
+      return;
+    }
     const cell = existing ?? this.#cellAt(sheet, this.#selected.row, this.#selected.column);
     const row = sheet.rows!.find(
       (item, index) => (item.rowNumber ?? index + 1) === this.#selected.row,
     )!;
+    const sharedFormula =
+      existing?.formula &&
+      typeof existing.formula === "object" &&
+      existing.formula.type === "shared" &&
+      existing.formula.sharedIndex !== undefined
+        ? existing.formula
+        : undefined;
+    const sharedFormulaIndex = sharedFormula?.sharedIndex;
+    const dissolveSharedFormula = sharedFormulaIndex !== undefined && !entry.trim().startsWith("=");
+    const beforeSheet = dissolveSharedFormula ? structuredClone(sheet) : undefined;
+    if (dissolveSharedFormula && sharedFormulaIndex !== undefined)
+      this.#dissolveSharedFormulaGroup(sheet, sharedFormulaIndex);
     const before = existing ? structuredClone(cell) : null;
-    this.#applyEntry(cell, entry);
+    const sharedFormulaMaster =
+      existing?.formula &&
+      typeof existing.formula === "object" &&
+      existing.formula.type === "shared" &&
+      existing.formula.formula !== "";
+    this.#applyEntry(cell, entry, sharedFormulaMaster === true);
     this.#recalculate(true);
     const after = structuredClone(cell);
+    if (beforeSheet) {
+      const afterSheet = structuredClone(sheet);
+      this.#history.push({
+        kind: "worksheet",
+        sheet,
+        before: beforeSheet,
+        after: afterSheet,
+        previousSelected: { ...this.#selected },
+        nextSelected: { ...this.#selected },
+      });
+      this.#redo = [];
+      this.#discardCellEdit();
+      this.#render();
+      this.#dispatch("docen:change");
+      return;
+    }
     if (before && JSON.stringify(before) === JSON.stringify(after)) {
       this.#discardCellEdit();
       this.#render();
@@ -3725,11 +3789,16 @@ class DocenWorkbook extends FASTElement {
   #writeSelectedCells(entry: string): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
+    const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    if (ranges.some((range) => this.#hasArrayFormulaFollower(sheet, range))) {
+      this.#rejectArrayFormulaEdit();
+      return;
+    }
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     const coordinates: { row: number; column: number }[] = [];
     const seen = new Set<string>();
     const bounds = this.#boundsOf(sheet);
-    for (const range of [this.#selectionRange(), ...this.#additionalSelections]) {
+    for (const range of ranges) {
       const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
       const source =
         area <= 10_000
@@ -6260,15 +6329,19 @@ class DocenWorkbook extends FASTElement {
     );
   }
 
-  #applyEntry(cell: CellOptions, entry: string): void {
+  #applyEntry(cell: CellOptions, entry: string, preserveSharedFormula = false): void {
     const reference = cell.reference ?? this.#selectedReference();
     const value = entry.trim();
     if (value.startsWith("=")) {
       cell.reference = reference;
-      cell.formula =
-        typeof cell.formula === "object"
-          ? { ...cell.formula, formula: value.slice(1) }
-          : value.slice(1);
+      if (typeof cell.formula === "object") {
+        const formula = { ...cell.formula, formula: value.slice(1) };
+        if (formula.type === "shared" && !preserveSharedFormula) {
+          formula.type = "normal";
+          delete formula.sharedIndex;
+        }
+        cell.formula = formula;
+      } else cell.formula = value.slice(1);
       delete cell.value;
       delete cell.error;
       delete cell.valueRaw;
@@ -6301,6 +6374,88 @@ class DocenWorkbook extends FASTElement {
     }
     const number = Number(value);
     cell.value = Number.isFinite(number) ? number : entry;
+  }
+
+  #isArrayFormulaFollower(sheet: WorksheetOptions, row: number, column: number): boolean {
+    for (const rowOptions of sheet.rows ?? []) {
+      for (const cell of rowOptions.cells ?? []) {
+        if (!cell.formula || typeof cell.formula !== "object") continue;
+        if (cell.formula.type !== "array" || !cell.formula.reference) continue;
+        const range = this.#parseRange(cell.formula.reference);
+        if (!range || !this.#contains(range, row, column)) continue;
+        return row !== range.startRow || column !== range.startColumn;
+      }
+    }
+    return false;
+  }
+
+  #dissolveSharedFormulaGroup(sheet: WorksheetOptions, sharedIndex: number): void {
+    const members: { cell: CellOptions; row: number; column: number }[] = [];
+    for (const [rowIndex, rowOptions] of (sheet.rows ?? []).entries()) {
+      const rowNumber = rowOptions.rowNumber ?? rowIndex + 1;
+      for (const [cellIndex, cell] of (rowOptions.cells ?? []).entries()) {
+        const formula = cell.formula;
+        if (
+          !formula ||
+          typeof formula !== "object" ||
+          formula.type !== "shared" ||
+          formula.sharedIndex !== sharedIndex
+        )
+          continue;
+        const position = parseA1Cell(cell.reference ?? this.#referenceOf(rowNumber, cellIndex + 1));
+        if (position) members.push({ cell, row: position.row, column: position.col });
+      }
+    }
+    const master = members.find(
+      ({ cell }) =>
+        typeof cell.formula === "object" &&
+        cell.formula !== null &&
+        cell.formula.type === "shared" &&
+        cell.formula.formula !== "",
+    );
+    if (!master || typeof master.cell.formula !== "object" || !master.cell.formula.formula) return;
+    const source = master.cell.formula.formula;
+    for (const member of members) {
+      if (typeof member.cell.formula !== "object") continue;
+      const formula = {
+        ...member.cell.formula,
+        type: "normal" as const,
+        formula:
+          member.row === master.row && member.column === master.column
+            ? source
+            : shiftOfficeFormula(source, {
+                rows: member.row - master.row,
+                columns: member.column - master.column,
+              }),
+      };
+      delete formula.sharedIndex;
+      member.cell.formula = formula;
+    }
+  }
+
+  #hasArrayFormulaFollower(sheet: WorksheetOptions, selection: CellRange): boolean {
+    for (const rowOptions of sheet.rows ?? []) {
+      for (const cell of rowOptions.cells ?? []) {
+        if (!cell.formula || typeof cell.formula !== "object") continue;
+        if (cell.formula.type !== "array" || !cell.formula.reference) continue;
+        const formulaRange = this.#parseRange(cell.formula.reference);
+        if (!formulaRange || !this.#rangesOverlap(formulaRange, selection)) continue;
+        const startRow = Math.max(formulaRange.startRow, selection.startRow);
+        const endRow = Math.min(formulaRange.endRow, selection.endRow);
+        const startColumn = Math.max(formulaRange.startColumn, selection.startColumn);
+        const endColumn = Math.min(formulaRange.endColumn, selection.endColumn);
+        if (startRow !== endRow || startColumn !== endColumn) return true;
+        if (startRow !== formulaRange.startRow || startColumn !== formulaRange.startColumn)
+          return true;
+      }
+    }
+    return false;
+  }
+
+  #rejectArrayFormulaEdit(): void {
+    this.#discardCellEdit();
+    this.#render();
+    this.#showError("Cannot change part of an array formula.");
   }
 
   #dispatch(name: "docen:ready" | "docen:change"): void {
