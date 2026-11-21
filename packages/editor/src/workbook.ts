@@ -709,6 +709,7 @@ class DocenWorkbook extends FASTElement {
   #sheetIndex = 0;
   #selected = { row: 1, column: 1 };
   #selectionAnchor = { row: 1, column: 1 };
+  #selectionOverride: CellRange | null = null;
   #additionalSelections: CellRange[] = [];
   #lastSelectAllRange: CellRange | null = null;
   #draggingSelection = false;
@@ -910,6 +911,7 @@ class DocenWorkbook extends FASTElement {
     this.#sheetIndex = this.#firstVisibleSheetIndex(content) ?? 0;
     this.#selected = { row: 1, column: 1 };
     this.#selectionAnchor = { ...this.#selected };
+    this.#selectionOverride = null;
     this.#additionalSelections = [];
     this.#clipboard = null;
     this.#axisResize = null;
@@ -1669,6 +1671,45 @@ class DocenWorkbook extends FASTElement {
       this.#additionalSelections = [];
       this.#updateSelection();
       this.#lastSelectAllRange = region ?? null;
+    } else if (event.key === " " && primaryModifier && event.shiftKey) {
+      event.preventDefault();
+      const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+      if (!bounds) return;
+      this.#selectionOverride = {
+        startRow: 1,
+        endRow: bounds.rows,
+        startColumn: 1,
+        endColumn: bounds.columns,
+      };
+      this.#selectionAnchor = { ...this.#selected };
+      this.#additionalSelections = [];
+      this.#updateSelection(true, true);
+    } else if (event.key === " " && primaryModifier) {
+      event.preventDefault();
+      const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+      if (!bounds) return;
+      this.#selectionOverride = {
+        startRow: 1,
+        endRow: bounds.rows,
+        startColumn: this.#selected.column,
+        endColumn: this.#selected.column,
+      };
+      this.#selectionAnchor = { ...this.#selected };
+      this.#additionalSelections = [];
+      this.#updateSelection(true, true);
+    } else if (event.key === " " && event.shiftKey) {
+      event.preventDefault();
+      const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+      if (!bounds) return;
+      this.#selectionOverride = {
+        startRow: this.#selected.row,
+        endRow: this.#selected.row,
+        startColumn: 1,
+        endColumn: bounds.columns,
+      };
+      this.#selectionAnchor = { ...this.#selected };
+      this.#additionalSelections = [];
+      this.#updateSelection(true, true);
     } else if (primaryModifier && event.key === "Home") {
       event.preventDefault();
       this.#selected = this.#selectionOf({ row: 1, column: 1 });
@@ -4224,6 +4265,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #selectionRange(): CellRange {
+    if (this.#selectionOverride) return this.#selectionOverride;
     return {
       startRow: Math.min(this.#selectionAnchor.row, this.#selected.row),
       endRow: Math.max(this.#selectionAnchor.row, this.#selected.row),
@@ -6508,8 +6550,9 @@ class DocenWorkbook extends FASTElement {
     else grid.scrollTop = offset;
   }
 
-  #updateSelection(ensureVisible = true): void {
+  #updateSelection(ensureVisible = true, preserveSelectionOverride = false): void {
     this.#lastSelectAllRange = null;
+    if (!preserveSelectionOverride) this.#selectionOverride = null;
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (grid && this.activeSheet) {
       const metrics = this.#metricsOf(this.activeSheet);

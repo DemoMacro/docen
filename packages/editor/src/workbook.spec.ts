@@ -946,6 +946,29 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("selects rows, columns, and the worksheet with Excel shortcuts", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const root = editor.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "C5";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: " ", ctrlKey: true, bubbles: true }));
+    expect(name.value).toBe("C1:C1048576");
+
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: " ", shiftKey: true, bubbles: true }));
+    expect(name.value).toBe("A5:XFD5");
+
+    canvas.dispatchEvent(
+      new KeyboardEvent("keydown", { key: " ", ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(name.value).toBe("A1:XFD1048576");
+    editor.remove();
+  });
+
   it("resizes columns and rows from their headers and supports undo", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
