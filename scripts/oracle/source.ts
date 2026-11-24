@@ -39,6 +39,10 @@ const ARCHIVE_FAMILIES: Record<string, OracleFormat> = {
 
 const LOCKED_SOURCES = sourceManifest.sources as CorpusSourceDefinition[];
 
+export function oracleFormat(file: string): OracleFormat | undefined {
+  return ARCHIVE_FAMILIES[path.extname(file).toLowerCase()];
+}
+
 function sourceId(root: string, corpusPackage: string, sourcePath: string): string {
   const relativePath = path.relative(root, sourcePath).replaceAll("\\", "/");
   return createHash("sha256").update(`${corpusPackage}:${relativePath}`).digest("hex").slice(0, 16);
@@ -64,7 +68,7 @@ function walkCorpusFiles(
       }
       continue;
     }
-    const format = ARCHIVE_FAMILIES[path.extname(entry.name).toLowerCase()];
+    const format = oracleFormat(entry.name);
     if (!format) continue;
     out.push({
       path: item,

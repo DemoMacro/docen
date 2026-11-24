@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { oracleFormat } from "./source";
+
 const run = promisify(execFile);
 const SCRIPT_PATH = join(dirname(fileURLToPath(import.meta.url)), "export-office.ps1");
 const OFFICE_POWERSHELL_PATH = join(
@@ -59,6 +61,23 @@ interface OfficeExportResult extends OfficeExportJob {
 }
 
 const OFFICE_BATCH_SIZE = 25;
+
+export function officeJobBatches(jobs: readonly OfficeExportJob[]): OfficeExportJob[][] {
+  const groups = new Map<string, OfficeExportJob[]>();
+  for (const job of jobs) {
+    const format = oracleFormat(job.inputPath);
+    if (!format) throw new Error("Unsupported Office export format");
+    const group = groups.get(format);
+    if (group) group.push(job);
+    else groups.set(format, [job]);
+  }
+  const batches: OfficeExportJob[][] = [];
+  for (const group of groups.values()) {
+    for (let index = 0; index < group.length; index += OFFICE_BATCH_SIZE)
+      batches.push(group.slice(index, index + OFFICE_BATCH_SIZE));
+  }
+  return batches;
+}
 
 function toEngineMetadata(
   exported: Omit<OfficeEngineMetadata, "vendor"> & { path: string },
@@ -138,8 +157,7 @@ export async function exportOfficePdfBatch(
 ): Promise<Map<string, OfficeEngineMetadata>> {
   const metadataByOutput = new Map<string, OfficeEngineMetadata>();
   const timeoutMs = options.timeoutMs ?? 60_000;
-  for (let offset = 0; offset < jobs.length; offset += OFFICE_BATCH_SIZE) {
-    const chunk = jobs.slice(offset, offset + OFFICE_BATCH_SIZE);
+  for (const chunk of officeJobBatches(jobs)) {
     for (const job of chunk) {
       rmSync(`${job.outputPath}.failed`, { force: true });
     }
@@ -179,7 +197,7 @@ export async function exportOfficePdfBatch(
         );
       }
       for (const job of chunk) {
-        if (!metadataByOutput.has(job.outputPath)) {
+        if (!metadataByOutput.has(job.outputPath) && !existsSync(`${job.outputPath}.failed`)) {
           writeFileSync(`${job.outputPath}.failed`, "office-export-timeout:batch\n");
         }
       }
@@ -206,7 +224,7 @@ export async function exportOfficePdfBatch(
         );
       }
       for (const job of chunk) {
-        if (!metadataByOutput.has(job.outputPath)) {
+        if (!metadataByOutput.has(job.outputPath) && !existsSync(`${job.outputPath}.failed`)) {
           writeFileSync(`${job.outputPath}.failed`, `${message}\n`);
         }
       }

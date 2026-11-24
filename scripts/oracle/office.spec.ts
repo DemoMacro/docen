@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { sanitizeOfficeExportError } from "./office";
+import { officeJobBatches, sanitizeOfficeExportError } from "./office";
 
 describe("office oracle errors", () => {
+  it("dispatches mixed corpus files to separate Word and PowerPoint batches", () => {
+    const jobs = ["a.docx", "b.pptx", "c.DOTM", "d.potx"].map((inputPath) => ({
+      inputPath,
+      outputPath: inputPath + ".pdf",
+    }));
+    expect(officeJobBatches(jobs)).toEqual([
+      [jobs[0], jobs[2]],
+      [jobs[1], jobs[3]],
+    ]);
+  });
   it("removes local paths from per-file export errors", () => {
     expect(
       sanitizeOfficeExportError(
