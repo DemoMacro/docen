@@ -181,6 +181,7 @@ const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
 const MAX_ROWS = 1_048_576;
 const MAX_COLUMNS = 16_384;
+const SHEET_BOUNDS = { rows: MAX_ROWS, columns: MAX_COLUMNS } as const;
 const MAX_SCROLL_SIZE = 8_000_000;
 const RESIZE_HANDLE_SIZE = 5;
 const MIN_COLUMN_SIZE = 24;
@@ -1107,7 +1108,7 @@ class DocenWorkbook extends FASTElement {
 
     const header = this.#headerAtPoint(event);
     const cell = header ? null : this.#cellAtPoint(event);
-    const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+    const bounds = this.activeSheet ? SHEET_BOUNDS : null;
     if (!bounds) return;
     const selections = [this.#selectionRange(), ...this.#additionalSelections];
     this.#contextAxis = header?.kind === "row" || header?.kind === "column" ? header.kind : null;
@@ -1877,7 +1878,7 @@ class DocenWorkbook extends FASTElement {
       event.preventDefault();
       const sheet = this.activeSheet;
       if (!sheet) return;
-      const bounds = this.#boundsOf(sheet);
+      const bounds = SHEET_BOUNDS;
       const current = this.#selectionRange();
       const repeated =
         this.#lastSelectAllRange !== null &&
@@ -1899,7 +1900,7 @@ class DocenWorkbook extends FASTElement {
       this.#lastSelectAllRange = region ?? null;
     } else if (event.key === " " && primaryModifier && event.shiftKey) {
       event.preventDefault();
-      const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+      const bounds = this.activeSheet ? SHEET_BOUNDS : null;
       if (!bounds) return;
       this.#selectionOverride = {
         startRow: 1,
@@ -1912,7 +1913,7 @@ class DocenWorkbook extends FASTElement {
       this.#updateSelection(true, true);
     } else if (event.key === " " && primaryModifier) {
       event.preventDefault();
-      const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+      const bounds = this.activeSheet ? SHEET_BOUNDS : null;
       if (!bounds) return;
       this.#selectionOverride = {
         startRow: 1,
@@ -1925,7 +1926,7 @@ class DocenWorkbook extends FASTElement {
       this.#updateSelection(true, true);
     } else if (event.key === " " && event.shiftKey) {
       event.preventDefault();
-      const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+      const bounds = this.activeSheet ? SHEET_BOUNDS : null;
       if (!bounds) return;
       this.#selectionOverride = {
         startRow: this.#selected.row,
@@ -1973,7 +1974,7 @@ class DocenWorkbook extends FASTElement {
       event.preventDefault();
       const sheet = this.activeSheet;
       if (!sheet) return;
-      const bounds = this.#boundsOf(sheet);
+      const bounds = SHEET_BOUNDS;
       this.#selected = this.#selectionOf({ row: this.#selected.row, column: bounds.columns });
       if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
       this.#additionalSelections = [];
@@ -1984,7 +1985,7 @@ class DocenWorkbook extends FASTElement {
       const sheet = this.activeSheet;
       if (!grid || !sheet) return;
       const metrics = this.#metricsOf(sheet);
-      const bounds = this.#boundsOf(sheet);
+      const bounds = SHEET_BOUNDS;
       const direction = event.key === "PageDown" ? 1 : -1;
       const viewport = (grid.clientHeight || ROW_HEIGHT * 20) / (this.#zoom / 100);
       const offset =
@@ -2317,7 +2318,7 @@ class DocenWorkbook extends FASTElement {
           : cell?.column;
     const sheet = this.activeSheet;
     if (!sheet || index === undefined) return;
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     if (this.#headerSelection.kind === "row") {
       this.#selected = { row: Math.min(bounds.rows, Math.max(1, index)), column: 1 };
       this.#selectionAnchor = { row: this.#headerSelection.anchor, column: bounds.columns };
@@ -2383,7 +2384,7 @@ class DocenWorkbook extends FASTElement {
     const rect = grid.getBoundingClientRect();
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     const frozenPane = frozenPaneOf(sheet, bounds);
     const frozenRows = frozenPane.rows;
     const frozenColumns = frozenPane.columns;
@@ -2416,7 +2417,7 @@ class DocenWorkbook extends FASTElement {
     if (!sheet || !target) return;
     const source = fill.range;
     if (this.#contains(source, target.row, target.column)) return;
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     const endRow = Math.min(bounds.rows, Math.max(source.endRow, target.row));
     const startRow = Math.max(1, Math.min(source.startRow, target.row));
     const endColumn = Math.min(bounds.columns, Math.max(source.endColumn, target.column));
@@ -2608,7 +2609,7 @@ class DocenWorkbook extends FASTElement {
     const header = this.#headerAtPoint(event);
     if (header) {
       if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-      const bounds = this.activeSheet ? this.#boundsOf(this.activeSheet) : null;
+      const bounds = this.activeSheet ? SHEET_BOUNDS : null;
       if (!bounds) return;
       const previousHeaderAnchor = this.#headerAnchor;
       if (header.kind === "corner") {
@@ -2992,7 +2993,7 @@ class DocenWorkbook extends FASTElement {
     if (!sheet) return;
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     const metrics = this.#metricsOf(sheet);
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     const frozenPane = frozenPaneOf(sheet, bounds);
     const frozenRows = frozenPane.rows;
     const frozenColumns = frozenPane.columns;
@@ -3194,7 +3195,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     const entries: CellChangeEntry[] = [];
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     for (const item of clipboard.cells) {
       const row = target.startRow + item.rowOffset;
       const column = target.startColumn + item.columnOffset;
@@ -4146,7 +4147,7 @@ class DocenWorkbook extends FASTElement {
     this.#discardCellEdit();
     const coordinates: { row: number; column: number }[] = [];
     const seen = new Set<string>();
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     for (const range of ranges) {
       const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
       const source =
@@ -4552,7 +4553,7 @@ class DocenWorkbook extends FASTElement {
     const range = sheet
       ? this.#mergeContaining(sheet, this.#selected.row, this.#selected.column)
       : undefined;
-    const bounds = sheet ? this.#boundsOf(sheet) : { rows: 1, columns: 1 };
+    const bounds = sheet ? SHEET_BOUNDS : { rows: 1, columns: 1 };
     const metrics = sheet ? this.#metricsOf(sheet) : null;
     const nextVisible = (
       current: number,
@@ -4677,7 +4678,7 @@ class DocenWorkbook extends FASTElement {
   #jumpSelection(rowDelta: number, columnDelta: number, extend = false): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     const vertical = rowDelta !== 0;
     const position = vertical ? this.#selected.row : this.#selected.column;
     const fixed = vertical ? this.#selected.column : this.#selected.row;
@@ -4948,7 +4949,7 @@ class DocenWorkbook extends FASTElement {
       canvas.style.height = "100%";
       return;
     }
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     const metrics = this.#metricsOf(sheet);
     const frozenPane = frozenPaneOf(sheet, bounds);
     const frozenRows = frozenPane.rows;
@@ -5744,19 +5745,6 @@ class DocenWorkbook extends FASTElement {
       );
   }
 
-  #boundsOf(sheet: WorksheetOptions): { rows: number; columns: number } {
-    let rows = MAX_ROWS;
-    let columns = MAX_COLUMNS;
-    for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
-      rows = Math.max(rows, Math.min(MAX_ROWS, row.rowNumber ?? rowIndex + 1));
-      for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
-        const position = cell.reference ? parseA1Cell(cell.reference) : undefined;
-        columns = Math.max(columns, Math.min(MAX_COLUMNS, position?.col ?? cellIndex + 1));
-      }
-    }
-    return { rows: Math.min(MAX_ROWS, rows), columns: Math.min(MAX_COLUMNS, columns) };
-  }
-
   #firstVisibleSheetIndex(workbook: WorkbookOptions): number | undefined {
     const index = workbook.worksheets?.findIndex(
       (sheet) => sheet.state === undefined || sheet.state === "visible",
@@ -5776,7 +5764,7 @@ class DocenWorkbook extends FASTElement {
     rangeWidth: (startColumn: number, endColumn: number) => number;
     rangeHeight: (startRow: number, endRow: number) => number;
   } {
-    const bounds = sheet ? this.#boundsOf(sheet) : { rows: MAX_ROWS, columns: MAX_COLUMNS };
+    const bounds = SHEET_BOUNDS;
     const rowHeaderWidth = this.#headings
       ? Math.max(ROW_HEADER_WIDTH, String(bounds.rows).length * 7 + 10)
       : 0;
@@ -6231,7 +6219,7 @@ class DocenWorkbook extends FASTElement {
     const rect = grid.getBoundingClientRect();
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     const frozenPane = frozenPaneOf(sheet, bounds);
     const frozenRows = frozenPane.rows;
     const frozenColumns = frozenPane.columns;
@@ -6254,13 +6242,8 @@ class DocenWorkbook extends FASTElement {
     const x = localX <= frozenX ? localX : localX + scrollX;
     const y = localY <= frozenY ? localY : localY + scrollY;
     if (x < metrics.rowHeaderWidth || y < metrics.headerHeight) return null;
-    const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, this.#boundsOf(sheet).rows);
-    const column = this.#indexAtOffset(
-      x,
-      metrics.columnX,
-      metrics.columnWidth,
-      this.#boundsOf(sheet).columns,
-    );
+    const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, MAX_ROWS);
+    const column = this.#indexAtOffset(x, metrics.columnX, metrics.columnWidth, MAX_COLUMNS);
     return row !== undefined &&
       column !== undefined &&
       row >= 1 &&
@@ -6280,7 +6263,7 @@ class DocenWorkbook extends FASTElement {
     const rect = grid.getBoundingClientRect();
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     const frozenPane = frozenPaneOf(sheet, bounds);
     const frozenRows = frozenPane.rows;
     const frozenColumns = frozenPane.columns;
@@ -6324,7 +6307,7 @@ class DocenWorkbook extends FASTElement {
     const rect = grid.getBoundingClientRect();
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
-    const bounds = this.#boundsOf(sheet);
+    const bounds = SHEET_BOUNDS;
     const frozenPane = frozenPaneOf(sheet, bounds);
     const frozenRows = frozenPane.rows;
     const frozenColumns = frozenPane.columns;
@@ -6437,7 +6420,7 @@ class DocenWorkbook extends FASTElement {
         return next;
       });
     } else if (axis === "row") {
-      const bounds = this.#boundsOf(sheet);
+      const bounds = SHEET_BOUNDS;
       const allRowsSelected = merged.some((range) => range.start === 1 && range.end >= bounds.rows);
       if (allRowsSelected) {
         const format = sheet.sheetFormat === false ? {} : { ...sheet.sheetFormat };
@@ -6469,7 +6452,7 @@ class DocenWorkbook extends FASTElement {
 
     if (JSON.stringify(before) === JSON.stringify(sheet)) return;
     if (hidden) {
-      const bounds = this.#boundsOf(sheet);
+      const bounds = SHEET_BOUNDS;
       const metrics = this.#metricsOf(sheet);
       if (
         axis === "row" &&
@@ -7362,7 +7345,7 @@ class DocenWorkbook extends FASTElement {
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (grid && this.activeSheet) {
       const metrics = this.#metricsOf(this.activeSheet);
-      const bounds = this.#boundsOf(this.activeSheet);
+      const bounds = SHEET_BOUNDS;
       const frozenPane = frozenPaneOf(this.activeSheet, bounds);
       const frozenRows = frozenPane.rows;
       const frozenColumns = frozenPane.columns;
