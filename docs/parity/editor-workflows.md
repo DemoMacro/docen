@@ -1,0 +1,20 @@
+# Office editor workflows
+
+The three demos use the same workspace, title bar, ribbon renderer, document area and status bar. The domain editor owns its commands and canvas. Verify edits through the demo, then save and reopen the file with the corresponding `office-open` codec.
+
+| Priority | Surface                       | Implementation and acceptance                                                                                                                                                                                                                                                                                              |
+| -------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1        | Workbook ribbon               | Keep large commands beside stacks of compact controls. Switch all seven tabs in English and Chinese. Check that the formula bar stays in place and that a command reached through Home, its domain tab or command search edits the same selection.                                                                         |
+| 2        | Excel / WPS cell editing      | Check double-click, F2, direct typing, IME composition, formula-bar edits, Enter, Tab, Escape and undo. Exercise single, rectangular, discontiguous, hidden and merged ranges. Navigate to XFD1048576 on a sparse sheet and check both scroll axes. Save and reopen formulas, cached values, themed fills and font colors. |
+| 3        | Workbook objects              | Insert/delete rows and columns around formulas, charts, page breaks, comments and anchored objects. Compare the resulting references and anchors after reopen. Test scatter and bubble series with distinct X, Y and size arrays.                                                                                          |
+| 4        | Word / WPS Writer             | Edit a styled paragraph and nested table across a portrait/landscape section boundary. Move an anchored picture, undo, save and reopen. Compare pagination, line breaks and object bounds with the existing PDF oracle.                                                                                                    |
+| 5        | PowerPoint / WPS Presentation | Select, group, move, resize and reorder shapes, edit text and chart series, then undo and reopen. Compare text bounds, stacking order and inherited master/layout formatting with the slide oracle.                                                                                                                        |
+
+Use the existing Word and PowerPoint corpus and oracle scripts. Keep projection results, actual desktop PDF comparisons and files without a reference export separate in reports. Run Office COM exports serially. For ribbon changes, record viewport size, locale, active tab and measured bounds from the actual demo in a browser.
+
+## Product references
+
+- [Microsoft Excel basic tasks](https://support.microsoft.com/en-us/excel/basic-tasks-in-excel)
+- [Excel paste options](https://support.microsoft.com/en-us/excel/paste-options)
+- [WPS Spreadsheet cell alignment](https://wps.com/academy/how-to-set-the-cell-alignment-in-wps-spreadsheet/1861441)
+- [WPS Spreadsheet keyboard editing](https://wps.com/academy/how-to-press-enter-in-wps-spreadsheet-step-by-step-guide-quick-tutorials-1878683)
