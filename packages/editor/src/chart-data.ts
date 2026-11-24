@@ -7,6 +7,82 @@ export interface ChartDataPatch {
   categories?: (string | null)[];
   categorySourceIndices?: (number | null)[];
   series?: { sourceIndex?: number; name?: string; values?: ChartValue[] }[];
+  coordinates?: CoordinateEdit[];
+}
+
+export type CoordinateAxis = "xValues" | "yValues" | "bubbleSize";
+export const MAX_COORDINATE_GAP = 8;
+export interface CoordinateEdit {
+  sourceIndex: number;
+  axis: CoordinateAxis;
+  points: { index: number; value: number | null }[];
+}
+
+export function coordinatePositions(values: readonly ChartValue[]): Map<number, number> {
+  const positions = new Map<number, number>();
+  values.forEach((value, position) => {
+    if (value !== null) positions.set(typeof value === "object" ? value.index : position, position);
+  });
+  return positions;
+}
+
+function editCoordinates(
+  entry: ChartDataSeries,
+  { axis, points }: CoordinateEdit,
+): ChartDataSeries {
+  if (!("xValues" in entry)) return entry;
+  const source =
+    axis === "bubbleSize" ? ("bubbleSize" in entry ? entry.bubbleSize : undefined) : entry[axis];
+  if (!source || !points.length) return entry;
+  const positions = coordinatePositions(source);
+  const compact = source.length > (positions.size + 1) * (MAX_COORDINATE_GAP + 1);
+  const values = compact ? [] : source.slice();
+  if (compact) {
+    for (const [index, position] of positions) {
+      const point = source[position]!;
+      positions.set(index, values.length);
+      values.push(typeof point === "object" ? point : { index, value: point });
+    }
+  }
+  let requiredCount = compact ? source.length : 0;
+  for (const { index, value } of points) {
+    const position = positions.get(index);
+    if (position !== undefined) {
+      values[position] = valueWithNumber(values[position] ?? null, value);
+    } else if (value === null) {
+      continue;
+    } else if (index - values.length > MAX_COORDINATE_GAP || values[index] != null) {
+      positions.set(index, values.length);
+      values.push({ index, value });
+    } else {
+      while (values.length < index) values.push(null);
+      positions.set(index, index);
+      values[index] = value;
+    }
+    if (value !== null) requiredCount = Math.max(requiredCount, index + 1);
+  }
+  const next = { ...entry, [axis]: values };
+  const countKey =
+    axis === "xValues"
+      ? "xPointCount"
+      : axis === "yValues"
+        ? "yPointCount"
+        : "bubbleSizePointCount";
+  const count =
+    countKey === "bubbleSizePointCount"
+      ? "bubbleSizePointCount" in entry
+        ? entry.bubbleSizePointCount
+        : undefined
+      : entry[countKey];
+  return {
+    ...next,
+    ...(count !== false && requiredCount > (count ?? values.length)
+      ? { [countKey]: requiredCount }
+      : {}),
+    ...(axis === "xValues" && entry.xCache === false ? { xCache: true } : {}),
+    ...(axis === "yValues" && entry.yCache === false ? { yCache: true } : {}),
+    ...(axis === "yValues" && entry.valueCache === false ? { valueCache: true } : {}),
+  };
 }
 
 type ChartDataSeries = NonNullable<ChartOptions["series"]>[number];
@@ -130,6 +206,7 @@ function syncCategorySources(
   rowMap: CategoryRowMap | undefined,
 ): void {
   series.forEach((entry, index) => {
+    if (!("values" in entry)) return;
     const source = entry.categorySource;
     if (!source?.categories || source.categoryLabels || source.multiLevelCategories) return;
     const previousIndex = previousIndices[index];
@@ -148,6 +225,14 @@ export function applyChartDataPatch<T extends ChartDataOptions>(
   patch: ChartDataPatch,
 ): T {
   const next: ChartDataOptions = { ...chart };
+  if (chart.series && patch.coordinates?.length) {
+    const series = [...chart.series];
+    for (const edit of patch.coordinates) {
+      const entry = series[edit.sourceIndex];
+      if (entry) series[edit.sourceIndex] = editCoordinates(entry, edit);
+    }
+    next.series = series;
+  }
   const previousCategories = chart.categories ?? [];
   const rowMap = patch.categories
     ? categoryRows(patch.categories, patch.categorySourceIndices)
@@ -159,7 +244,7 @@ export function applyChartDataPatch<T extends ChartDataOptions>(
   if (patch.categories)
     next.categories = patchCategories(previousCategories, patch.categories, rowMap);
   if (patch.series) {
-    const previous = chart.series ?? [];
+    const previous = next.series ?? [];
     const nextSeries: ChartDataSeries[] = [];
     const previousIndices: (number | undefined)[] = [];
     const valuesLengths: number[] = [];

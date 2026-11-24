@@ -66,6 +66,10 @@ const translations = new Map<string, Record<string, string>>([
     "en",
     {
       "taskPane.close": "Close panel",
+      "chart-data.series": "Series",
+      "chart-data.bubble-size": "Bubble size",
+      "chart-data.add-point": "Add point",
+      "chart-data.invalid-number": "Enter a finite number or leave the cell blank.",
       "outline.empty": "No outline entries",
       "properties.empty": "No properties",
       "nav.search": "Search",
@@ -103,6 +107,10 @@ const translations = new Map<string, Record<string, string>>([
     "zh-CN",
     {
       "taskPane.close": "关闭面板",
+      "chart-data.series": "系列",
+      "chart-data.bubble-size": "气泡大小",
+      "chart-data.add-point": "添加数据点",
+      "chart-data.invalid-number": "请输入有限数值或留空。",
       "outline.empty": "暂无大纲条目",
       "properties.empty": "暂无属性",
       "nav.search": "搜索",

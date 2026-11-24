@@ -1,7 +1,14 @@
 import type { CategoryPointOptions, ChartValue } from "@docen/pptx";
 import { FASTElement, css, customElement, html, observable, ref } from "@microsoft/fast-element";
 
-import type { ChartDataOptions, ChartDataPatch } from "../../../chart-data";
+import {
+  coordinatePositions,
+  MAX_COORDINATE_GAP,
+  type ChartDataOptions,
+  type ChartDataPatch,
+  type CoordinateAxis,
+  type CoordinateEdit,
+} from "../../../chart-data";
 import { chartTitleTextOf } from "../../../document/chart-text";
 import { observeLang, t } from "../../i18n/localize";
 
@@ -57,6 +64,20 @@ const styles = css`
     justify-self: start;
     margin-top: 2px;
   }
+  .coordinates {
+    overflow: auto;
+    max-height: 320px;
+  }
+  .coordinates table {
+    width: 100%;
+    margin-bottom: 6px;
+  }
+  .coordinates input {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    padding: 4px;
+  }
 `;
 
 type FluentTextInput = HTMLElement & { value: string };
@@ -103,6 +124,7 @@ const template = html<DocenChartDataDialog>`
         <fluent-text-input ${ref("titleInput")}></fluent-text-input>
       </div>
       <div class="grid" ${ref("grid")}></div>
+      <div class="coordinates" ${ref("coordinates")}></div>
     </div>
     <div slot="action">
       <fluent-button ${ref("cancelBtn")} @click="${(x) => x.hide()}"></fluent-button>
@@ -130,10 +152,18 @@ class DocenChartDataDialog extends FASTElement {
   @observable titleLabel?: HTMLElement;
   @observable titleInput?: FluentTextInput;
   @observable grid?: HTMLElement;
+  @observable coordinates?: HTMLElement;
   @observable okBtn?: HTMLElement;
   @observable cancelBtn?: HTMLElement;
 
   #unobserveLang?: () => void;
+  #initialTitle = "";
+  #initialCategoryInputs?: Map<FluentTextInput, string>;
+  #coordinateColumns: {
+    sourceIndex: number;
+    axis: CoordinateAxis;
+    inputs: Map<number, HTMLInputElement>;
+  }[] = [];
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -176,7 +206,8 @@ class DocenChartDataDialog extends FASTElement {
     );
     // A rich title keeps its layout/style through the command; the grid edits
     // only the flattened visible text.
-    if (this.titleInput) this.titleInput.value = chart?.title ? chartTitleTextOf(chart.title) : "";
+    this.#initialTitle = chart?.title ? chartTitleTextOf(chart.title) : "";
+    if (this.titleInput) this.titleInput.value = this.#initialTitle;
     this.#sourceCategories = Array.from(
       { length: categorySlotCount },
       (_, slot) => sourceCategoriesBySlot.get(slot) ?? null,
@@ -198,6 +229,19 @@ class DocenChartDataDialog extends FASTElement {
         : [],
     );
     this.#render();
+    this.#renderCoordinates(series);
+    if (this.grid) {
+      const hasCoordinates = this.#coordinateColumns.length > 0;
+      this.grid.style.display = hasCoordinates && !valueSeries.length ? "none" : "grid";
+      this.#initialCategoryInputs = hasCoordinates
+        ? new Map(
+            Array.from(
+              this.grid.querySelectorAll<FluentTextInput>("fluent-text-input"),
+              (input) => [input, input.value],
+            ),
+          )
+        : undefined;
+    }
     this.dialogEl?.show();
   }
 
@@ -206,9 +250,44 @@ class DocenChartDataDialog extends FASTElement {
   }
 
   applyGrid(): void {
+    const patch: ChartDataPatch = {};
+    const edits: CoordinateEdit[] = [];
+    for (const { sourceIndex, axis, inputs } of this.#coordinateColumns) {
+      const points: CoordinateEdit["points"] = [];
+      for (const [index, input] of inputs.entries()) {
+        if (input.value === input.defaultValue) continue;
+        const raw = input.value.trim();
+        const value = decimalNumberValueOf(raw);
+        if (raw && value === null) {
+          input.setCustomValidity(t("chart-data.invalid-number", this));
+          input.reportValidity();
+          input.focus();
+          return;
+        }
+        points.push({ index, value });
+      }
+      if (points.length) edits.push({ sourceIndex, axis, points });
+    }
+    if (edits.length) patch.coordinates = edits;
+    if (this.titleInput && this.titleInput.value !== this.#initialTitle)
+      patch.title = this.titleInput.value.trim();
+    const initial = this.#initialCategoryInputs;
+    const current = this.grid?.querySelectorAll<FluentTextInput>("fluent-text-input");
+    if (
+      !initial ||
+      (current &&
+        (current.length !== initial.size ||
+          Array.from(current).some((input) => initial.get(input) !== input.value)))
+    ) {
+      Object.assign(patch, this.#categoryPatch());
+    }
+    this.$emit("chart:ok", { patch });
+    this.hide();
+  }
+
+  #categoryPatch(): ChartDataPatch {
     this.#collect();
-    const patch: ChartDataPatch = {
-      title: this.titleInput?.value.trim() ?? "",
+    return {
       categories: this.#categories.map((c) => (c === null ? null : c.trim())),
       categorySourceIndices: [...this.#sourceRows],
       series: this.#series.map((s, i) => ({
@@ -217,8 +296,88 @@ class DocenChartDataDialog extends FASTElement {
         values: [...(this.#sourceValues[i] ?? s.values)],
       })),
     };
-    this.$emit("chart:ok", { patch });
-    this.hide();
+  }
+
+  #renderCoordinates(series: readonly ChartDataSeries[]): void {
+    const container = this.coordinates;
+    if (!container) return;
+    container.replaceChildren();
+    this.#coordinateColumns = [];
+    series.forEach((entry, sourceIndex) => {
+      if (!("xValues" in entry)) return;
+      const table = document.createElement("table");
+      const name =
+        labelTextOf(entry.name ?? "") || `${t("chart-data.series", this)} ${sourceIndex + 1}`;
+      table.createCaption().textContent = name;
+      const header = table.createTHead().insertRow();
+      const body = table.createTBody();
+      const axes: CoordinateAxis[] = ["xValues", "yValues"];
+      if ("bubbleSize" in entry) axes.push("bubbleSize");
+      const occupied = new Set<number>();
+      let lastIndex = 0;
+      const columns = axes.map((axis) => {
+        const label =
+          axis === "xValues" ? "X" : axis === "yValues" ? "Y" : t("chart-data.bubble-size", this);
+        const heading = document.createElement("th");
+        heading.scope = "col";
+        heading.textContent = label;
+        header.append(heading);
+        const values =
+          axis === "bubbleSize" ? ("bubbleSize" in entry ? entry.bubbleSize : []) : entry[axis];
+        const positions = coordinatePositions(values);
+        for (const index of positions.keys()) occupied.add(index);
+        lastIndex = Math.max(lastIndex, values.length - 1);
+        const inputs = new Map<number, HTMLInputElement>();
+        this.#coordinateColumns.push({ sourceIndex, axis, inputs });
+        return { label, values, positions, inputs };
+      });
+      for (const count of [
+        entry.xPointCount,
+        entry.yPointCount,
+        "bubbleSizePointCount" in entry && entry.bubbleSizePointCount,
+      ]) {
+        if (typeof count === "number") lastIndex = Math.max(lastIndex, count - 1);
+      }
+      for (const index of occupied) lastIndex = Math.max(lastIndex, index);
+      occupied.add(lastIndex);
+      const slots: number[] = [];
+      for (const slot of [...occupied].sort((left, right) => left - right)) {
+        const firstEmpty = (slots.at(-1) ?? -1) + 1;
+        if (slot - firstEmpty <= MAX_COORDINATE_GAP) {
+          for (let index = firstEmpty; index < slot; index++) slots.push(index);
+        }
+        slots.push(slot);
+      }
+      const collapsed = slots.length < lastIndex + 1;
+      if (collapsed) header.prepend(document.createElement("th"));
+      const addRow = (index: number) => {
+        const row = body.insertRow();
+        if (collapsed) {
+          const heading = document.createElement("th");
+          heading.scope = "row";
+          heading.textContent = String(index + 1);
+          row.append(heading);
+        }
+        for (const { label, values, positions, inputs } of columns) {
+          const position = positions.get(index);
+          const value = position === undefined ? null : values[position];
+          const input = document.createElement("input");
+          input.defaultValue =
+            value == null ? "" : String(typeof value === "object" ? value.value : value);
+          input.setAttribute("aria-label", `${name} · ${label} · ${index + 1}`);
+          input.addEventListener("input", () => input.setCustomValidity(""));
+          row.insertCell().append(input);
+          inputs.set(index, input);
+        }
+      };
+      for (const slot of slots) addRow(slot);
+      const addLabel = t("chart-data.add-point", this);
+      container.append(
+        table,
+        this.#toolButton(addLabel, addLabel, () => addRow(++lastIndex)),
+      );
+    });
+    container.hidden = !this.#coordinateColumns.length;
   }
 
   /** The live grid state — mutated through #collect (before a structural
