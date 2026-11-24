@@ -4028,25 +4028,40 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
-  it("fills a multi-cell selection with Ctrl+Enter", () => {
-    const editor = new DocenWorkbook();
-    document.body.append(editor);
-    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
-    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
-    const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
-    name!.value = "A1:A2";
-    name!.dispatchEvent(new Event("change", { bubbles: true }));
-    formula!.value = "=ROW()";
-    formula!.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
-    );
+  it.each(["formula", "grid"])(
+    "fills a multi-cell selection from the %s with Ctrl+Enter as one undo step",
+    (source) => {
+      const editor = new DocenWorkbook();
+      document.body.append(editor);
+      editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+      const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+      const formula = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]');
+      name!.value = "A1:A2";
+      name!.dispatchEvent(new Event("change", { bubbles: true }));
+      const canvas = editor.shadowRoot!.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      if (source === "grid")
+        canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+      const input =
+        source === "grid"
+          ? editor.shadowRoot!.querySelector<HTMLInputElement>(".editor")!
+          : formula!;
+      input.value = "=ROW()";
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+      );
 
-    expect(editor.getContent()?.worksheets?.[0]?.rows).toEqual([
-      { rowNumber: 1, cells: [{ reference: "A1", formula: "ROW()", value: 1 }] },
-      { rowNumber: 2, cells: [{ reference: "A2", formula: "ROW()", value: 2 }] },
-    ]);
-    editor.remove();
-  });
+      expect(editor.getContent()?.worksheets?.[0]?.rows).toEqual([
+        { rowNumber: 1, cells: [{ reference: "A1", formula: "ROW()", value: 1 }] },
+        { rowNumber: 2, cells: [{ reference: "A2", formula: "ROW()", value: 2 }] },
+      ]);
+      expect(editor.shadowRoot!.querySelector(".editor")).toBeNull();
+      canvas.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+      );
+      expect(editor.getContent()?.worksheets?.[0]?.rows).toBeUndefined();
+      editor.remove();
+    },
+  );
 
   it("shifts lowercase formula references when filling a selection", () => {
     const editor = new DocenWorkbook();

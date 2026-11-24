@@ -1807,8 +1807,11 @@ class DocenWorkbook extends FASTElement {
       }
       if (event.key === "Enter") {
         event.preventDefault();
-        this.#commitCellEdit(target);
-        if (!event.ctrlKey && !event.metaKey) this.#advanceCell("Enter", event.shiftKey);
+        if (event.ctrlKey || event.metaKey) this.#writeSelectedCells(target.value);
+        else {
+          this.#commitCellEdit(target);
+          this.#advanceCell("Enter", event.shiftKey);
+        }
         this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       } else if (event.key === "Tab") {
         event.preventDefault();
@@ -4131,7 +4134,7 @@ class DocenWorkbook extends FASTElement {
       this.#rejectArrayFormulaEdit();
       return;
     }
-    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    this.#discardCellEdit();
     const coordinates: { row: number; column: number }[] = [];
     const seen = new Set<string>();
     const bounds = this.#boundsOf(sheet);
