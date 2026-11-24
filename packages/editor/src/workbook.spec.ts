@@ -2925,35 +2925,54 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
-  it("copies populated cells when a selected range exceeds the text limit", () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText },
-    });
-    const editor = new DocenWorkbook();
-    try {
-      document.body.append(editor);
-      editor.setContent({
-        worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "keep" }] }] }],
+  it.each(["A1:B1", "A1:B10001"])(
+    "copies displayed numbers from %s and saves their values",
+    async (range) => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText },
       });
-      const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
-      const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
-      name!.value = "A1:A10001";
-      name!.dispatchEvent(new Event("change", { bubbles: true }));
+      const editor = new DocenWorkbook();
+      try {
+        document.body.append(editor);
+        editor.setContent({
+          worksheets: [
+            {
+              name: "Sheet1",
+              rows: [
+                {
+                  cells: [
+                    { reference: "A1", value: -1234.5, style: { numFmt: "$#,##0.00;($#,##0.00)" } },
+                    { reference: "B1", value: 0.125, style: { numFmt: "0.0%" } },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+        const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+        const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+        name!.value = range;
+        name!.dispatchEvent(new Event("change", { bubbles: true }));
 
-      canvas?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
-      );
+        canvas?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }),
+        );
 
-      expect(writeText).toHaveBeenCalledWith("keep");
-    } finally {
-      editor.remove();
-      if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
-      else Reflect.deleteProperty(navigator, "clipboard");
-    }
-  });
+        expect(writeText).toHaveBeenCalledWith("($1,234.50)\t12.5%");
+        const reopened = await parseWorkbook(await editor.saveXLSX());
+        expect(reopened.worksheets?.[0]?.rows?.[0]?.cells?.map((cell) => cell.value)).toEqual([
+          -1234.5, 0.125,
+        ]);
+      } finally {
+        editor.remove();
+        if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+        else Reflect.deleteProperty(navigator, "clipboard");
+      }
+    },
+  );
 
   it("preserves empty row and column offsets in sparse full-sheet copies", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

@@ -85,7 +85,8 @@
     "image-meta": "0.2.2",
     "leafer-ui": "2.3.2",
     "office-open": "0.15.3",
-    "prosemirror-search": "1.1.1"
+    "prosemirror-search": "1.1.1",
+    "ssf": "0.11.2"
   },
   "devDependencies": {
     "@office-open/core": "0.15.3"

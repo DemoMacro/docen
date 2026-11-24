@@ -23,6 +23,7 @@ import {
 import type { App as LeaferApp } from "leafer-ui";
 import { calculateWorkbookFormulas } from "office-open/formula";
 
+import { wordWildcardToRegExp } from "./search/wildcard";
 import "./ui/components/workspace/workspace";
 import "./ui/components/workspace/title-bar";
 import "./ui/components/workspace/document-area";
@@ -35,13 +36,12 @@ import "./ui/components/workspace/comments-pane";
 import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
-import { wordWildcardToRegExp } from "./search/wildcard";
 import type { ColorValue } from "./ui/components/ribbon/color-picker";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
 import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
 import { syncCommandSearchAvailability } from "./ui/components/workspace/command-search";
-import "./ui/components/context-menu";
 import type { CommentCard } from "./ui/components/workspace/comments-pane";
+import "./ui/components/context-menu";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
 import { observeLang } from "./ui/i18n";
 import { registerComponents } from "./ui/registry";
@@ -60,6 +60,7 @@ import {
   type WorksheetShapeVisual,
 } from "./workbook/drawings";
 import { workbookText } from "./workbook/i18n";
+import { formatCellValue, builtInNumberFormat } from "./workbook/number-format";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 import { richTextLinesOf, type RichTextStyle } from "./workbook/rich-text";
 import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
@@ -3989,11 +3990,11 @@ class DocenWorkbook extends FASTElement {
       return rows
         .map((row) =>
           columns
-            .map((column) =>
-              ranges.some((selected) => this.#contains(selected, row, column))
-                ? this.#displayOf(this.#cellOf(sheet, row, column))
-                : "",
-            )
+            .map((column) => {
+              if (!ranges.some((selected) => this.#contains(selected, row, column))) return "";
+              const cell = this.#findCell(sheet, row, column);
+              return cell ? this.#displayOf(cell, this.#styleOf(cell, sheet, row, column)) : "";
+            })
             .join("\t"),
         )
         .join("\n");
@@ -4014,7 +4015,7 @@ class DocenWorkbook extends FASTElement {
           !ranges.some((selected) => this.#contains(selected, position.row, position.col))
         )
           continue;
-        const value = this.#displayOf(cell);
+        const value = this.#displayOf(cell, this.#styleOf(cell, sheet, position.row, position.col));
         if (value === "" && cell.formula === undefined && cell.value === undefined) continue;
         const values = occupied.get(position.row) ?? new Map<number, string>();
         values.set(position.col, value);
@@ -6067,28 +6068,7 @@ class DocenWorkbook extends FASTElement {
   #numberFormatOf(id: number | undefined): string | undefined {
     if (id === undefined) return undefined;
     const custom = this.#workbook?.numFmts?.find((item) => item.numFmtId === id)?.formatCode;
-    if (custom) return custom;
-    return {
-      0: "0",
-      1: "0",
-      2: "0.00",
-      3: "#,##0",
-      4: "#,##0.00",
-      9: "0%",
-      10: "0.00%",
-      14: "m/d/yy",
-      15: "d-mmm-yy",
-      16: "d-mmm",
-      17: "mmm-yy",
-      18: "h:mm AM/PM",
-      19: "h:mm:ss AM/PM",
-      20: "h:mm",
-      21: "h:mm:ss",
-      22: "m/d/yy h:mm",
-      45: "m:ss",
-      46: "[h]:mm:ss",
-      47: "mm:ss.000",
-    }[id];
+    return custom ?? builtInNumberFormat(id);
   }
 
   #columnSizeOf(width: number): number {
@@ -7050,124 +7030,11 @@ class DocenWorkbook extends FASTElement {
     if (cell.error !== undefined) return cell.error;
     const value = cell.value;
     if (value === null || value === undefined) return "";
-    if (value instanceof Date) return this.#formatDate(value, style?.numFmt);
-    if (typeof value === "number") {
-      if (this.#isDateFormat(style?.numFmt) && value >= 0)
-        return this.#formatSerialDate(value, style?.numFmt);
-      return this.#formatNumber(value, style?.numFmt);
-    }
+    if (value instanceof Date || typeof value === "number" || typeof value === "boolean")
+      return formatCellValue(value, style?.numFmt, this.#workbook?.properties?.date1904 === true);
     if (typeof value === "object")
       return value.text ?? value.runs?.map((run) => run.text).join("") ?? "";
     return String(value);
-  }
-
-  #isDateFormat(format: string | undefined): boolean {
-    if (!format) return false;
-    const normalized = format
-      .replace(/\\./g, "")
-      .replace(/"[^"]*"/g, "")
-      .replace(/\[[^\]]*\]/g, "")
-      .toLowerCase();
-    return /[yd]/.test(normalized) || /m/.test(normalized);
-  }
-
-  #formatSerialDate(value: number, format?: string): string {
-    if (format?.startsWith("[h]")) {
-      const totalSeconds = Math.round(value * 86_400);
-      const hours = Math.floor(totalSeconds / 3_600);
-      const minutes = Math.floor(totalSeconds / 60) % 60;
-      const seconds = totalSeconds % 60;
-      return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-    }
-    if (format === "m:ss") {
-      const totalSeconds = Math.round(value * 86_400);
-      return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
-    }
-    if (format === "mm:ss.000") {
-      const totalMilliseconds = Math.round(value * 86_400_000);
-      const minutes = Math.floor(totalMilliseconds / 60_000);
-      const seconds = Math.floor(totalMilliseconds / 1_000) % 60;
-      const milliseconds = totalMilliseconds % 1_000;
-      return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(
-        milliseconds,
-      ).padStart(3, "0")}`;
-    }
-    return this.#formatDate(this.#dateFromSerial(value), format);
-  }
-
-  #dateFromSerial(serial: number): Date {
-    const use1904 = this.#workbook?.properties?.date1904 === true;
-    const epoch = use1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, serial < 60 ? 31 : 30);
-    return new Date(epoch + serial * 86_400_000);
-  }
-
-  #formatDate(value: Date, format?: string): string {
-    if (!format) return value.toISOString().slice(0, 10);
-    const hour24 = value.getUTCHours();
-    const hour12 = hour24 % 12 || 12;
-    const month = value.getUTCMonth() + 1;
-    const day = value.getUTCDate();
-    const year = value.getUTCFullYear();
-    const minute = value.getUTCMinutes();
-    const second = value.getUTCSeconds();
-    const monthNames = [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December",
-    ];
-    const shortMonthNames = monthNames.map((name) => name.slice(0, 3));
-    const pad = (number: number): string => String(number).padStart(2, "0");
-    const meridiem = hour24 < 12 ? "AM" : "PM";
-    const tokens: Array<[RegExp, string]> = [
-      [/AM\/PM/gi, meridiem],
-      [/yyyy/gi, String(year)],
-      [/mmmm/gi, monthNames[month - 1] ?? ""],
-      [/mmm/gi, shortMonthNames[month - 1] ?? ""],
-      [/yy/gi, String(year).slice(-2)],
-      [/dd/gi, pad(day)],
-      [/d/gi, String(day)],
-      [/hh/gi, pad(hour12)],
-      [/h/gi, String(hour12)],
-      [/ss/gi, pad(second)],
-      [/s/gi, String(second)],
-      [/mm/gi, pad(minute)],
-      [/m/gi, String(month)],
-    ];
-    const replacements: string[] = [];
-    let output = format;
-    for (const [pattern, replacement] of tokens) {
-      const marker = `@{${replacements.length}}@`;
-      output = output.replace(pattern, marker);
-      replacements.push(replacement);
-    }
-    return output.replace(
-      /@\{(\d+)\}@/g,
-      (_match, index: string) => replacements[Number(index)] ?? "",
-    );
-  }
-
-  #formatNumber(value: number, format?: string): string {
-    if (!format) return String(value);
-    const percent = format.includes("%");
-    const source = percent ? value * 100 : value;
-    const decimal = format.match(/\.([0#]+)/)?.[1]?.length ?? 0;
-    const grouped = format.includes(",");
-    return (
-      source.toLocaleString("en-US", {
-        useGrouping: grouped,
-        minimumFractionDigits: decimal,
-        maximumFractionDigits: decimal,
-      }) + (percent ? "%" : "")
-    );
   }
 
   #applyEntry(cell: CellOptions, entry: string, preserveSharedFormula = false): void {
