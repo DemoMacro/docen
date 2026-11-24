@@ -2283,6 +2283,45 @@ describe("pictures and background", () => {
     expect(slides[0]!.background).toEqual({ kind: "solid", color: "F8F9FA" });
   });
 
+  it("selects the theme fill list for inherited and explicit bgRef indices after parsing", async () => {
+    const source: PresentationOptions = {
+      masters: [
+        {
+          name: "Master",
+          background: { reference: { index: 1001 } },
+          layouts: [{ name: "Layout", type: "blank", background: { reference: { index: 1 } } }],
+          theme: {
+            formatScheme: {
+              fillStyles: [{ type: "solid", color: "123456" }],
+              backgroundFillStyles: [
+                { type: "solid", color: "ABCDEF" },
+                { type: "solid", color: "FF0000" },
+              ],
+              lineStyles: [],
+              effectStyles: [],
+            },
+          },
+        },
+      ],
+      slides: [
+        { master: "Master", layout: "Layout" },
+        ...[0, 1000, 1001].map((index) => ({
+          master: "Master",
+          layout: "Layout",
+          background: { reference: { index } },
+        })),
+      ],
+    };
+    const bytes = await generatePresentation(source, { type: "uint8array" });
+    const { slides } = project(await parsePresentation(bytes));
+    expect(slides.map((slide) => slide.background)).toEqual([
+      { kind: "solid", color: "123456" },
+      undefined,
+      undefined,
+      { kind: "solid", color: "ABCDEF" },
+    ]);
+  });
+
   it("resolves the second bg style's gradient with phClr stops", () => {
     const { slides } = project({
       masters: [

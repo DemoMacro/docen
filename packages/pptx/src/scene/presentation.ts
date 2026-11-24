@@ -139,6 +139,7 @@ interface ThemeContext {
   themeColors?: ThemeColors;
   themeFonts?: ThemeFonts;
   tableStyles?: Record<string, ReturnType<typeof regionsOf>>;
+  fillStyles: FillOptions[];
   backgroundFillStyles: FillOptions[];
   lineStyles?: NonNullable<ThemeOptions["formatScheme"]>["lineStyles"];
   colorMapping: ColorMappingOptions;
@@ -183,6 +184,7 @@ function tableContextOf(
     themeColors,
     themeFonts,
     tableStyles,
+    fillStyles: formatScheme?.fillStyles ?? [],
     backgroundFillStyles: formatScheme?.backgroundFillStyles ?? [],
     lineStyles: formatScheme?.lineStyles,
     colorMapping,
@@ -686,19 +688,17 @@ function slideBackgroundOf(
   return undefined;
 }
 
-/** A p:bgRef style-matrix reference → the theme's background fill style at
- * the index (bgFillStyleLst addresses from 1001), its phClr placeholders
- * replaced with the reference's color. */
+/** A p:bgRef selects fillStyleLst from 1 or bgFillStyleLst from 1001. */
 function bgRefFill(
   reference: StyleMatrixReferenceOptions,
   context: ThemeContext,
   widthPx: number,
   heightPx: number,
 ): ProjectedSlideBackground | undefined {
+  const { index } = reference;
+  if (index === 0 || index === 1000) return undefined;
   const style =
-    context.backgroundFillStyles[
-      reference.index >= 1001 ? reference.index - 1001 : reference.index
-    ];
+    index < 1000 ? context.fillStyles[index - 1] : context.backgroundFillStyles[index - 1001];
   if (!style) return undefined;
   const phClr = styleColorOf(reference.color, context, undefined);
   return backgroundOf(resolveFillColors(style, phClr, context), widthPx, heightPx);
