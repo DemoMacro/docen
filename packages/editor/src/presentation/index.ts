@@ -172,6 +172,7 @@ import {
   tableSelectionFor,
   type TableSelectionRange,
 } from "./table-selection";
+import { handleTextEditorKeyDown } from "./text-editor-keys";
 import { disposeTextAreaMirror, measureTextAreaContent } from "./text-overlay";
 import { formatText, textOf, writeText, type TextEditSource } from "./text-session";
 // Side-effect: register the presentation translation tables.
@@ -1796,12 +1797,7 @@ class DocenPresentation extends AddinHost {
       });
     };
     editor.addEventListener("keydown", (event) => {
-      // Escape leaves the edit (committing); typing keys stay in the textarea.
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        this.#exitTextEditing(true);
-      }
-      event.stopPropagation();
+      handleTextEditorKeyDown(event, composing, () => this.#exitTextEditing(true));
     });
     editor.addEventListener("input", () => {
       syncLayout();
@@ -2003,11 +1999,19 @@ class DocenPresentation extends AddinHost {
           }
         : {}),
     });
+    let composing = false;
     editor.addEventListener("keydown", (event) => {
-      // Escape leaves the edit (committing); Tab walks cells like DOCX and
+      if (
+        handleTextEditorKeyDown(event, composing, () => {
+          if (this.#tableSelection) this.#setTableSelection(null);
+          else this.#exitTextEditing(true);
+        })
+      )
+        return;
+      // Escape leaves the edit only after IME ends; Tab walks cells like DOCX and
       // every other key stays in the textarea's native text session.
       if (this.#tableSelection) {
-        if (event.key === "Escape" || event.key === "Enter") {
+        if (event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
           this.#setTableSelection(null);
@@ -2050,13 +2054,7 @@ class DocenPresentation extends AddinHost {
         this.#moveTableCellEditor(event.shiftKey ? -1 : 1);
         return;
       }
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        this.#exitTextEditing(true);
-      }
-      event.stopPropagation();
     });
-    let composing = false;
     let lastWritten = editor.value;
     const writeThrough = (): void => {
       if (composing || this.#textEditRaf) return;
