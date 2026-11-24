@@ -2313,6 +2313,16 @@ describe("DocenWorkbook", () => {
       '[data-action="insert-function"]',
     );
     expect(insert?.getAttribute("aria-label")).toBe("插入函数");
+    expect(editor.shadowRoot?.querySelector('[data-action="save"]')?.getAttribute("label")).toBe(
+      "保存",
+    );
+    expect(
+      editor.shadowRoot?.querySelector('[data-role="formula"]')?.getAttribute("placeholder"),
+    ).toBe("输入值或公式");
+    const panel = editor.shadowRoot?.querySelector('docen-ribbon-panel[value="data"]');
+    editor.filename = "<new>.xlsx";
+    expect(editor.shadowRoot?.querySelector(".filename")?.textContent).toBe("<new>.xlsx");
+    expect(editor.shadowRoot?.querySelector('docen-ribbon-panel[value="data"]')).toBe(panel);
     insert?.click();
     expect(editor.shadowRoot?.querySelector("docen-formula-dialog")).toBeTruthy();
     editor.remove();

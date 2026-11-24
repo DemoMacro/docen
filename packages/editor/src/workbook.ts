@@ -43,7 +43,7 @@ import { syncCommandSearchAvailability } from "./ui/components/workspace/command
 import "./ui/components/context-menu";
 import type { CommentCard } from "./ui/components/workspace/comments-pane";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
-import { observeLang, t } from "./ui/i18n";
+import { observeLang } from "./ui/i18n";
 import { registerComponents } from "./ui/registry";
 import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
 import {
@@ -59,6 +59,7 @@ import {
   type WorksheetDrawingVisual,
   type WorksheetShapeVisual,
 } from "./workbook/drawings";
+import { workbookText } from "./workbook/i18n";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 import { richTextLinesOf, type RichTextStyle } from "./workbook/rich-text";
 import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
@@ -722,6 +723,7 @@ const template = html<DocenWorkbook>`
         ></docen-ribbon-button>
         <span class="filename">Workbook</span>
       </div>
+      <docen-command-search slot="search"></docen-command-search>
     </docen-title-bar>
     <docen-ribbon slot="ribbon" part="ribbon">
       <docen-ribbon-panel value="home" data-active></docen-ribbon-panel>
@@ -878,7 +880,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   filenameChanged(): void {
-    this.#renderChrome();
+    this.#syncFilename();
   }
 
   disconnectedCallback(): void {
@@ -943,21 +945,40 @@ class DocenWorkbook extends FASTElement {
     const titleBar = root?.querySelector("docen-title-bar");
     const ribbon = root?.querySelector("docen-ribbon");
     if (!root || !titleBar || !ribbon) return;
-    const filename = this.filename || "Workbook";
-    titleBar.innerHTML = `
-      <div slot="start" class="header-controls">
-        <strong>Excel</strong>
-        <docen-ribbon-button data-action="open" icon="open" label="Open" icon-only></docen-ribbon-button>
-        <docen-ribbon-button data-action="save" icon="save" label="Save" icon-only${this.#workbook ? "" : " disabled"}></docen-ribbon-button>
-        <docen-ribbon-button data-action="undo" icon="undo" label="Undo" icon-only${this.#history.length > 0 ? "" : " disabled"}></docen-ribbon-button>
-        <docen-ribbon-button data-action="redo" icon="redo" label="Redo" icon-only${this.#redo.length > 0 ? "" : " disabled"}></docen-ribbon-button>
-        <span class="filename">${this.#escapeHtml(filename)}</span>
-      </div>
-      <docen-command-search slot="search"></docen-command-search>
-    `;
     const tabs = workbookRibbonTabs();
     const workspace = root.querySelector("docen-workspace") ?? document.documentElement;
-    const insertLabel = t("xlsx.ribbon.text.Insert function", workspace);
+    this.#syncFilename();
+    for (const [action, label] of Object.entries({
+      open: "Open",
+      save: "Save",
+      undo: "Undo",
+      redo: "Redo",
+    })) {
+      titleBar
+        .querySelector(`[data-action="${action}"]`)
+        ?.setAttribute("label", workbookText(label, workspace));
+    }
+    root
+      .querySelector('[data-role="name"]')
+      ?.setAttribute("aria-label", workbookText("Name Box", workspace));
+    const formula = root.querySelector('[data-role="formula"]');
+    formula?.setAttribute("aria-label", workbookText("Formula bar", workspace));
+    formula?.setAttribute("placeholder", workbookText("Enter value or formula", workspace));
+    if (!this.activeSheet)
+      root
+        .querySelector("docen-status-bar")
+        ?.setAttribute("message", workbookText("Open an XLSX workbook", workspace));
+    const toggle = root.querySelector('[data-action="toggle-formula-bar"]');
+    toggle?.setAttribute(
+      "aria-label",
+      workbookText(
+        toggle.getAttribute("aria-expanded") === "true"
+          ? "Collapse formula bar"
+          : "Expand formula bar",
+        workspace,
+      ),
+    );
+    const insertLabel = workbookText("Insert function", workspace);
     const insertFunction = root.querySelector('[data-action="insert-function"]');
     insertFunction?.setAttribute("aria-label", insertLabel);
     insertFunction?.setAttribute("title", insertLabel);
@@ -970,14 +991,9 @@ class DocenWorkbook extends FASTElement {
     this.#updateHistoryButtons();
   }
 
-  #escapeHtml(value: string): string {
-    return value.replace(/[&<>"']/g, (character) => {
-      if (character === "&") return "&amp;";
-      if (character === "<") return "&lt;";
-      if (character === ">") return "&gt;";
-      if (character === '"') return "&quot;";
-      return "&#39;";
-    });
+  #syncFilename(): void {
+    const label = this.shadowRoot?.querySelector(".filename");
+    if (label) label.textContent = this.filename || workbookText("Workbook", label);
   }
 
   get workbook(): WorkbookOptions | null {
@@ -1143,22 +1159,25 @@ class DocenWorkbook extends FASTElement {
 
     const items = this.#contextAxis
       ? [
-          { text: t("Insert", this), event: "insert-axis" },
-          { text: t("Delete", this), event: "delete-axis" },
+          { text: workbookText("Insert", menu), event: "insert-axis" },
+          { text: workbookText("Delete", menu), event: "delete-axis" },
           { text: "-" },
-          { text: t("Hide", this), event: "hide-axis" },
+          { text: workbookText("Hide", menu), event: "hide-axis" },
           {
-            text: t(this.#contextAxis === "row" ? "Unhide rows" : "Unhide columns", this),
+            text: workbookText(
+              this.#contextAxis === "row" ? "Unhide rows" : "Unhide columns",
+              menu,
+            ),
             event: "unhide-axis",
           },
         ]
       : [
-          { text: t("Cut", this), event: "cut" },
-          { text: t("Copy", this), event: "copy" },
+          { text: workbookText("Cut", menu), event: "cut" },
+          { text: workbookText("Copy", menu), event: "copy" },
           { text: "-" },
-          { text: t("Paste", this), event: "paste" },
+          { text: workbookText("Paste", menu), event: "paste" },
           { text: "-" },
-          { text: t("Clear", this), event: "clear-cell" },
+          { text: workbookText("Clear", menu), event: "clear-cell" },
         ];
     menu.setAttribute("items", JSON.stringify(items));
   };
@@ -4770,7 +4789,9 @@ class DocenWorkbook extends FASTElement {
     const status = root.querySelector<HTMLElement>("docen-status-bar");
     status?.setAttribute(
       "message",
-      sheet ? `${sheet.name ?? "Sheet"} · ${this.#selectedReference()}` : "Open an XLSX workbook",
+      sheet
+        ? `${sheet.name ?? "Sheet"} · ${this.#selectedReference()}`
+        : workbookText("Open an XLSX workbook", status!),
     );
     status?.setAttribute("zoom", String(this.#zoom));
     this.#updateHistoryButtons();
@@ -7335,7 +7356,10 @@ class DocenWorkbook extends FASTElement {
     if (!formula || !button || !panel) return;
     const expanded = button.getAttribute("aria-expanded") !== "true";
     button.setAttribute("aria-expanded", String(expanded));
-    button.setAttribute("aria-label", expanded ? "Collapse formula bar" : "Expand formula bar");
+    button.setAttribute(
+      "aria-label",
+      workbookText(expanded ? "Collapse formula bar" : "Expand formula bar", button),
+    );
     button.textContent = expanded ? "^" : "v";
     panel.dataset.expanded = String(expanded);
     if (expanded) formula.focus();

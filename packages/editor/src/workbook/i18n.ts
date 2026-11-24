@@ -1,5 +1,5 @@
 import type { RibbonControlOrLayout, RibbonMenuItem, RibbonTab } from "../ui/addin/types";
-import { registerTranslation } from "../ui/i18n";
+import { registerTranslation, t } from "../ui/i18n";
 
 const TEXTS: Readonly<Record<string, string>> = {
   Home: "开始",
@@ -9,6 +9,17 @@ const TEXTS: Readonly<Record<string, string>> = {
   Data: "数据",
   Review: "审阅",
   View: "视图",
+  Workbook: "工作簿",
+  Open: "打开",
+  Save: "保存",
+  Undo: "撤销",
+  Redo: "重做",
+  "Name Box": "名称框",
+  "Formula bar": "编辑栏",
+  "Enter value or formula": "输入值或公式",
+  "Expand formula bar": "展开编辑栏",
+  "Collapse formula bar": "折叠编辑栏",
+  "Open an XLSX workbook": "打开 XLSX 工作簿",
   Clipboard: "剪贴板",
   Font: "字体",
   Alignment: "对齐方式",
@@ -213,6 +224,10 @@ registerTranslation({
 
 function localizeText(text: string): string {
   return textKeys[text] ?? text;
+}
+
+export function workbookText(text: string, scope: Element): string {
+  return t(localizeText(text), scope);
 }
 
 function localizeItem(item: RibbonMenuItem): RibbonMenuItem {
