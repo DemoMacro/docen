@@ -29,6 +29,36 @@ afterEach(() => document.body.replaceChildren());
 afterAll(() => vi.dynamicImportSettled());
 
 describe.sequential("workbook axis formatting", () => {
+  it.each([
+    ["B1:B1048576,D1:D1048576", "column"],
+    ["A2:XFD2,A4:XFD4", "row"],
+  ] as const)("formats discontiguous whole axes %s together", async (selection, axis) => {
+    const { editor, change, command } = mount({ worksheets: [{ name: "Data" }] });
+    const before = editor.getContent();
+    change("name", selection);
+    command("percent-style");
+    const formatted = editor.getContent();
+    command("undo");
+    expect(editor.getContent()).toEqual(before);
+    command("redo");
+    expect(editor.getContent()).toEqual(formatted);
+    await editor.openXLSX(await editor.saveXLSX());
+    const book = editor.getContent()!;
+    const sheet = book.worksheets![0]!;
+    if (axis === "column") {
+      expect(sheet.columns?.map((column) => [column.min, column.max])).toEqual([
+        [2, 2],
+        [4, 4],
+      ]);
+      expect(sheet.rows ?? []).toHaveLength(0);
+      for (const column of sheet.columns!) expect(book.cellXfs![column.style!]?.numFmtId).toBe(9);
+    } else {
+      expect(sheet.rows?.map((row) => row.rowNumber)).toEqual([2, 4]);
+      expect(sheet.rows?.flatMap((row) => row.cells ?? [])).toHaveLength(0);
+      for (const row of sheet.rows!) expect(book.cellXfs![Number(row.style)]?.numFmtId).toBe(9);
+    }
+  });
+
   it("applies a number format to a keyboard-selected empty column without creating rows", async () => {
     const { editor, change, command } = mount({ worksheets: [{ name: "Data" }] });
     change("name", "D7");

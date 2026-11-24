@@ -4320,11 +4320,13 @@ class DocenWorkbook extends FASTElement {
       );
       return;
     }
-    const range = this.#selectionRange();
-    const columns = range.startRow === 1 && range.endRow === MAX_ROWS;
-    const rows = range.startColumn === 1 && range.endColumn === MAX_COLUMNS;
-    if (this.#additionalSelections.length === 0 && columns !== rows) {
-      this.#formatAxis(sheet, range, columns ? "column" : "row", mutator);
+    const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    const columns = ranges.every((range) => range.startRow === 1 && range.endRow === MAX_ROWS);
+    const rows = ranges.every(
+      (range) => range.startColumn === 1 && range.endColumn === MAX_COLUMNS,
+    );
+    if (columns !== rows) {
+      this.#formatAxis(sheet, ranges, columns ? "column" : "row", mutator);
       return;
     }
     this.#editSelectedCells(
@@ -4343,12 +4345,16 @@ class DocenWorkbook extends FASTElement {
 
   #formatAxis(
     sheet: WorksheetOptions,
-    range: CellRange,
+    ranges: CellRange[],
     axis: WorksheetAxis,
     mutator: (style: CellStyle) => void,
   ): void {
     const workbook = this.#workbook!;
-    if (axis === "row" && range.endRow - range.startRow + 1 > MAX_FILL_CELLS) {
+    const spans = this.#axisSpans(ranges, axis);
+    if (
+      axis === "row" &&
+      spans.reduce((total, span) => total + span.end - span.start + 1, 0) > MAX_FILL_CELLS
+    ) {
       this.#showError(workbookText("Edit up to 100,000 cells at a time.", this));
       return;
     }
@@ -4362,26 +4368,28 @@ class DocenWorkbook extends FASTElement {
     };
     for (const [position, row] of (sheet.rows ?? []).entries()) {
       const number = row.rowNumber ?? position + 1;
-      if (number < range.startRow || number > range.endRow) continue;
+      if (axis === "row" && !spans.some((span) => span.start <= number && number <= span.end))
+        continue;
       for (const [index, cell] of (row.cells ?? []).entries()) {
         const column = cell.reference ? parseA1Cell(cell.reference)?.col : index + 1;
-        if (column === undefined || column < range.startColumn || column > range.endColumn)
+        if (
+          column === undefined ||
+          (axis === "column" && !spans.some((span) => span.start <= column && column <= span.end))
+        )
           continue;
         cell.style = register(this.#styleOf(cell, sheet, number, column, row));
         delete cell.styleRaw;
       }
     }
-    if (axis === "column") {
-      sheet.columns = styledColumns(
-        sheet.columns ?? [],
-        range.startColumn,
-        range.endColumn,
-        (index) => register(this.#styleValue(index)),
-      );
-    } else {
-      sheet.rows = styledRows(sheet.rows ?? [], range.startRow, range.endRow, (style) =>
-        register(this.#styleValue(style)),
-      );
+    for (const { start, end } of spans) {
+      if (axis === "column")
+        sheet.columns = styledColumns(sheet.columns ?? [], start, end, (index) =>
+          register(this.#styleValue(index)),
+        );
+      else
+        sheet.rows = styledRows(sheet.rows ?? [], start, end, (style) =>
+          register(this.#styleValue(style)),
+        );
     }
     storeAxisStyles(workbook, styles);
     this.#history.push({
@@ -6467,12 +6475,7 @@ class DocenWorkbook extends FASTElement {
     rows.push({ rowNumber, height, customHeight: true });
   }
 
-  #setAxisHidden(axis: "row" | "column", hidden: boolean): void {
-    const sheet = this.activeSheet;
-    if (!sheet) return;
-    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    const before = structuredClone(sheet);
-    const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+  #axisSpans(ranges: CellRange[], axis: WorksheetAxis): { start: number; end: number }[] {
     const selected = ranges
       .map((range) =>
         axis === "row"
@@ -6487,6 +6490,15 @@ class DocenWorkbook extends FASTElement {
         previous.end = Math.max(previous.end, range.end);
       else merged.push({ ...range });
     }
+    return merged;
+  }
+
+  #setAxisHidden(axis: "row" | "column", hidden: boolean): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    const before = structuredClone(sheet);
+    const merged = this.#axisSpans([this.#selectionRange(), ...this.#additionalSelections], axis);
 
     if (axis === "row" && !hidden) {
       const format = sheet.sheetFormat === false ? {} : { ...sheet.sheetFormat };
