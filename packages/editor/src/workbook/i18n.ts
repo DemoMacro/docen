@@ -21,6 +21,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   "Collapse formula bar": "折叠编辑栏",
   "Open an XLSX workbook": "打开 XLSX 工作簿",
   "Edit up to 100,000 cells at a time.": "每次最多编辑 100,000 个单元格。",
+  "The cut range does not fit at this destination.": "目标位置容纳不下剪切区域。",
   "Cell formatting is disabled on this protected worksheet.":
     "此受保护的工作表不允许设置单元格格式。",
   "Cannot change a locked cell on a protected worksheet.": "无法更改受保护工作表中的锁定单元格。",

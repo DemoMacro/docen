@@ -3007,7 +3007,7 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
-  it("cuts and pastes cell values while keeping each operation undoable", () => {
+  it("keeps cut cells in place until paste and undoes the move in one edit", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
     editor.setContent({
@@ -3018,19 +3018,71 @@ describe("DocenWorkbook", () => {
     name!.value = "A1";
     name!.dispatchEvent(new Event("change", { bubbles: true }));
     canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "x", ctrlKey: true, bubbles: true }));
-    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBeUndefined();
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe("move");
     name!.value = "B1";
     name!.dispatchEvent(new Event("change", { bubbles: true }));
     canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }));
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toContainEqual(
       expect.objectContaining({ reference: "B1", value: "move" }),
     );
-    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBeUndefined();
     canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells).toContainEqual(
       expect.objectContaining({ reference: "A1", value: "move" }),
     );
     editor.remove();
+  });
+
+  it("leaves a pending cut intact on a protected destination and cancels it on Escape", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Data",
+            protection: { sheet: true },
+            rows: [
+              {
+                cells: [
+                  { reference: "A1", value: 7, style: { protection: { locked: false } } },
+                  { reference: "B1", value: 12 },
+                  { reference: "C1", style: { protection: { locked: false } } },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      const before = editor.getContent();
+      const root = editor.shadowRoot!;
+      const canvas = root.querySelector('[data-role="canvas"]')!;
+      const key = (key: string, ctrlKey = true) =>
+        canvas.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true }));
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      const select = (value: string) => {
+        name.value = value;
+        name.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      key("x");
+      select("B1");
+      key("v");
+      expect(editor.getContent()).toEqual(before);
+      key("Escape", false);
+      select("C1");
+      key("v");
+      await Promise.resolve();
+      expect(editor.getContent()).toEqual(before);
+      select("A1");
+      key("x");
+      select("C1");
+      key("v");
+      expect(editor.activeSheet?.rows?.[0]?.cells?.[2]?.value).toBe(7);
+      key("z");
+      expect(editor.getContent()).toEqual(before);
+    } finally {
+      editor.remove();
+    }
   });
 
   it.each(["A1:B1", "A1:B10001"])(

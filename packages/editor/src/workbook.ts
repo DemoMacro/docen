@@ -281,6 +281,7 @@ interface WorkbookClipboard {
   range: CellRange;
   cells: WorkbookClipboardCell[];
   source: "cells" | "text";
+  cutFrom?: WorksheetOptions;
 }
 
 interface AxisResize {
@@ -1876,6 +1877,11 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (target instanceof HTMLInputElement || !this.#workbook) return;
+    if (event.key === "Escape" && this.#clipboard) {
+      event.preventDefault();
+      this.#clipboard = null;
+      return;
+    }
     const primaryModifier = event.ctrlKey || event.metaKey;
     if (primaryModifier && event.shiftKey && event.key === "%") {
       event.preventDefault();
@@ -3089,6 +3095,10 @@ class DocenWorkbook extends FASTElement {
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     const ranges = [this.#selectionRange(), ...this.#additionalSelections];
     if (cut && this.#rejectLockedEdit(sheet, ranges)) return;
+    if (cut && ranges.some((range) => this.#hasArrayFormulaFollower(sheet, range))) {
+      this.#rejectArrayFormulaEdit();
+      return;
+    }
     const bounds = ranges.reduce((bounds, current) => ({
       startRow: Math.min(bounds.startRow, current.startRow),
       endRow: Math.max(bounds.endRow, current.endRow),
@@ -3151,7 +3161,7 @@ class DocenWorkbook extends FASTElement {
       compact ? rows : undefined,
       compact ? columns : undefined,
     );
-    this.#clipboard = { range, cells, source: "cells" };
+    this.#clipboard = { range, cells, source: "cells", cutFrom: cut ? sheet : undefined };
     const writeText =
       typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function"
         ? navigator.clipboard.writeText.bind(navigator.clipboard)
@@ -3163,7 +3173,6 @@ class DocenWorkbook extends FASTElement {
         // The browser can deny clipboard access before returning a promise.
       }
     }
-    if (cut) this.#clearSelectedContents();
   }
 
   #selectionAxis(ranges: readonly CellRange[], axis: "row" | "column"): number[] {
@@ -3241,6 +3250,15 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     const target = this.#selectionRange();
+    const cutFrom = clipboard.cutFrom;
+    if (
+      cutFrom &&
+      (target.startRow + clipboard.range.endRow - clipboard.range.startRow > MAX_ROWS ||
+        target.startColumn + clipboard.range.endColumn - clipboard.range.startColumn > MAX_COLUMNS)
+    ) {
+      this.#showError(workbookText("The cut range does not fit at this destination.", this));
+      return;
+    }
     const destination = {
       ...target,
       endRow: Math.min(
@@ -3259,6 +3277,32 @@ class DocenWorkbook extends FASTElement {
     }
     const entries: CellChangeEntry[] = [];
     const bounds = SHEET_BOUNDS;
+    if (cutFrom) {
+      for (const item of clipboard.cells) {
+        const cell = this.#findCell(cutFrom, item.sourceRow, item.sourceColumn);
+        if (!cell) continue;
+        const row = cutFrom.rows!.find(
+          (row, index) => (row.rowNumber ?? index + 1) === item.sourceRow,
+        )!;
+        const after: CellOptions = {
+          reference: this.#referenceOf(item.sourceRow, item.sourceColumn),
+        };
+        entries.push({
+          sheet: cutFrom,
+          row,
+          cell,
+          before: structuredClone(cell),
+          after,
+          rowCreated: false,
+          cellCreated: false,
+          rowsPresent: true,
+          cellsPresent: true,
+        });
+        this.#restoreCell(cell, after);
+      }
+      mode = "all";
+      this.#clipboard = null;
+    }
     for (const item of clipboard.cells) {
       const row = target.startRow + item.rowOffset;
       const column = target.startColumn + item.columnOffset;
@@ -3278,7 +3322,7 @@ class DocenWorkbook extends FASTElement {
       if (mode === "all") {
         Object.assign(after, structuredClone(source));
         after.reference = reference;
-        if (after.formula !== undefined && clipboard.source === "cells")
+        if (after.formula !== undefined && clipboard.source === "cells" && !cutFrom)
           after.formula = shiftFormula(after.formula, rowDelta, columnDelta);
       } else if (mode === "values" && source.value !== undefined) {
         after.value = structuredClone(source.value);
@@ -7421,6 +7465,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #dispatch(name: "docen:ready" | "docen:change"): void {
+    if (name === "docen:change" && this.#clipboard?.cutFrom) this.#clipboard = null;
     this.dispatchEvent(
       new CustomEvent(name, {
         bubbles: true,
