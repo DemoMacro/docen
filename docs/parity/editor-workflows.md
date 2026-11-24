@@ -12,9 +12,19 @@ The three demos use the same workspace, title bar, ribbon renderer, document are
 
 Use the existing Word and PowerPoint corpus and oracle scripts. Keep projection results, actual desktop PDF comparisons and files without a reference export separate in reports. Run Office COM exports serially. For ribbon changes, record viewport size, locale, active tab and measured bounds from the actual demo in a browser.
 
+## Shared shell and format-specific controls
+
+Keep ribbon display modes, tab navigation, command search and group layout in the shared workspace components. Each editor supplies the commands, selection state and document operations for its file type. The spreadsheet formula bar and sheet tabs belong to the workbook surface. Word pagination and PowerPoint slide navigation have their own surfaces.
+
+At 1366 × 850 in desktop Chrome, double-click an active tab in each demo, click a tab to reveal its commands, and press Ctrl+F1 to pin them again. The collapsed ribbon measures 45 px across all three demos. Expanded ribbon heights in this viewport are 166 px for the document and 163 px for the workbook and presentation.
+
+In the workbook demo, check a text value, a numeric value and a formula returning the same number. General alignment places text at the left and numbers at the right. Both numeric results use the cell font color. Check that row and column headings track a discontiguous selection. Press Ctrl+Shift+% and undo to verify the stored value survives the format change.
+
 ## Product references
 
 - [Microsoft Excel basic tasks](https://support.microsoft.com/en-us/excel/basic-tasks-in-excel)
 - [Excel paste options](https://support.microsoft.com/en-us/excel/paste-options)
 - [WPS Spreadsheet cell alignment](https://wps.com/academy/how-to-set-the-cell-alignment-in-wps-spreadsheet/1861441)
 - [WPS Spreadsheet keyboard editing](https://wps.com/academy/how-to-press-enter-in-wps-spreadsheet-step-by-step-guide-quick-tutorials-1878683)
+- [Microsoft Office ribbon display and shortcuts](https://support.microsoft.com/en-us/office/foundations-experiences/show-or-hide-the-ribbon-in-office)
+- [Excel percentage formats](https://support.microsoft.com/en-us/excel/format-numbers-as-percentages-in-excel)

@@ -214,6 +214,7 @@ class DocenRibbon extends FASTElement {
   #unobserveLang?: () => void;
   #boundTablist?: HTMLElement | null;
   #boundTabs = new WeakSet<HTMLElement>();
+  #shortcutScope?: Element;
   /** True while #updateCheck syncs the `checked` attributes. fluent-menu-item
    *  emits `change` from its `checkedChanged` whenever `checked` flips — including
    *  when WE toggle it here. Without this guard, unchecking the previously-active
@@ -247,6 +248,8 @@ class DocenRibbon extends FASTElement {
     // would keep their initial-language text while the rest of the ribbon
     // updates — matching the navigation-pane/outline/format-pane pattern.
     this.#unobserveLang = observeLang(() => this.#renderDisplayOptions());
+    this.#shortcutScope = this.closest("docen-workspace") ?? this;
+    this.#shortcutScope.addEventListener("keydown", this.#onShortcut);
     document.addEventListener("click", this.#onDocClick, true);
     queueMicrotask(() => this.#setup());
   }
@@ -257,6 +260,8 @@ class DocenRibbon extends FASTElement {
     this.#boundTablist = undefined;
     this.#unobserveLang?.();
     this.#unobserveLang = undefined;
+    this.#shortcutScope?.removeEventListener("keydown", this.#onShortcut);
+    this.#shortcutScope = undefined;
     document.removeEventListener("click", this.#onDocClick, true);
     super.disconnectedCallback();
   }
@@ -265,9 +270,29 @@ class DocenRibbon extends FASTElement {
   #onDocClick = (event: MouseEvent): void => {
     if (this.ribbonMode !== "tabs-only") return;
     if (!this.hasAttribute("data-expanded")) return;
-    if (this.contains(event.target as Node)) return;
+    if (event.composedPath().includes(this)) return;
     this.removeAttribute("data-expanded");
   };
+
+  #onShortcut = (event: Event): void => {
+    if (
+      !(event instanceof KeyboardEvent) ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.key !== "F1" ||
+      !event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.metaKey
+    )
+      return;
+    event.preventDefault();
+    if (!event.repeat) this.#toggleCommands();
+  };
+
+  #toggleCommands(): void {
+    this.#setMode(this.currentMode === "always" ? "tabs-only" : "always");
+  }
 
   #applyAnchor(): void {
     // Right-align the menu to the trigger (Office behavior: the button sits at
@@ -303,6 +328,7 @@ class DocenRibbon extends FASTElement {
     this.querySelectorAll<HTMLElement>("docen-ribbon-tab").forEach((tab) => {
       if (this.#boundTabs.has(tab)) return;
       this.#boundTabs.add(tab);
+      tab.addEventListener("dblclick", () => this.#toggleCommands());
       tab.addEventListener("click", () => {
         if (tab.id) driver.activeid = tab.id;
         // tabs-only: a tab click pops the command panel open (Office behavior)
