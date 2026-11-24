@@ -2882,6 +2882,62 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("pastes external TSV at its destination without shifting formulas or replacing cell formats", async () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: vi.fn().mockResolvedValue('=IF(A1=1,"yes","no")\t\t12') },
+    });
+    const editor = new DocenWorkbook();
+    try {
+      document.body.append(editor);
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Data",
+            rows: [
+              { rowNumber: 1, cells: [{ reference: "A1", value: 1 }] },
+              {
+                rowNumber: 5,
+                cells: [{ reference: "G5", value: "old", style: { font: { bold: true } } }],
+              },
+            ],
+          },
+        ],
+      });
+      const name = editor.shadowRoot!.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      name.value = "F5";
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      const canvas = editor.shadowRoot!.querySelector('[data-role="canvas"]')!;
+      canvas.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "v", ctrlKey: true, bubbles: true }),
+      );
+      await vi.waitFor(() =>
+        expect(editor.activeSheet?.rows?.[1]?.cells).toContainEqual(
+          expect.objectContaining({
+            reference: "F5",
+            formula: 'IF(A1=1,"yes","no")',
+            value: "yes",
+          }),
+        ),
+      );
+      expect(editor.activeSheet?.rows?.[1]?.cells).toContainEqual({
+        reference: "G5",
+        style: { font: { bold: true } },
+      });
+      canvas.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+      );
+      expect(editor.activeSheet?.rows?.[1]?.cells).toEqual([
+        { reference: "G5", value: "old", style: { font: { bold: true } } },
+      ]);
+    } finally {
+      editor.remove();
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("parses quoted and multiline external TSV cells", async () => {
     const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {

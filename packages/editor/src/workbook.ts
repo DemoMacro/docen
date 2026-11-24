@@ -125,7 +125,7 @@ function parseClipboardTsv(text: string): string[][] {
   const normalized = text.replace(/\r\n?/g, "\n");
   for (let index = 0; index < normalized.length; index += 1) {
     const character = normalized[index]!;
-    if (character === '"') {
+    if (character === '"' && (quoted || field.length === 0)) {
       if (quoted && normalized[index + 1] === '"') {
         field += '"';
         index += 1;
@@ -279,9 +279,7 @@ interface WorkbookClipboardCell {
 interface WorkbookClipboard {
   range: CellRange;
   cells: WorkbookClipboardCell[];
-  text: string;
-  sheet: WorksheetOptions;
-  cut: boolean;
+  source: "cells" | "text";
 }
 
 interface AxisResize {
@@ -3133,7 +3131,7 @@ class DocenWorkbook extends FASTElement {
       compact ? rows : undefined,
       compact ? columns : undefined,
     );
-    this.#clipboard = { range, cells, text, sheet, cut };
+    this.#clipboard = { range, cells, source: "cells" };
     const writeText =
       typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function"
         ? navigator.clipboard.writeText.bind(navigator.clipboard)
@@ -3194,7 +3192,6 @@ class DocenWorkbook extends FASTElement {
     const cells: WorkbookClipboardCell[] = [];
     for (const [rowIndex, row] of rows.entries()) {
       for (const [columnIndex, value] of row.entries()) {
-        if (value === "") continue;
         const cell: CellOptions = {
           reference: this.#referenceOf(rowIndex + 1, columnIndex + 1),
         };
@@ -3216,9 +3213,7 @@ class DocenWorkbook extends FASTElement {
         endColumn: Math.max(...rows.map((row) => row.length)),
       },
       cells,
-      text,
-      sheet: this.activeSheet!,
-      cut: false,
+      source: "text",
     };
   }
 
@@ -3254,7 +3249,7 @@ class DocenWorkbook extends FASTElement {
       const source = item.cell;
       const existing = this.#findCell(sheet, row, column);
       const after =
-        mode === "all"
+        mode === "all" && clipboard.source === "cells"
           ? ({ reference } satisfies CellOptions)
           : existing
             ? structuredClone(existing)
@@ -3263,12 +3258,15 @@ class DocenWorkbook extends FASTElement {
       if (mode === "all") {
         Object.assign(after, structuredClone(source));
         after.reference = reference;
-        if (after.formula !== undefined)
+        if (after.formula !== undefined && clipboard.source === "cells")
           after.formula = shiftFormula(after.formula, rowDelta, columnDelta);
       } else if (mode === "values" && source.value !== undefined) {
         after.value = structuredClone(source.value);
       } else if (mode === "formulas" && source.formula !== undefined) {
-        after.formula = shiftFormula(source.formula, rowDelta, columnDelta);
+        after.formula =
+          clipboard.source === "text"
+            ? source.formula
+            : shiftFormula(source.formula, rowDelta, columnDelta);
       }
       after.reference = reference;
       if (!existing && Object.keys(after).length === 1) continue;
