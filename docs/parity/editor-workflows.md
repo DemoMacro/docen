@@ -20,6 +20,8 @@ At 1366 × 850 in desktop Chrome, double-click an active tab in each demo, click
 
 In the workbook demo, check a text value, a numeric value and a formula returning the same number. General alignment places text at the left and numbers at the right. Both numeric results use the cell font color. Check that row and column headings track a discontiguous selection. Press Ctrl+Shift+% and undo to verify the stored value survives the format change.
 
+In Home → Font, select B2:D4 and choose Outside borders. Select F7 and repeat the command with the main Borders button. Choose No border, undo, save and reopen. The eight perimeter cells and F7 should retain their borders while C3 stays empty. For a merged range, check a bottom border stored on the middle perimeter cell and a right border stored on the bottom corner. Each segment should cover only its own cell edge.
+
 ## Acceptance order
 
 1. Exercise the three Home tabs at the same viewport and locale. Compare the title bar, search, ribbon tab strip and status bar together. Compare the command groups separately against Word, Excel and PowerPoint. In Excel, test both the main action and the arrow on Paste and Merge & Center.
@@ -28,6 +30,7 @@ In the workbook demo, check a text value, a numeric value and a formula returnin
 
 ## Product references
 
+- [Excel worksheet borders](https://support.microsoft.com/en-us/excel/apply-or-remove-cell-borders-on-a-worksheet)
 - [Excel cell merging](https://support.microsoft.com/en-gb/excel/get-started/merge-and-unmerge-cells-in-excel) and [WPS Spreadsheet merge options](https://wps.com/academy/multiple-methods-of-merging-cells/1861390)
 - [Excel number formats](https://support.microsoft.com/en-us/excel/display-dates-times-currency-fractions-or-percentages)
 - [PowerPoint layout placeholders](https://support.microsoft.com/en-us/powerpoint/add-edit-or-remove-a-placeholder-on-a-slide-layout)

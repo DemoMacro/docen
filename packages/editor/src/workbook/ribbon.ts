@@ -106,6 +106,22 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
                 toggle: true,
               },
               {
+                type: "split",
+                event: "cell-border",
+                icon: "border",
+                label: "Borders",
+                iconOnly: true,
+                items: [
+                  { text: "Bottom border", value: "bottom" },
+                  { text: "Top border", value: "top" },
+                  { text: "Left border", value: "left" },
+                  { text: "Right border", value: "right" },
+                  { text: "No border", value: "none" },
+                  { text: "All borders", value: "all" },
+                  { text: "Outside borders", value: "outside" },
+                ],
+              },
+              {
                 type: "color-picker",
                 event: "font-color",
                 icon: "font-color",

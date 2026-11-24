@@ -370,6 +370,18 @@ interface FormulaCacheSnapshot {
 }
 
 type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
+const BORDER_SIDES = ["top", "bottom", "left", "right"] as const;
+type BorderSide = (typeof BORDER_SIDES)[number];
+type BorderPreset = BorderSide | "all" | "none" | "outside";
+
+function borderKey(style: CellStyle | undefined, side: BorderSide) {
+  const rtl = style?.alignment?.readingOrder === 2;
+  if (side === "left" || side === "right") {
+    const key = (side === "left") !== rtl ? "start" : "end";
+    if (style?.border?.[key]) return key;
+  }
+  return side;
+}
 
 function cellTextAlign(
   cell: CellOptions,
@@ -384,7 +396,6 @@ function cellTextAlign(
 }
 type CellColor = NonNullable<NonNullable<CellStyle["font"]>["color"]>;
 type ThemeColorScheme = NonNullable<NonNullable<WorkbookOptions["theme"]>["colorScheme"]>;
-type BorderSide = "top" | "bottom" | "left" | "right";
 
 type WorksheetSmartArtOptions = NonNullable<WorksheetOptions["smartArts"]>[number];
 type WorksheetShapeOptions = NonNullable<WorksheetOptions["shapes"]>[number];
@@ -812,6 +823,7 @@ class DocenWorkbook extends FASTElement {
   #additionalSelections: CellRange[] = [];
   #sheetSelections = new WeakMap<WorksheetOptions, SheetSelection>();
   #lastSelectAllRange: CellRange | null = null;
+  #borderPreset: BorderPreset = "bottom";
   #draggingSelection = false;
   #headerSelection: {
     kind: "row" | "column";
@@ -1380,6 +1392,9 @@ class DocenWorkbook extends FASTElement {
           this.#updateSelectedStyle((style) => {
             style.numFmt = detail.value === "General" ? undefined : detail.value;
           });
+        break;
+      case "cell-border":
+        this.#applyCellBorder(detail.value);
         break;
       case "percent-style":
         this.#applyPercentStyle();
@@ -4211,6 +4226,7 @@ class DocenWorkbook extends FASTElement {
     existingOnly: boolean,
     edit: (cell: CellOptions, coordinate: { row: number; column: number }, row: RowOptions) => void,
     recalculate: boolean,
+    ranges = [this.#selectionRange(), ...this.#additionalSelections],
   ): void {
     const coordinates: { row: number; column: number }[] = [];
     const seen = new Set<string>();
@@ -4218,7 +4234,7 @@ class DocenWorkbook extends FASTElement {
       this.#render();
       this.#showError(workbookText("Edit up to 100,000 cells at a time.", this));
     };
-    for (const range of [this.#selectionRange(), ...this.#additionalSelections]) {
+    for (const range of ranges) {
       const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
       if (!existingOnly && area > MAX_FILL_CELLS) return rejectFill();
       const source = existingOnly
@@ -4311,16 +4327,24 @@ class DocenWorkbook extends FASTElement {
       );
   }
 
-  #updateSelectedStyle(mutator: (style: CellStyle) => void): void {
+  #formattableSheet(): WorksheetOptions | null {
     const sheet = this.activeSheet;
-    if (!sheet) return;
-    if (sheet.protection?.sheet && sheet.protection.formatCells !== false) {
+    if (sheet?.protection?.sheet && sheet.protection.formatCells !== false) {
       this.#showError(
         workbookText("Cell formatting is disabled on this protected worksheet.", this),
       );
-      return;
+      return null;
     }
-    const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    return sheet;
+  }
+
+  #updateSelectedStyle(mutator: (style: CellStyle) => void, expandMerged = false): void {
+    const sheet = this.#formattableSheet();
+    if (!sheet) return;
+    const ranges = [
+      expandMerged ? this.#displayedSelection(sheet) : this.#selectionRange(),
+      ...this.#additionalSelections,
+    ];
     const columns = ranges.every((range) => range.startRow === 1 && range.endRow === MAX_ROWS);
     const rows = ranges.every(
       (range) => range.startColumn === 1 && range.endColumn === MAX_COLUMNS,
@@ -4338,8 +4362,78 @@ class DocenWorkbook extends FASTElement {
         );
         mutator(style);
         cell.style = style;
+        delete cell.styleRaw;
       },
       false,
+      ranges,
+    );
+  }
+
+  #applyCellBorder(value?: string): void {
+    if (
+      value === "all" ||
+      value === "none" ||
+      value === "outside" ||
+      value === "top" ||
+      value === "bottom" ||
+      value === "left" ||
+      value === "right"
+    )
+      this.#borderPreset = value;
+    const preset = this.#borderPreset;
+    const line = { style: "thin", color: { auto: true } } as const;
+    if (preset === "all" || preset === "none") {
+      this.#updateSelectedStyle((style) => {
+        const border = style.border ?? {};
+        if (preset === "none") {
+          style.border = {};
+          for (const side of [
+            ...BORDER_SIDES,
+            "start",
+            "end",
+            "diagonal",
+            "horizontal",
+            "vertical",
+          ] as const) {
+            if (border[side]) style.border[side] = { style: "none" };
+          }
+        } else {
+          for (const side of BORDER_SIDES) border[borderKey(style, side)] = line;
+          style.border = border;
+        }
+      }, true);
+      return;
+    }
+    const sheet = this.#formattableSheet();
+    if (!sheet) return;
+    const sides = preset === "outside" ? BORDER_SIDES : [preset];
+    const edges = [this.#displayedSelection(sheet), ...this.#additionalSelections].flatMap(
+      (range) =>
+        sides.map((side) => {
+          const edge = { ...range };
+          if (side === "top") edge.endRow = range.startRow;
+          if (side === "bottom") edge.startRow = range.endRow;
+          if (side === "left") edge.endColumn = range.startColumn;
+          if (side === "right") edge.startColumn = range.endColumn;
+          return { side, edge };
+        }),
+    );
+    this.#editSelectedCells(
+      sheet,
+      false,
+      (cell, point, row) => {
+        const style = structuredClone(
+          this.#styleOf(cell, sheet, point.row, point.column, row) ?? {},
+        );
+        for (const { side, edge } of edges) {
+          if (this.#contains(edge, point.row, point.column))
+            (style.border ??= {})[borderKey(style, side)] = line;
+        }
+        cell.style = style;
+        delete cell.styleRaw;
+      },
+      false,
+      edges.map((item) => item.edge),
     );
   }
 
@@ -5274,23 +5368,26 @@ class DocenWorkbook extends FASTElement {
             strokeWidth: active ? 2 : selected ? 1 : this.#gridlines ? 1 : 0,
           }),
         );
-        if (!selected) {
-          const border = style?.border;
-          const drawBorder = (side: BorderSide): void => {
-            const direct = border?.[side];
-            const readingOrder = style?.alignment?.readingOrder === 1;
-            const logical =
-              side === "left"
-                ? readingOrder
-                  ? (border?.end ?? direct)
-                  : (border?.start ?? direct)
-                : side === "right"
-                  ? readingOrder
-                    ? (border?.start ?? direct)
-                    : (border?.end ?? direct)
-                  : direct;
+        if (style?.border || range) {
+          const drawBorder = (
+            side: BorderSide,
+            edgeRow: number,
+            edgeColumn: number,
+            points: number[],
+          ): void => {
+            const anchorSide = style?.border?.[borderKey(style, side)];
+            let logical = anchorSide;
+            if (edgeRow !== row || edgeColumn !== column) {
+              const edge = this.#styleOf(
+                this.#cellOf(sheet, edgeRow, edgeColumn),
+                sheet,
+                edgeRow,
+                edgeColumn,
+              );
+              logical = edge?.border?.[borderKey(edge, side)] ?? anchorSide;
+            }
             if (!logical?.style || logical.style === "none") return;
-            const color = this.#colorOf(logical.color, "#808080");
+            const color = this.#colorOf(logical.color, "#000000");
             const width = logical.style === "thick" ? 3 : logical.style === "medium" ? 2 : 1;
             const dashPattern =
               logical.style === "dashed" || logical.style === "mediumDashed"
@@ -5304,14 +5401,6 @@ class DocenWorkbook extends FASTElement {
                       : logical.style === "slantDashDot"
                         ? [4, 2, 1, 2]
                         : undefined;
-            const points =
-              side === "top"
-                ? [x, y, x + cellWidth, y]
-                : side === "bottom"
-                  ? [x, y + cellHeight, x + cellWidth, y + cellHeight]
-                  : side === "left"
-                    ? [x, y, x, y + cellHeight]
-                    : [x + cellWidth, y, x + cellWidth, y + cellHeight];
             const drawLine = (offset: number, thickness: number): void => {
               const horizontal = side === "top" || side === "bottom";
               const adjusted = horizontal
@@ -5331,10 +5420,37 @@ class DocenWorkbook extends FASTElement {
               drawLine(width / 2, 1);
             } else drawLine(0, width);
           };
-          drawBorder("top");
-          drawBorder("bottom");
-          drawBorder("left");
-          drawBorder("right");
+          if (range) {
+            for (const edgeColumn of orderedColumns) {
+              if (edgeColumn < column || edgeColumn > range.endColumn) continue;
+              const left = x + metrics.columnX(edgeColumn) - metrics.columnX(column);
+              const right = left + metrics.columnWidth(edgeColumn);
+              drawBorder("top", row, edgeColumn, [left, y, right, y]);
+              drawBorder("bottom", range.endRow, edgeColumn, [
+                left,
+                y + cellHeight,
+                right,
+                y + cellHeight,
+              ]);
+            }
+            for (const edgeRow of orderedRows) {
+              if (edgeRow < row || edgeRow > range.endRow) continue;
+              const top = y + metrics.rowY(edgeRow) - metrics.rowY(row);
+              const bottom = top + metrics.rowHeight(edgeRow);
+              drawBorder("left", edgeRow, column, [x, top, x, bottom]);
+              drawBorder("right", edgeRow, range.endColumn, [
+                x + cellWidth,
+                top,
+                x + cellWidth,
+                bottom,
+              ]);
+            }
+          } else {
+            drawBorder("top", row, column, [x, y, x + cellWidth, y]);
+            drawBorder("bottom", row, column, [x, y + cellHeight, x + cellWidth, y + cellHeight]);
+            drawBorder("left", row, column, [x, y, x, y + cellHeight]);
+            drawBorder("right", row, column, [x + cellWidth, y, x + cellWidth, y + cellHeight]);
+          }
         }
         let text = sheet.sheetView?.showFormulas
           ? this.#entryOf(cell)

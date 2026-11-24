@@ -5,6 +5,95 @@ import "../ui/components/ribbon/ribbon-split-button";
 import { notifyLocaleChange } from "../ui/i18n";
 import DocenWorkbook from "../workbook";
 
+it("applies an outside border only to the perimeter and repeats it from the primary button", async () => {
+  const editor = new DocenWorkbook();
+  document.body.append(editor);
+  try {
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const select = (range: string) => {
+      name.value = range;
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    select("B2:D4");
+    notifyLocaleChange();
+    const control = root.querySelector('[event="cell-border"]')!.shadowRoot!;
+    const outside = [...control.querySelectorAll("fluent-menu-item")].find(
+      (item) => item.textContent === "Outside borders",
+    )!;
+    outside.dispatchEvent(new Event("change", { bubbles: true }));
+    select("G7");
+    control.querySelector<HTMLElement>('[slot="primary-action"]')!.click();
+    await editor.openXLSX(await editor.saveXLSX());
+    const book = editor.getContent()!;
+    const cells = book.worksheets![0]!.rows!.flatMap((row) => row.cells ?? []);
+    expect(cells).toHaveLength(9);
+    const sides = (reference: string) => {
+      const cell = cells.find((item) => item.reference === reference)!;
+      const border = book.borders![book.cellXfs![Number(cell.style)]!.borderId!]!;
+      return (["top", "bottom", "left", "right"] as const).filter(
+        (side) => border[side]?.style === "thin",
+      );
+    };
+    expect(sides("B2")).toEqual(["top", "left"]);
+    expect(sides("C4")).toEqual(["bottom"]);
+    expect(sides("G7")).toEqual(["top", "bottom", "left", "right"]);
+  } finally {
+    editor.remove();
+    await vi.dynamicImportSettled();
+  }
+});
+
+it("edits a logical leading border in RTL and restores it with undo after clearing", async () => {
+  const editor = new DocenWorkbook();
+  document.body.append(editor);
+  try {
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                {
+                  reference: "A1",
+                  value: "א",
+                  styleRaw: "stale",
+                  style: { alignment: { readingOrder: 2 }, border: { start: { style: "thick" } } },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const ribbon = editor.shadowRoot!.querySelector("docen-ribbon")!;
+    const command = (event: string, value?: string) =>
+      ribbon.dispatchEvent(
+        new CustomEvent("command", { detail: { event, value }, bubbles: true, composed: true }),
+      );
+    command("cell-border", "right");
+    const formatted = editor.getContent();
+    const cell = formatted!.worksheets![0]!.rows![0]!.cells![0]!;
+    expect(cell.styleRaw).toBeUndefined();
+    expect(cell.style).toMatchObject({ border: { start: { style: "thin" } } });
+    command("cell-border", "none");
+    expect(editor.activeSheet?.rows?.[0]?.cells?.[0]?.style).toMatchObject({
+      border: { start: { style: "none" } },
+    });
+    command("undo");
+    expect(editor.getContent()).toEqual(formatted);
+    await editor.openXLSX(await editor.saveXLSX());
+    const book = editor.getContent()!;
+    const index = Number(book.worksheets![0]!.rows![0]!.cells![0]!.style);
+    expect(book.borders![book.cellXfs![index]!.borderId!]!.start?.style).toBe("thin");
+  } finally {
+    editor.remove();
+    await vi.dynamicImportSettled();
+  }
+});
+
 it("merges from the Home ribbon primary button and unmerges from its menu", async () => {
   const editor = new DocenWorkbook();
   document.body.append(editor);
