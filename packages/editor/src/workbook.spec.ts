@@ -4288,6 +4288,31 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("formats blank cells throughout a large range as a single undoable edit", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+      const root = editor.shadowRoot!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      name.value = "B2:C5002";
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      root.dispatchEvent(new CustomEvent("command", { detail: { event: "percent-style" } }));
+      const rows = editor.activeSheet?.rows;
+      expect(rows).toHaveLength(5001);
+      expect(rows?.at(-1)?.cells?.at(-1)).toMatchObject({
+        reference: "C5002",
+        style: { numFmt: "0%" },
+      });
+      root
+        .querySelector('[data-role="canvas"]')!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+      expect(editor.activeSheet?.rows).toBeUndefined();
+    } finally {
+      editor.remove();
+    }
+  });
+
   it("fills every cell in a large sparse selection and rejects an oversized fill atomically", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

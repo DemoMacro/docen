@@ -4191,17 +4191,35 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     this.#discardCellEdit();
+    this.#editSelectedCells(
+      sheet,
+      entry.trim() === "",
+      (cell, coordinate) => {
+        const targetEntry = entry.startsWith("=")
+          ? `=${shiftOfficeFormula(entry.slice(1), { rows: coordinate.row - this.#selected.row, columns: coordinate.column - this.#selected.column })}`
+          : entry;
+        this.#applyEntry(cell, targetEntry);
+      },
+      true,
+    );
+  }
+
+  #editSelectedCells(
+    sheet: WorksheetOptions,
+    existingOnly: boolean,
+    edit: (cell: CellOptions, coordinate: { row: number; column: number }, row: RowOptions) => void,
+    recalculate: boolean,
+  ): void {
     const coordinates: { row: number; column: number }[] = [];
     const seen = new Set<string>();
-    const clearing = entry.trim() === "";
     const rejectFill = (): void => {
       this.#render();
-      this.#showError(workbookText("Fill up to 100,000 cells at a time.", this));
+      this.#showError(workbookText("Edit up to 100,000 cells at a time.", this));
     };
-    for (const range of ranges) {
+    for (const range of [this.#selectionRange(), ...this.#additionalSelections]) {
       const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
-      if (!clearing && area > MAX_FILL_CELLS) return rejectFill();
-      const source = clearing
+      if (!existingOnly && area > MAX_FILL_CELLS) return rejectFill();
+      const source = existingOnly
         ? this.#existingCellsInRange(sheet, range)
         : Array.from({ length: area }, (_, index) => ({
             row: range.startRow + Math.floor(index / (range.endColumn - range.startColumn + 1)),
@@ -4212,7 +4230,7 @@ class DocenWorkbook extends FASTElement {
         if (!seen.has(key)) {
           seen.add(key);
           coordinates.push(coordinate);
-          if (!clearing && coordinates.length > MAX_FILL_CELLS) return rejectFill();
+          if (!existingOnly && coordinates.length > MAX_FILL_CELLS) return rejectFill();
         }
       }
     }
@@ -4244,12 +4262,7 @@ class DocenWorkbook extends FASTElement {
       const cell = existing ?? { reference };
       if (!existing) (row.cells ??= []).push(cell);
       const before = existing ? structuredClone(cell) : null;
-      const deltaRow = coordinate.row - this.#selected.row;
-      const deltaColumn = coordinate.column - this.#selected.column;
-      const targetEntry = entry.startsWith("=")
-        ? `=${shiftOfficeFormula(entry.slice(1), { rows: deltaRow, columns: deltaColumn })}`
-        : entry;
-      this.#applyEntry(cell, targetEntry);
+      edit(cell, coordinate, row);
       const after = structuredClone(cell);
       if (before && JSON.stringify(before) === JSON.stringify(after)) continue;
       entries.push({
@@ -4267,7 +4280,7 @@ class DocenWorkbook extends FASTElement {
     if (entries.length === 0) return;
     this.#history.push({ kind: "cells", entries });
     this.#redo = [];
-    this.#recalculate(true);
+    if (recalculate) this.#recalculate(true);
     this.#render();
     this.#dispatch("docen:change");
   }
@@ -4299,63 +4312,24 @@ class DocenWorkbook extends FASTElement {
   #updateSelectedStyle(mutator: (style: CellStyle) => void): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
-    const entries: CellChangeEntry[] = [];
-    const seen = new Set<string>();
-    for (const range of [this.#selectionRange(), ...this.#additionalSelections]) {
-      const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
-      const coordinates =
-        area <= 10_000
-          ? Array.from({ length: area }, (_, index) => ({
-              row: range.startRow + Math.floor(index / (range.endColumn - range.startColumn + 1)),
-              column: range.startColumn + (index % (range.endColumn - range.startColumn + 1)),
-            }))
-          : this.#existingCellsInRange(sheet, range);
-      coordinates.push({ row: this.#selected.row, column: this.#selected.column });
-      for (const coordinate of coordinates) {
-        const key = `${coordinate.row}:${coordinate.column}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const rowsPresent = sheet.rows !== undefined;
-        const rowIndex = (sheet.rows ?? []).findIndex(
-          (row, index) => (row.rowNumber ?? index + 1) === coordinate.row,
-        );
-        const rowCreated = rowIndex < 0;
-        const cellsPresent = rowIndex >= 0 && sheet.rows![rowIndex]!.cells !== undefined;
-        const existing = this.#findCell(sheet, coordinate.row, coordinate.column);
-        const cell = existing ?? this.#cellAt(sheet, coordinate.row, coordinate.column);
-        const row = sheet.rows!.find(
-          (item, index) => (item.rowNumber ?? index + 1) === coordinate.row,
-        );
-        if (!row) continue;
-        const before = existing ? structuredClone(cell) : null;
+    if (sheet.protection?.sheet && sheet.protection.formatCells !== false) {
+      this.#showError(
+        workbookText("Cell formatting is disabled on this protected worksheet.", this),
+      );
+      return;
+    }
+    this.#editSelectedCells(
+      sheet,
+      false,
+      (cell, coordinate, row) => {
         const style = structuredClone(
-          this.#styleOf(cell, sheet, coordinate.row, coordinate.column) ?? {},
+          this.#styleOf(cell, sheet, coordinate.row, coordinate.column, row) ?? {},
         );
         mutator(style);
         cell.style = style;
-        const after = structuredClone(cell);
-        if (before && JSON.stringify(before) === JSON.stringify(after)) continue;
-        entries.push({
-          sheet,
-          row,
-          cell,
-          before,
-          after,
-          rowCreated,
-          cellCreated: existing === undefined,
-          rowsPresent,
-          cellsPresent,
-        });
-      }
-    }
-    if (entries.length === 0) {
-      this.#render();
-      return;
-    }
-    this.#history.push({ kind: "cells", entries });
-    this.#redo = [];
-    this.#render();
-    this.#dispatch("docen:change");
+      },
+      false,
+    );
   }
 
   #existingCellsInRange(
@@ -5994,8 +5968,8 @@ class DocenWorkbook extends FASTElement {
     sheet: WorksheetOptions | null = this.activeSheet,
     rowNumber = this.#selected.row,
     column = this.#selected.column,
+    row = sheet?.rows?.find((item, index) => (item.rowNumber ?? index + 1) === rowNumber),
   ): CellStyle | undefined {
-    const row = sheet?.rows?.find((item, index) => (item.rowNumber ?? index + 1) === rowNumber);
     const columnStyle = sheet?.columns?.find(
       (item) => column >= item.min && column <= item.max,
     )?.style;
