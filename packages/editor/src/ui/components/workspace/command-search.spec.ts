@@ -25,6 +25,8 @@ describe("flattenCommands", () => {
                   ],
                 },
                 { type: "button", event: "save", label: "Save" },
+                { type: "button", event: "horizontal-align", value: "left", label: "Align Left" },
+                { type: "button", event: "horizontal-align", value: "right", label: "Align Right" },
               ],
             },
           ],
@@ -37,6 +39,8 @@ describe("flattenCommands", () => {
       { label: "Rectangle", event: "insert-shape", value: "rect" },
       { label: "Ellipse", event: "insert-shape", value: "ellipse" },
       { label: "Save", event: "save", value: undefined },
+      { label: "Align Left", event: "horizontal-align", value: "left" },
+      { label: "Align Right", event: "horizontal-align", value: "right" },
     ]);
   });
 

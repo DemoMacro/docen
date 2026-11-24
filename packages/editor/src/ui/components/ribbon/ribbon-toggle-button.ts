@@ -73,6 +73,7 @@ class DocenRibbonToggleButton extends FASTElement {
   @attr label?: string;
   @attr icon?: string;
   @attr event?: string;
+  @attr value?: string;
   @attr tooltip?: string;
   @attr appearance?: string;
   @attr({ mode: "boolean" }) pressed?: boolean;
@@ -158,7 +159,12 @@ class DocenRibbonToggleButton extends FASTElement {
       new CustomEvent("command", {
         bubbles: true,
         composed: true,
-        detail: { event: this.eventName, pressed: this.pressedState, source: this },
+        detail: {
+          event: this.eventName,
+          value: this.value,
+          pressed: this.pressedState,
+          source: this,
+        },
       }),
     );
   }

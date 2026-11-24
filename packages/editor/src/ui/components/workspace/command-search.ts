@@ -49,7 +49,13 @@ export function flattenCommands(tabs: readonly RibbonTab[], scope: Element | nul
         node.event &&
         !node.disabled
       ) {
-        push({ label: t(node.label, scope), event: node.event, tab: tabLabel, icon: node.icon });
+        push({
+          label: t(node.label, scope),
+          event: node.event,
+          value: node.type === "button" ? node.value : undefined,
+          tab: tabLabel,
+          icon: node.icon,
+        });
       }
       if ((node.type === "menu" || node.type === "split") && node.items) {
         for (const it of node.items) {

@@ -13,6 +13,15 @@ const column = (controls: readonly RibbonControlOrLayout[]) => ({
   controls,
 });
 
+function alignButton(
+  event: "horizontal-align" | "vertical-align",
+  value: string,
+  icon: string,
+  label: string,
+): RibbonControlOrLayout {
+  return { type: "button", event, value, icon, label, iconOnly: true, toggle: true };
+}
+
 const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
   {
     id: "home",
@@ -120,30 +129,9 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         controls: [
           column([
             row([
-              {
-                type: "menu",
-                event: "horizontal-align",
-                icon: "align-left",
-                label: "Alignment",
-                items: [
-                  { text: "Align left", value: "left", icon: "align-left" },
-                  { text: "Center", value: "center", icon: "align-center" },
-                  { text: "Align right", value: "right", icon: "align-right" },
-                ],
-              },
-              {
-                type: "menu",
-                event: "vertical-align",
-                icon: "align-middle",
-                label: "Vertical alignment",
-                items: [
-                  { text: "Top", value: "top" },
-                  { text: "Middle", value: "center" },
-                  { text: "Bottom", value: "bottom" },
-                ],
-              },
-            ]),
-            row([
+              alignButton("vertical-align", "top", "align-top", "Top"),
+              alignButton("vertical-align", "center", "align-middle", "Middle"),
+              alignButton("vertical-align", "bottom", "align-bottom", "Bottom"),
               {
                 type: "button",
                 event: "wrap-text",
@@ -152,6 +140,11 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
                 iconOnly: true,
                 toggle: true,
               },
+            ]),
+            row([
+              alignButton("horizontal-align", "left", "align-left", "Align left"),
+              alignButton("horizontal-align", "center", "align-center", "Center"),
+              alignButton("horizontal-align", "right", "align-right", "Align right"),
               {
                 type: "menu",
                 event: "merge-cells",

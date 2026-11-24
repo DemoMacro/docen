@@ -4890,6 +4890,14 @@ class DocenWorkbook extends FASTElement {
     setPressed("italic", style?.font?.italic === true);
     setPressed("underline", Boolean(style?.font?.underline));
     setPressed("wrap-text", style?.alignment?.wrapText === true);
+    for (const [event, selected] of [
+      ["horizontal-align", style?.alignment?.horizontal],
+      ["vertical-align", style?.alignment?.vertical ?? "bottom"],
+    ] as const) {
+      for (const button of root.querySelectorAll(`docen-ribbon-toggle-button[event="${event}"]`)) {
+        button.toggleAttribute("pressed", button.getAttribute("value") === selected);
+      }
+    }
     const filterMenu = root.querySelector<HTMLElement>('docen-ribbon-menu[event="filter"]');
     if (filterMenu) filterMenu.setAttribute("items", JSON.stringify(this.#filterMenuItems()));
     const setValue = (event: string, value: string): void => {
