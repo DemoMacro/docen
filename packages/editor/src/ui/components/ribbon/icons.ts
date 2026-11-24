@@ -35,6 +35,7 @@ import color from "@fluentui/svg-icons/icons/color_24_regular.svg?raw";
 import colorBackground from "@fluentui/svg-icons/icons/color_background_24_regular.svg?raw";
 import colorFill from "@fluentui/svg-icons/icons/color_fill_24_regular.svg?raw";
 import column from "@fluentui/svg-icons/icons/column_24_regular.svg?raw";
+import comma from "@fluentui/svg-icons/icons/comma_24_regular.svg?raw";
 import comment from "@fluentui/svg-icons/icons/comment_24_regular.svg?raw";
 import commentAdd from "@fluentui/svg-icons/icons/comment_add_24_regular.svg?raw";
 import copy from "@fluentui/svg-icons/icons/copy_24_regular.svg?raw";
@@ -139,6 +140,7 @@ import textIndentIncrease from "@fluentui/svg-icons/icons/text_indent_increase_2
 import textItalic from "@fluentui/svg-icons/icons/text_italic_24_regular.svg?raw";
 import textLineSpacing from "@fluentui/svg-icons/icons/text_line_spacing_24_regular.svg?raw";
 import textMore from "@fluentui/svg-icons/icons/text_more_24_regular.svg?raw";
+import textPercent from "@fluentui/svg-icons/icons/text_percent_24_regular.svg?raw";
 import textProofingTools from "@fluentui/svg-icons/icons/text_proofing_tools_24_regular.svg?raw";
 import textStrikethrough from "@fluentui/svg-icons/icons/text_strikethrough_24_regular.svg?raw";
 import textSubscript from "@fluentui/svg-icons/icons/text_subscript_24_regular.svg?raw";
@@ -291,6 +293,8 @@ const RIBBON_ICONS: Record<string, string> = {
   equation: calculator,
   symbol: symbolOmega,
   "number-symbol": numberSymbol,
+  comma,
+  percent: textPercent,
   hyphenation: hyphenationIcon,
   // Design
   theme: colorBackground,

@@ -3641,6 +3641,32 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("applies Excel percent style through the canvas shortcut and the Home command", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: 0.123 }] }] }],
+    });
+    const root = editor.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const shortcut = new KeyboardEvent("keydown", {
+      key: "%",
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    canvas.dispatchEvent(shortcut);
+    expect(shortcut.defaultPrevented).toBe(true);
+    const cell = () => editor.activeSheet?.rows?.[0]?.cells?.[0];
+    expect(cell()).toMatchObject({ value: 0.123, style: { numFmt: "0%" } });
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(cell()?.style).toBeUndefined();
+    root.dispatchEvent(new CustomEvent("command", { detail: { event: "percent-style" } }));
+    expect(cell()).toMatchObject({ value: 0.123, style: { numFmt: "0%" } });
+    editor.remove();
+  });
+
   it("toggles the formula bar with Ctrl+Shift+U and its button", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

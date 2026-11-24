@@ -1363,9 +1363,7 @@ class DocenWorkbook extends FASTElement {
           });
         break;
       case "percent-style":
-        this.#updateSelectedStyle((style) => {
-          style.numFmt = "0.00%";
-        });
+        this.#applyPercentStyle();
         break;
       case "comma-style":
         this.#updateSelectedStyle((style) => {
@@ -1827,6 +1825,11 @@ class DocenWorkbook extends FASTElement {
     }
     if (target instanceof HTMLInputElement || !this.#workbook) return;
     const primaryModifier = event.ctrlKey || event.metaKey;
+    if (primaryModifier && event.shiftKey && event.key === "%") {
+      event.preventDefault();
+      this.#applyPercentStyle();
+      return;
+    }
     if (event.key.toLowerCase() === "u" && event.ctrlKey && event.shiftKey) {
       event.preventDefault();
       this.#toggleFormulaBar();
@@ -4124,6 +4127,12 @@ class DocenWorkbook extends FASTElement {
     this.#discardCellEdit();
     this.#render();
     this.#dispatch("docen:change");
+  }
+
+  #applyPercentStyle(): void {
+    this.#updateSelectedStyle((style) => {
+      style.numFmt = "0%";
+    });
   }
 
   #writeSelectedCells(entry: string): void {
