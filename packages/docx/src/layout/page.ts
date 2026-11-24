@@ -272,7 +272,7 @@ export function projectFlowBox(
     pageHeightPx: twipToPx(height),
     contentWidthPx: twipToPx(width) - left - right - (gutterAtTop ? 0 : gutter),
     contentHeightPx: twipToPx(height) - top - bottom - (gutterAtTop ? gutter : 0),
-    contentLeftPx: left,
+    contentLeftPx: left + (gutterAtTop || isOn(sp.rtlGutter) ? 0 : gutter),
     contentTopPx: top + (gutterAtTop ? gutter : 0),
     mirrorMargins: isOn(settings?.mirrorMargins) ? true : undefined,
     linePitchPx,
