@@ -3719,6 +3719,43 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("cycles Tab across a rectangular selection after typing and from the grid", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            { cells: [{ reference: "B1", value: "right" }] },
+            { cells: [{ reference: "A2", value: "below" }] },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    name.value = "A1:B2";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+    root
+      .querySelector(".editor")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(formula.value).toBe("right");
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    canvas.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(formula.value).toBe("below");
+    formula.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }),
+    );
+    expect(formula.value).toBe("right");
+    expect(name.value).toBe("A1:B2");
+    editor.remove();
+  });
+
   it.each(["cell", "formula"])("leaves composition confirmation to the %s input", (source) => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -4576,6 +4613,56 @@ describe("DocenWorkbook", () => {
     expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe(
       "C3",
     );
+    editor.remove();
+  });
+
+  it("visits visible merge anchors and cycles between discontiguous areas", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          mergeCells: [{ ref: "A1:B1" }],
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "merge" },
+                { reference: "C1", value: "right" },
+                { reference: "E1", value: "island" },
+              ],
+            },
+            { rowNumber: 2, hidden: true },
+            {
+              rowNumber: 3,
+              cells: [
+                { reference: "A3", value: "below" },
+                { reference: "B3", value: "middle" },
+                { reference: "C3", value: "end" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    name.value = "A1:C3,E1";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    for (const expected of ["right", "below", "middle", "end", "island", "merge"]) {
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      expect(formula.value).toBe(expected);
+    }
+    for (const expected of ["island", "end", "middle", "below", "right", "merge"]) {
+      canvas.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }),
+      );
+      expect(formula.value).toBe(expected);
+    }
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(formula.value).toBe("below");
     editor.remove();
   });
 

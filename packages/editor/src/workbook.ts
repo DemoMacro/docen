@@ -1808,12 +1808,12 @@ class DocenWorkbook extends FASTElement {
       if (event.key === "Enter") {
         event.preventDefault();
         this.#commitCellEdit(target);
-        if (!event.ctrlKey && !event.metaKey) this.#moveSelection(event.shiftKey ? -1 : 1, 0);
+        if (!event.ctrlKey && !event.metaKey) this.#advanceCell("Enter", event.shiftKey);
         this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       } else if (event.key === "Tab") {
         event.preventDefault();
         this.#commitCellEdit(target);
-        this.#moveSelection(0, event.shiftKey ? -1 : 1);
+        this.#advanceCell("Tab", event.shiftKey);
         this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       } else if (event.key === "Escape") {
         event.preventDefault();
@@ -1994,9 +1994,13 @@ class DocenWorkbook extends FASTElement {
     } else if (event.key === "F2") {
       event.preventDefault();
       this.#startCellEdit();
-    } else if (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    } else if (
+      (event.key === "Enter" || event.key === "Tab") &&
+      !primaryModifier &&
+      !event.altKey
+    ) {
       event.preventDefault();
-      this.#moveActiveCellOnEnter(event.shiftKey ? -1 : 1);
+      this.#advanceCell(event.key, event.shiftKey);
     } else if (
       (event.key === "Delete" || event.key === "Backspace") &&
       !event.ctrlKey &&
@@ -2032,9 +2036,10 @@ class DocenWorkbook extends FASTElement {
         const merged = this.activeSheet
           ? this.#mergeContaining(this.activeSheet, anchor.row, anchor.column)
           : undefined;
-        this.#selectionAnchor = merged
-          ? { ...anchor }
-          : { row: first.endRow, column: first.endColumn };
+        this.#selectionAnchor =
+          merged && first.endRow <= merged.endRow && first.endColumn <= merged.endColumn
+            ? { ...anchor }
+            : { row: first.endRow, column: first.endColumn };
         this.#additionalSelections = selections.slice(1);
         this.#updateSelection();
       } else {
@@ -2200,12 +2205,12 @@ class DocenWorkbook extends FASTElement {
     } else if (event.key === "Enter") {
       event.preventDefault();
       this.#writeCell(target.value);
-      this.#moveSelection(event.shiftKey ? -1 : 1, 0);
+      this.#advanceCell("Enter", event.shiftKey);
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
     } else if (event.key === "Tab") {
       event.preventDefault();
       this.#writeCell(target.value);
-      this.#moveSelection(0, event.shiftKey ? -1 : 1);
+      this.#advanceCell("Tab", event.shiftKey);
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
     } else if (event.key === "Escape") {
       event.preventDefault();
@@ -4582,49 +4587,79 @@ class DocenWorkbook extends FASTElement {
     this.#updateSelection();
   }
 
-  #moveActiveCellOnEnter(direction: -1 | 1): void {
+  #advanceCell(key: "Enter" | "Tab", reverse: boolean): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
     const range = this.#selectionRange();
-    this.#selectionOverride = { ...range };
-    const rowSpan = range.endRow - range.startRow + 1;
-    const columnSpan = range.endColumn - range.startColumn + 1;
-
-    if (rowSpan === 1 && columnSpan === 1) {
-      this.#moveSelection(direction, 0);
+    const vertical = key === "Enter";
+    const step = reverse ? -1 : 1;
+    if (
+      !this.#additionalSelections.length &&
+      range.startRow === range.endRow &&
+      range.startColumn === range.endColumn
+    ) {
+      this.#moveSelection(vertical ? step : 0, vertical ? 0 : step);
       return;
     }
-
-    if (rowSpan > 1) {
-      const withinRange =
-        direction > 0 ? this.#selected.row < range.endRow : this.#selected.row > range.startRow;
-      const row = withinRange
-        ? this.#selected.row + direction
-        : direction > 0
-          ? range.startRow
-          : range.endRow;
-      const column = withinRange
-        ? this.#selected.column
-        : direction > 0
-          ? this.#selected.column < range.endColumn
-            ? this.#selected.column + 1
-            : range.startColumn
-          : this.#selected.column > range.startColumn
-            ? this.#selected.column - 1
-            : range.endColumn;
-      this.#selected = this.#selectionOf({ row, column });
-    } else {
-      const withinRange =
-        direction > 0
-          ? this.#selected.column < range.endColumn
-          : this.#selected.column > range.startColumn;
-      const column = withinRange
-        ? this.#selected.column + direction
-        : direction > 0
-          ? range.startColumn
-          : range.endColumn;
-      this.#selected = this.#selectionOf({ row: this.#selected.row, column });
+    const areas = [range, ...this.#additionalSelections];
+    const metrics = this.#metricsOf(sheet);
+    const visible = (
+      index: number,
+      low: number,
+      high: number,
+      row: boolean,
+    ): number | undefined => {
+      if (index < low || index > high) return undefined;
+      const size = row ? metrics.rowHeight : metrics.columnWidth;
+      if (size(index) > 0) return index;
+      const offset = row ? metrics.rowY : metrics.columnX;
+      const found = this.#indexAtOffset(offset(index) - (reverse ? 1 : 0), offset, size, high);
+      return found !== undefined && found >= low ? found : undefined;
+    };
+    for (let pass = 0; pass <= areas.length; pass++) {
+      const areaIndex = (areas.length + pass * step) % areas.length;
+      const area = areas[areaIndex]!;
+      const first = vertical ? area.startRow : area.startColumn;
+      const last = vertical ? area.endRow : area.endColumn;
+      const outerFirst = vertical ? area.startColumn : area.startRow;
+      const outerLast = vertical ? area.endColumn : area.endRow;
+      const start = reverse ? last : first;
+      const firstVisible = visible(start, first, last, vertical);
+      if (firstVisible === undefined) continue;
+      let inner =
+        pass === 0 ? (vertical ? this.#selected.row : this.#selected.column) + step : firstVisible;
+      let outer = reverse ? outerLast : outerFirst;
+      if (pass === 0) outer = vertical ? this.#selected.column : this.#selected.row;
+      for (
+        let cross = visible(outer, outerFirst, outerLast, !vertical);
+        cross !== undefined;
+        cross = visible(cross + step, outerFirst, outerLast, !vertical)
+      ) {
+        for (
+          let along = visible(inner, first, last, vertical);
+          along !== undefined;
+          along = visible(along + step, first, last, vertical)
+        ) {
+          const row: number = vertical ? along : cross;
+          const column: number = vertical ? cross : along;
+          const merged = this.#mergeContaining(sheet, row, column);
+          if (!merged || (row === merged.startRow && column === merged.startColumn)) {
+            this.#selected = { row, column };
+            this.#selectionOverride = area;
+            this.#additionalSelections = areas
+              .slice(areaIndex + 1)
+              .concat(areas.slice(0, areaIndex));
+            this.#updateSelection(true, true);
+            return;
+          }
+          if (!reverse) along = vertical ? merged.endRow : merged.endColumn;
+          else if (vertical && cross === merged.startColumn) along = merged.startRow + 1;
+          else if (!vertical && cross === merged.startRow) along = merged.startColumn + 1;
+          else along = vertical ? merged.startRow : merged.startColumn;
+        }
+        inner = firstVisible;
+      }
     }
-
-    this.#updateSelection(true, true);
   }
 
   #jumpSelection(rowDelta: number, columnDelta: number, extend = false): void {
