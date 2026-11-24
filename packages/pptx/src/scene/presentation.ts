@@ -29,6 +29,7 @@ import type {
 import { DEFAULT_COLOR_MAPPING } from "@office-open/core/theme";
 import {
   DEFAULT_TEXT_STYLES,
+  PLACEHOLDER_TYPE_TO_KEY,
   resolvePlaceholder,
   type LayoutDefinition,
   type MasterDefinition,
@@ -381,18 +382,37 @@ function inheritPlaceholderGeometry(
 ): SlideChild[] {
   const owner = masters?.find((master) => master.name === slide.master) ?? masters?.[0];
   const layout = preferredLayoutOf(slide, owner) ?? owner?.layouts?.[0];
+  const layoutShapes = new Map<number, ShapeOptions>();
+  for (const child of layout?.children ?? []) {
+    if ("shape" in child && child.shape.placeholderIndex != null)
+      layoutShapes.set(child.shape.placeholderIndex, child.shape);
+  }
 
   const projectChild = (child: SlideChild): SlideChild => {
     const shape = "shape" in child ? child.shape : undefined;
-    const placeholderType = placeholderTypeOf(shape);
+    const template =
+      shape?.placeholderIndex == null ? undefined : layoutShapes.get(shape.placeholderIndex);
+    const placeholderType =
+      shape?.placeholder ?? placeholderTypeOf(template) ?? placeholderTypeOf(shape);
     if (!shape || placeholderType === undefined || placeholderType === true) return child;
 
-    const resolved = resolvePlaceholder(placeholderTypeTokenOf(placeholderType), layout, owner);
+    const token = placeholderTypeTokenOf(placeholderType);
+    const definition = layout?.placeholders?.[PLACEHOLDER_TYPE_TO_KEY[token]!];
+    const useLayout =
+      !template || definition === false || definition?.placeholderIndex === shape.placeholderIndex;
+    const resolved = resolvePlaceholder(token, useLayout ? layout : undefined, owner);
     const next: ShapeOptions = {
       ...shape,
-      ...(resolved.hidden ? { hidden: true } : {}),
+      ...(resolved.hidden || template?.hidden ? { hidden: true } : {}),
     };
-    const facets = resolved.facets;
+    const facets = template
+      ? {
+          ...resolved.facets,
+          ...template.properties,
+          style: template.style ?? resolved.facets?.style,
+          textBody: template.textBody ?? resolved.facets?.textBody,
+        }
+      : resolved.facets;
     if (facets) {
       next.properties = {
         ...(facets.geometry ? { geometry: facets.geometry } : {}),
@@ -407,10 +427,9 @@ function inheritPlaceholderGeometry(
       if (shape.style === undefined && facets.style) next.style = facets.style;
     }
 
-    if (resolved.position) {
-      for (const field of ["x", "y", "width", "height"] as const) {
-        if (next[field] === undefined) next[field] = resolved.position[field];
-      }
+    for (const field of ["x", "y", "width", "height"] as const) {
+      const inherited = template?.[field] ?? resolved.position?.[field];
+      if (next[field] === undefined && inherited !== undefined) next[field] = inherited;
     }
     if (shape.textBody) {
       const inheritedStyles = placeholderTextStylesOf(placeholderType, context);
@@ -575,6 +594,14 @@ function placeholderTypeTokenOf(placeholderType: string) {
       return "sldNum";
     case "slideImage":
       return "sldImg";
+    case "object":
+      return "obj";
+    case "table":
+      return "tbl";
+    case "diagram":
+      return "dgm";
+    case "picture":
+      return "pic";
     default:
       return placeholderType;
   }

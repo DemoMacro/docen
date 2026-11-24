@@ -849,6 +849,35 @@ describe("shapes", () => {
     expect(slides[0]!.members).toEqual([]);
   });
 
+  it("matches two content placeholders by layout index when the slide omits their type", () => {
+    const boxes = [1, 2].map((index) => ({
+      shape: {
+        placeholder: "object" as const,
+        placeholderIndex: index,
+        x: index * 952500,
+        y: 0,
+        width: 952500,
+        height: 952500,
+      },
+    }));
+    const { slides } = project({
+      masters: [{ name: "Deck", layouts: [{ layoutId: 1, children: boxes }] }],
+      slides: [
+        {
+          master: "Deck",
+          layout: "layout:1",
+          children: [2, 1].map((index) => ({
+            shape: { placeholderIndex: index, textBody: { text: `Slot ${index}` } },
+          })),
+        },
+      ],
+    });
+    expect(slides[0]?.members).toMatchObject([
+      { x: 200, width: 100 },
+      { x: 100, width: 100 },
+    ]);
+  });
+
   it("keeps slide-level title overrides while inheriting the layout font size", () => {
     const { slides } = project({
       masters: [
