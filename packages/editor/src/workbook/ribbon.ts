@@ -44,72 +44,74 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "font",
         label: "Font",
         controls: [
-          row([
-            {
-              type: "combobox",
-              event: "font-name",
-              value: "Calibri",
-              source: "local-fonts",
-              items: [{ text: "Calibri" }, { text: "Arial" }, { text: "Times New Roman" }],
-            },
-            {
-              type: "combobox",
-              event: "font-size",
-              value: "11",
-              comboboxSize: "short",
-              items: [
-                { text: "8" },
-                { text: "9" },
-                { text: "10" },
-                { text: "11" },
-                { text: "12" },
-                { text: "14" },
-                { text: "16" },
-                { text: "18" },
-                { text: "20" },
-              ],
-            },
-          ]),
-          row([
-            {
-              type: "button",
-              event: "bold",
-              icon: "bold",
-              label: "Bold",
-              iconOnly: true,
-              toggle: true,
-            },
-            {
-              type: "button",
-              event: "italic",
-              icon: "italic",
-              label: "Italic",
-              iconOnly: true,
-              toggle: true,
-            },
-            {
-              type: "button",
-              event: "underline",
-              icon: "underline",
-              label: "Underline",
-              iconOnly: true,
-              toggle: true,
-            },
-            {
-              type: "color-picker",
-              event: "font-color",
-              icon: "font-color",
-              label: "Font color",
-              iconOnly: true,
-            },
-            {
-              type: "color-picker",
-              event: "highlight",
-              icon: "highlight",
-              label: "Highlight",
-              iconOnly: true,
-              palette: "highlight",
-            },
+          column([
+            row([
+              {
+                type: "combobox",
+                event: "font-name",
+                value: "Calibri",
+                source: "local-fonts",
+                items: [{ text: "Calibri" }, { text: "Arial" }, { text: "Times New Roman" }],
+              },
+              {
+                type: "combobox",
+                event: "font-size",
+                value: "11",
+                comboboxSize: "short",
+                items: [
+                  { text: "8" },
+                  { text: "9" },
+                  { text: "10" },
+                  { text: "11" },
+                  { text: "12" },
+                  { text: "14" },
+                  { text: "16" },
+                  { text: "18" },
+                  { text: "20" },
+                ],
+              },
+            ]),
+            row([
+              {
+                type: "button",
+                event: "bold",
+                icon: "bold",
+                label: "Bold",
+                iconOnly: true,
+                toggle: true,
+              },
+              {
+                type: "button",
+                event: "italic",
+                icon: "italic",
+                label: "Italic",
+                iconOnly: true,
+                toggle: true,
+              },
+              {
+                type: "button",
+                event: "underline",
+                icon: "underline",
+                label: "Underline",
+                iconOnly: true,
+                toggle: true,
+              },
+              {
+                type: "color-picker",
+                event: "font-color",
+                icon: "font-color",
+                label: "Font color",
+                iconOnly: true,
+              },
+              {
+                type: "color-picker",
+                event: "highlight",
+                icon: "shading",
+                label: "Fill Color",
+                iconOnly: true,
+                palette: "highlight",
+              },
+            ]),
           ]),
         ],
       },
@@ -204,54 +206,54 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         ],
       },
       {
-        id: "editing",
-        label: "Editing",
+        id: "cells",
+        label: "Cells",
         controls: [
           column([
-            { type: "button", event: "find", icon: "search", label: "Find", size: "large" },
-            { type: "button", event: "clear-cell", icon: "eraser", label: "Clear", iconOnly: true },
+            {
+              type: "menu",
+              event: "axis-structure",
+              icon: "table-add",
+              label: "Insert",
+              items: [
+                { text: "Insert rows", value: "insert-rows" },
+                { text: "Insert columns", value: "insert-columns" },
+              ],
+            },
+            {
+              type: "menu",
+              event: "axis-structure",
+              icon: "table-delete-row",
+              label: "Delete",
+              items: [
+                { text: "Delete rows", value: "delete-rows" },
+                { text: "Delete columns", value: "delete-columns" },
+              ],
+            },
+            {
+              type: "menu",
+              event: "axis-visibility",
+              icon: "table",
+              label: "Format",
+              items: [
+                { text: "Hide rows", value: "hide-rows" },
+                { text: "Unhide rows", value: "unhide-rows" },
+                { text: "Hide columns", value: "hide-columns" },
+                { text: "Unhide columns", value: "unhide-columns" },
+              ],
+            },
           ]),
         ],
       },
       {
-        id: "cells",
-        label: "Cells",
+        id: "editing",
+        label: "Editing",
         controls: [
-          {
-            type: "menu",
-            event: "axis-structure",
-            icon: "table-add",
-            label: "Insert",
-            size: "large",
-            items: [
-              { text: "Insert rows", value: "insert-rows" },
-              { text: "Insert columns", value: "insert-columns" },
-            ],
-          },
-          {
-            type: "menu",
-            event: "axis-structure",
-            icon: "table-delete-row",
-            label: "Delete",
-            size: "large",
-            items: [
-              { text: "Delete rows", value: "delete-rows" },
-              { text: "Delete columns", value: "delete-columns" },
-            ],
-          },
-          {
-            type: "menu",
-            event: "axis-visibility",
-            icon: "table",
-            label: "Format",
-            size: "large",
-            items: [
-              { text: "Hide rows", value: "hide-rows" },
-              { text: "Unhide rows", value: "unhide-rows" },
-              { text: "Hide columns", value: "hide-columns" },
-              { text: "Unhide columns", value: "unhide-columns" },
-            ],
-          },
+          column([
+            { type: "button", event: "auto-sum", icon: "equation", label: "AutoSum" },
+            { type: "button", event: "clear-cell", icon: "eraser", label: "Clear" },
+          ]),
+          { type: "button", event: "find", icon: "search", label: "Find", size: "large" },
         ],
       },
     ],
@@ -264,49 +266,44 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "tables",
         label: "Tables",
         controls: [
-          column([
-            {
-              type: "button",
-              event: "add-sheet",
-              icon: "table-add",
-              label: "New sheet",
-              size: "large",
-            },
-            { type: "button", event: "insert-table", icon: "table", label: "Table", size: "large" },
-          ]),
+          {
+            type: "button",
+            event: "add-sheet",
+            icon: "table-add",
+            label: "New sheet",
+            size: "large",
+          },
+          { type: "button", event: "insert-table", icon: "table", label: "Table", size: "large" },
         ],
       },
       {
         id: "illustrations",
         label: "Illustrations",
         controls: [
-          column([
-            {
-              type: "button",
-              event: "insert-picture",
-              icon: "insert-picture",
-              label: "Picture",
-              size: "large",
-            },
-            row([
-              {
-                type: "menu",
-                event: "insert-shape",
-                icon: "shapes",
-                label: "Shapes",
-                items: [
-                  { text: "Rectangle", value: "rect" },
-                  { text: "Ellipse", value: "ellipse" },
-                ],
-              },
-              {
-                type: "button",
-                event: "insert-chart",
-                icon: "chart",
-                label: "Chart",
-              },
-            ]),
-          ]),
+          {
+            type: "button",
+            event: "insert-picture",
+            icon: "insert-picture",
+            label: "Picture",
+            size: "large",
+          },
+          {
+            type: "menu",
+            event: "insert-shape",
+            icon: "shapes",
+            label: "Shapes",
+            items: [
+              { text: "Rectangle", value: "rect" },
+              { text: "Ellipse", value: "ellipse" },
+            ],
+          },
+        ],
+      },
+      {
+        id: "charts",
+        label: "Charts",
+        controls: [
+          { type: "button", event: "insert-chart", icon: "chart", label: "Chart", size: "large" },
         ],
       },
       {
@@ -334,40 +331,38 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "page-setup",
         label: "Page setup",
         controls: [
+          {
+            type: "menu",
+            event: "page-margins",
+            icon: "margins",
+            label: "Margins",
+            size: "large",
+            items: [
+              { text: "Normal", value: "normal" },
+              { text: "Narrow", value: "narrow" },
+            ],
+          },
           column([
             {
               type: "menu",
-              event: "page-margins",
-              icon: "margins",
-              label: "Margins",
-              size: "large",
+              event: "page-orientation",
+              icon: "orientation",
+              label: "Orientation",
               items: [
-                { text: "Normal", value: "normal" },
-                { text: "Narrow", value: "narrow" },
+                { text: "Portrait", value: "portrait" },
+                { text: "Landscape", value: "landscape" },
               ],
             },
-            row([
-              {
-                type: "menu",
-                event: "page-orientation",
-                icon: "orientation",
-                label: "Orientation",
-                items: [
-                  { text: "Portrait", value: "portrait" },
-                  { text: "Landscape", value: "landscape" },
-                ],
-              },
-              {
-                type: "menu",
-                event: "page-size",
-                icon: "page-size",
-                label: "Size",
-                items: [
-                  { text: "Letter", value: "letter" },
-                  { text: "A4", value: "a4" },
-                ],
-              },
-            ]),
+            {
+              type: "menu",
+              event: "page-size",
+              icon: "page-size",
+              label: "Size",
+              items: [
+                { text: "Letter", value: "letter" },
+                { text: "A4", value: "a4" },
+              ],
+            },
           ]),
         ],
       },
@@ -381,22 +376,20 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "function-library",
         label: "Function library",
         controls: [
-          column([
-            {
-              type: "button",
-              event: "open-formula-dialog",
-              icon: "equation",
-              label: "Insert function",
-              size: "large",
-            },
-            {
-              type: "button",
-              event: "auto-sum",
-              icon: "equation",
-              label: "AutoSum",
-              size: "large",
-            },
-          ]),
+          {
+            type: "button",
+            event: "open-formula-dialog",
+            icon: "equation",
+            label: "Insert function",
+            size: "large",
+          },
+          {
+            type: "button",
+            event: "auto-sum",
+            icon: "equation",
+            label: "AutoSum",
+            size: "large",
+          },
         ],
       },
       {
@@ -421,30 +414,28 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "sort-filter",
         label: "Sort & Filter",
         controls: [
-          column([
-            {
-              type: "menu",
-              event: "filter",
-              icon: "filter",
-              label: "Filter",
-              size: "large",
-              items: [
-                { text: "Turn on filter", value: "toggle" },
-                { text: "Clear filters", value: "clear" },
-              ],
-            },
-            {
-              type: "menu",
-              event: "sort",
-              icon: "sort",
-              label: "Sort",
-              size: "large",
-              items: [
-                { text: "Sort ascending", value: "ascending" },
-                { text: "Sort descending", value: "descending" },
-              ],
-            },
-          ]),
+          {
+            type: "menu",
+            event: "filter",
+            icon: "filter",
+            label: "Filter",
+            size: "large",
+            items: [
+              { text: "Turn on filter", value: "toggle" },
+              { text: "Clear filters", value: "clear" },
+            ],
+          },
+          {
+            type: "menu",
+            event: "sort",
+            icon: "sort",
+            label: "Sort",
+            size: "large",
+            items: [
+              { text: "Sort ascending", value: "ascending" },
+              { text: "Sort descending", value: "descending" },
+            ],
+          },
         ],
       },
       {

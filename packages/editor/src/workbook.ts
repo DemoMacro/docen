@@ -729,7 +729,9 @@ const template = html<DocenWorkbook>`
       <div class="surface">
         <div class="formula-bar" data-role="formula-panel">
           <input class="name-box" data-role="name" aria-label="Cell reference" value="A1" />
-          <span aria-hidden="true">fx</span>
+          <button type="button" data-action="insert-function" aria-label="Insert function">
+            ƒx
+          </button>
           <textarea
             class="formula"
             data-role="formula"
@@ -954,6 +956,10 @@ class DocenWorkbook extends FASTElement {
     `;
     const tabs = workbookRibbonTabs();
     const workspace = root.querySelector("docen-workspace") ?? document.documentElement;
+    const insertLabel = t("xlsx.ribbon.text.Insert function", workspace);
+    const insertFunction = root.querySelector('[data-action="insert-function"]');
+    insertFunction?.setAttribute("aria-label", insertLabel);
+    insertFunction?.setAttribute("title", insertLabel);
     ribbon.replaceChildren(renderRibbonFromSchema(tabs, [], workspace));
     const search = root.querySelector("docen-command-search") as
       | (HTMLElement & { setTabs(tabs: readonly unknown[], scope: Element | null): void })
@@ -1070,6 +1076,7 @@ class DocenWorkbook extends FASTElement {
     else if (action === "undo") this.#undo();
     else if (action === "redo") this.#redoEdit();
     else if (action === "add-sheet") this.#addSheet();
+    else if (action === "insert-function") this.#openFormulaDialog();
     else if (action === "toggle-formula-bar") this.#toggleFormulaBar();
     else if (target.dataset.sheet) this.#selectSheet(Number(target.dataset.sheet));
   };

@@ -17,6 +17,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   Cells: "单元格",
   Tables: "表格",
   Illustrations: "插图",
+  Charts: "图表",
   Links: "链接",
   "Sheet options": "工作表选项",
   "Page setup": "页面设置",
@@ -39,7 +40,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   Italic: "倾斜",
   Underline: "下划线",
   "Font color": "字体颜色",
-  Highlight: "突出显示",
+  "Fill Color": "填充颜色",
   "Align left": "左对齐",
   Center: "居中",
   "Align right": "右对齐",
@@ -195,12 +196,10 @@ registerTranslation({
   languageTag: "en",
   $name: "English",
   $dir: "ltr",
-  translations: Object.fromEntries(
-    Object.entries({ ...TEXTS, ...FORMULA_DIALOG_TEXTS }).map(([text, value]) => [
-      text.startsWith("formulaDialog.") ? text : `xlsx.ribbon.text.${text}`,
-      value,
-    ]),
-  ),
+  translations: {
+    ...Object.fromEntries(Object.entries(textKeys).map(([text, key]) => [key, text])),
+    ...FORMULA_DIALOG_TEXTS,
+  },
 });
 registerTranslation({
   languageTag: "zh-CN",

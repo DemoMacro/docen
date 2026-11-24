@@ -2250,8 +2250,8 @@ describe("DocenWorkbook", () => {
     expect(controls).toContain('"type":"checkbox"');
     expect(controls).toContain('"type":"layout"');
     const autoSum = workbookRibbonTabs()
-      .flatMap((tab) => tab.groups)
-      .flatMap((group) => group.controls)
+      .find((tab) => tab.id === "formulas")!
+      .groups.flatMap((group) => group.controls)
       .flatMap((control) => (control.type === "layout" ? control.controls : [control]))
       .flatMap((control) => (control.type === "layout" ? control.controls : [control]))
       .find((control) => control.type === "button" && control.event === "auto-sum");
@@ -2273,6 +2273,11 @@ describe("DocenWorkbook", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
     const workspace = editor.shadowRoot?.querySelector("docen-workspace");
+    workspace?.setAttribute("lang", "en");
+    notifyLocaleChange();
+    const home = editor.shadowRoot?.querySelector('docen-ribbon-panel[value="home"]');
+    expect(home?.querySelector('[event="auto-sum"]')?.getAttribute("label")).toBe("AutoSum");
+    expect(editor.shadowRoot?.querySelectorAll(".rb-col > [size=large]")).toHaveLength(0);
     workspace?.setAttribute("lang", "zh-CN");
     notifyLocaleChange();
 
@@ -2281,6 +2286,12 @@ describe("DocenWorkbook", () => {
         ?.querySelector<HTMLElement>('docen-ribbon-button[event="auto-sum"]')
         ?.getAttribute("label"),
     ).toBe("自动求和");
+    const insert = editor.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="insert-function"]',
+    );
+    expect(insert?.getAttribute("aria-label")).toBe("插入函数");
+    insert?.click();
+    expect(editor.shadowRoot?.querySelector("docen-formula-dialog")).toBeTruthy();
     editor.remove();
   });
 
