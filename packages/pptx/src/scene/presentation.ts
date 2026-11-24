@@ -440,8 +440,8 @@ function inheritPlaceholderGeometry(
           ? { autoFit: templateBody.autoFit }
           : {}),
         listStyle: mergeTextStyles(
-          mergeTextStyles(templateBody?.listStyle, inheritedStyles),
           shape.textBody.listStyle,
+          mergeTextStyles(templateBody?.listStyle, inheritedStyles),
         ),
       };
     }

@@ -849,6 +849,54 @@ describe("shapes", () => {
     expect(slides[0]!.members).toEqual([]);
   });
 
+  it("keeps slide-level title overrides while inheriting the layout font size", () => {
+    const { slides } = project({
+      masters: [
+        {
+          name: "Deck",
+          layouts: [
+            {
+              layoutId: 1,
+              placeholders: {
+                title: {
+                  x: 0,
+                  y: 0,
+                  width: 4762500,
+                  height: 1905000,
+                  textBody: {
+                    listStyle: {
+                      levels: [{ alignment: "center", defaultRunProperties: { size: 24 } }],
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+      slides: [
+        {
+          master: "Deck",
+          layout: "layout:1",
+          children: [
+            {
+              shape: {
+                placeholder: "title",
+                textBody: {
+                  listStyle: { levels: [{ alignment: "right" }] },
+                  paragraphs: [{ children: [{ text: "Title" }] }],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(slides[0]?.members[0]).toMatchObject({
+      blocks: [{ align: "right", inline: [{ style: { sizePx: 32 } }] }],
+    });
+  });
+
   it("resolves centered title placeholders by public type", () => {
     const { slides } = project({
       masters: [
