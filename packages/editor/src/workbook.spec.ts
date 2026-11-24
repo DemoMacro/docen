@@ -265,6 +265,74 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it.each([undefined, true, false])(
+    "honors the insertRows lock on a protected sheet (%s)",
+    (insertRows) => {
+      const editor = new DocenWorkbook();
+      document.body.append(editor);
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Data",
+            protection: { sheet: true, insertRows },
+            rows: [{ rowNumber: 1, cells: [{ reference: "A1", value: 1 }] }],
+          },
+        ],
+      });
+      editor.shadowRoot!.dispatchEvent(
+        new CustomEvent("command", { detail: { event: "axis-structure", value: "insert-rows" } }),
+      );
+      expect(editor.activeSheet?.rows?.[0]?.cells?.[0]?.reference).toBe(
+        insertRows === false ? "A2" : "A1",
+      );
+      editor.remove();
+    },
+  );
+
+  it.each(["rows", "columns"] as const)(
+    "only deletes protected %s when the entire axis is unlocked",
+    (axis) => {
+      for (const [unlockAxis, cellLocked, canDelete] of [
+        [false, false, false],
+        [true, true, false],
+        [true, false, true],
+      ] as const) {
+        const editor = new DocenWorkbook();
+        document.body.append(editor);
+        editor.setContent({
+          cellXfs: [{}, { protection: { locked: false }, applyProtection: true }],
+          worksheets: [
+            {
+              name: "Data",
+              protection: { sheet: true, deleteRows: false, deleteColumns: false },
+              columns: axis === "columns" && unlockAxis ? [{ min: 1, max: 1, style: 1 }] : [],
+              rows: [
+                {
+                  rowNumber: 1,
+                  style: axis === "rows" && unlockAxis ? 1 : undefined,
+                  cells: [
+                    { reference: "A1", value: 42, style: { protection: { locked: cellLocked } } },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+        editor.shadowRoot!.dispatchEvent(
+          new CustomEvent("command", {
+            detail: { event: "axis-structure", value: `delete-${axis}` },
+          }),
+        );
+        expect(
+          (editor.activeSheet?.rows ?? []).some((row) =>
+            row.cells?.some((cell) => cell.value === 42),
+          ),
+        ).toBe(!canDelete);
+        editor.remove();
+      }
+    },
+  );
+
   it("inserts and deletes selected worksheet rows with formulas and undo history", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

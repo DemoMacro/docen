@@ -6511,7 +6511,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (sheet.protection?.sheet) {
-      const allowed =
+      const locked =
         operation === "insert"
           ? axis === "row"
             ? sheet.protection.insertRows
@@ -6519,8 +6519,12 @@ class DocenWorkbook extends FASTElement {
           : axis === "row"
             ? sheet.protection.deleteRows
             : sheet.protection.deleteColumns;
-      if (!allowed) {
+      if (locked !== false) {
         this.#showError("This worksheet is protected against structural edits.");
+        return;
+      }
+      if (operation === "delete" && this.#containsLockedAxisCells(sheet, axis, at, end)) {
+        this.#showError("Cannot delete rows or columns containing locked cells.");
         return;
       }
     }
@@ -6561,6 +6565,52 @@ class DocenWorkbook extends FASTElement {
     this.#recalculate(true);
     this.#render();
     this.#dispatch("docen:change");
+  }
+
+  #containsLockedAxisCells(
+    sheet: WorksheetOptions,
+    axis: WorksheetAxis,
+    start: number,
+    end: number,
+  ): boolean {
+    const firstColumn = axis === "column" ? start : 1;
+    const lastColumn = axis === "column" ? end : MAX_COLUMNS;
+    const firstRow = axis === "row" ? start : 1;
+    const lastRow = axis === "row" ? end : MAX_ROWS;
+    const lockOf = (style: CellOptions["style"]): boolean | undefined => {
+      const resolved = this.#styleValue(style);
+      return resolved?.applyProtection === false ? undefined : resolved?.protection?.locked;
+    };
+    const defaultLock = lockOf(0) ?? true;
+    const columnLocks = new Uint8Array(lastColumn - firstColumn + 1).fill(Number(defaultLock));
+    for (const column of sheet.columns ?? []) {
+      const left = Math.max(firstColumn, column.min);
+      const right = Math.min(lastColumn, column.max);
+      if (left <= right)
+        columnLocks.fill(
+          Number(lockOf(column.style) ?? defaultLock),
+          left - firstColumn,
+          right - firstColumn + 1,
+        );
+    }
+    const lockedColumns = columnLocks.reduce((count, locked) => count + locked, 0);
+    let existingRows = 0;
+    for (const [index, row] of (sheet.rows ?? []).entries()) {
+      const number = row.rowNumber ?? index + 1;
+      if (number < firstRow || number > lastRow) continue;
+      existingRows++;
+      const rowLock = lockOf(row.style);
+      let locked = rowLock === undefined ? lockedColumns : Number(rowLock) * columnLocks.length;
+      for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
+        const column = cell.reference ? parseA1Cell(cell.reference)?.col : cellIndex + 1;
+        if (column === undefined || column < firstColumn || column > lastColumn) continue;
+        const cellLock = lockOf(cell.style);
+        if (cellLock !== undefined)
+          locked += Number(cellLock) - Number(rowLock ?? columnLocks[column - firstColumn]);
+      }
+      if (locked > 0) return true;
+    }
+    return lockedColumns > 0 && existingRows < lastRow - firstRow + 1;
   }
 
   #assertStructureChangeSupported(sheet: WorksheetOptions, change: StructureChange): void {
