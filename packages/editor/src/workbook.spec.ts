@@ -3596,7 +3596,27 @@ describe("DocenWorkbook", () => {
   it("starts editing with typed text and moves down on Enter", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
-    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: 1 },
+                { reference: "B1", value: 3 },
+              ],
+            },
+            {
+              cells: [
+                { reference: "A2", value: 2 },
+                { reference: "B2", value: 4 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
 
     const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true }));
@@ -3612,6 +3632,31 @@ describe("DocenWorkbook", () => {
       "A2",
     );
     expect(editor.shadowRoot?.querySelector(".editor")).toBeNull();
+
+    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+    const formula = editor.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
+    name!.value = "A1:B2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(formula?.value).toBe("2");
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(formula?.value).toBe("3");
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(formula?.value).toBe("4");
+    canvas?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }),
+    );
+    expect(formula?.value).toBe("3");
+    expect(editor.shadowRoot?.querySelector(".editor")).toBeNull();
+
+    name!.value = "A2";
+    name!.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(formula?.value).toBe("");
+    canvas?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }),
+    );
+    expect(formula?.value).toBe("2");
     editor.remove();
   });
 

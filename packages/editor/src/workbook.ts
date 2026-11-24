@@ -1971,9 +1971,12 @@ class DocenWorkbook extends FASTElement {
       if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
       this.#additionalSelections = [];
       this.#updateSelection();
-    } else if (event.key === "F2" || event.key === "Enter") {
+    } else if (event.key === "F2") {
       event.preventDefault();
       this.#startCellEdit();
+    } else if (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      this.#moveActiveCellOnEnter(event.shiftKey ? -1 : 1);
     } else if (
       (event.key === "Delete" || event.key === "Backspace") &&
       !event.ctrlKey &&
@@ -4562,6 +4565,51 @@ class DocenWorkbook extends FASTElement {
     this.#selected = this.#selectionOf(this.#selected);
     if (!extend) this.#selectionAnchor = { ...this.#selected };
     this.#updateSelection();
+  }
+
+  #moveActiveCellOnEnter(direction: -1 | 1): void {
+    const range = this.#selectionRange();
+    this.#selectionOverride = { ...range };
+    const rowSpan = range.endRow - range.startRow + 1;
+    const columnSpan = range.endColumn - range.startColumn + 1;
+
+    if (rowSpan === 1 && columnSpan === 1) {
+      this.#moveSelection(direction, 0);
+      return;
+    }
+
+    if (rowSpan > 1) {
+      const withinRange =
+        direction > 0 ? this.#selected.row < range.endRow : this.#selected.row > range.startRow;
+      const row = withinRange
+        ? this.#selected.row + direction
+        : direction > 0
+          ? range.startRow
+          : range.endRow;
+      const column = withinRange
+        ? this.#selected.column
+        : direction > 0
+          ? this.#selected.column < range.endColumn
+            ? this.#selected.column + 1
+            : range.startColumn
+          : this.#selected.column > range.startColumn
+            ? this.#selected.column - 1
+            : range.endColumn;
+      this.#selected = this.#selectionOf({ row, column });
+    } else {
+      const withinRange =
+        direction > 0
+          ? this.#selected.column < range.endColumn
+          : this.#selected.column > range.startColumn;
+      const column = withinRange
+        ? this.#selected.column + direction
+        : direction > 0
+          ? range.startColumn
+          : range.endColumn;
+      this.#selected = this.#selectionOf({ row: this.#selected.row, column });
+    }
+
+    this.#updateSelection(true, true);
   }
 
   #jumpSelection(rowDelta: number, columnDelta: number, extend = false): void {
