@@ -3719,6 +3719,34 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it.each(["cell", "formula"])("leaves composition confirmation to the %s input", (source) => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const root = editor.shadowRoot!;
+    if (source === "cell")
+      root
+        .querySelector('[data-role="canvas"]')!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const field = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      source === "cell" ? ".editor" : '[data-role="formula"]',
+    )!;
+    field.value = "甲";
+    const confirm = new KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    field.dispatchEvent(confirm);
+    expect(confirm.defaultPrevented).toBe(false);
+    expect(editor.activeSheet?.rows).toBeUndefined();
+    expect(field.isConnected).toBe(true);
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(editor.activeSheet?.rows?.[0]?.cells?.[0]?.value).toBe("甲");
+    editor.remove();
+  });
+
   it("starts multiline editing with Alt+Enter in an empty cell", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

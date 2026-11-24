@@ -1781,7 +1781,7 @@ class DocenWorkbook extends FASTElement {
   };
 
   #onKeyDown = (event: Event): void => {
-    if (!(event instanceof KeyboardEvent)) return;
+    if (!(event instanceof KeyboardEvent) || event.isComposing) return;
     const target = event.target;
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     if (!canvas || !(target instanceof Node) || !canvas.contains(target)) return;
@@ -2005,13 +2005,7 @@ class DocenWorkbook extends FASTElement {
     ) {
       event.preventDefault();
       this.#clearSelectedContents();
-    } else if (
-      event.key.length === 1 &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey &&
-      !event.isComposing
-    ) {
+    } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       this.#startCellEdit(event.key);
     } else if (event.key === "ArrowDown") this.#moveSelection(1, 0, event.shiftKey);
@@ -2179,6 +2173,7 @@ class DocenWorkbook extends FASTElement {
   };
 
   #onFormulaKeyDown = (event: KeyboardEvent): void => {
+    if (event.isComposing) return;
     const target = event.currentTarget;
     if (!(target instanceof HTMLTextAreaElement)) return;
     if (event.key.toLowerCase() === "u" && event.ctrlKey && event.shiftKey) {
