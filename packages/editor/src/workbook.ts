@@ -366,6 +366,18 @@ interface FormulaCacheSnapshot {
 }
 
 type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
+
+function cellTextAlign(
+  cell: CellOptions,
+  style?: CellStyle,
+  showFormula = false,
+): "left" | "center" | "right" {
+  const horizontal = style?.alignment?.horizontal;
+  if (horizontal === "right" || horizontal === "center") return horizontal;
+  if ((horizontal && horizontal !== "general") || (showFormula && cell.formula)) return "left";
+  if (cell.error || typeof cell.value === "boolean") return "center";
+  return typeof cell.value === "number" || cell.value instanceof Date ? "right" : "left";
+}
 type CellColor = NonNullable<NonNullable<CellStyle["font"]>["color"]>;
 type ThemeColorScheme = NonNullable<NonNullable<WorkbookOptions["theme"]>["colorScheme"]>;
 type BorderSide = "top" | "bottom" | "left" | "right";
@@ -2888,6 +2900,7 @@ class DocenWorkbook extends FASTElement {
         ? document.createElement("textarea")
         : document.createElement("input");
     input.className = "editor";
+    input.style.textAlign = cellTextAlign(cell, this.#styleOf(cell), true);
     input.value = value;
     input.dataset.reference = this.#selectedReference();
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
@@ -2962,7 +2975,7 @@ class DocenWorkbook extends FASTElement {
       line += 1;
     }
     const selectedLine = lines[line]!;
-    const lineAlignment = style?.alignment?.horizontal;
+    const lineAlignment = cellTextAlign(cell, style, true);
     const alignOffset =
       lineAlignment === "center"
         ? Math.max(0, (wrapWidth - selectedLine.width) / 2)
@@ -5090,22 +5103,11 @@ class DocenWorkbook extends FASTElement {
       return range ? [{ table, range }] : [];
     });
     const selectedRange = this.#selectionRange();
+    const selectedRanges = [selectedRange, ...this.#additionalSelections];
     const columnHeaderSelected = (column: number): boolean =>
-      [selectedRange, ...this.#additionalSelections].some(
-        (range) =>
-          range.startRow === 1 &&
-          range.endRow === bounds.rows &&
-          range.startColumn <= column &&
-          column <= range.endColumn,
-      );
+      selectedRanges.some((range) => range.startColumn <= column && column <= range.endColumn);
     const rowHeaderSelected = (row: number): boolean =>
-      [selectedRange, ...this.#additionalSelections].some(
-        (range) =>
-          range.startColumn === 1 &&
-          range.endColumn === bounds.columns &&
-          range.startRow <= row &&
-          row <= range.endRow,
-      );
+      selectedRanges.some((range) => range.startRow <= row && row <= range.endRow);
     for (const row of orderedRows) {
       const y = metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY);
       const rowHeight = metrics.rowHeight(row);
@@ -5239,6 +5241,9 @@ class DocenWorkbook extends FASTElement {
             ? ""
             : this.#displayOf(cell, style);
         const richText = sheet.sheetView?.showFormulas ? undefined : this.#richTextOf(cell);
+        const textFill =
+          hyperlinkColor ??
+          (tableHeader && !style?.font?.color ? "#ffffff" : this.#textColorOf(style));
         if (richText?.runs?.length) {
           const baseFontSize = ptToPx(style?.font?.size ?? 11);
           const availableWidth = cellWidth - 14;
@@ -5254,10 +5259,7 @@ class DocenWorkbook extends FASTElement {
             fontFamily: style?.font?.font,
             fontWeight: style?.font?.bold ? "bold" : "normal",
             fontStyle: style?.font?.italic ? "italic" : "normal",
-            fill: cell.formula
-              ? "#215e9b"
-              : (hyperlinkColor ??
-                (tableHeader && !style?.font?.color ? "#ffffff" : this.#textColorOf(style))),
+            fill: textFill,
             ...(style?.font?.underline || style?.font?.strike
               ? {
                   textDecoration: style.font.underline
@@ -5285,7 +5287,7 @@ class DocenWorkbook extends FASTElement {
           let lineY =
             style?.alignment?.vertical === "center"
               ? y + Math.max(2, (cellHeight - totalHeight) / 2)
-              : style?.alignment?.vertical === "bottom"
+              : (style?.alignment?.vertical ?? "bottom") === "bottom"
                 ? y + Math.max(2, cellHeight - totalHeight - 3)
                 : y + 5;
           for (const current of lines) {
@@ -5356,37 +5358,24 @@ class DocenWorkbook extends FASTElement {
           cellTextNodes.push(
             new Text({
               x: x + 7,
-              y:
-                style?.alignment?.vertical === "center"
-                  ? y + Math.max(2, (cellHeight - ptToPx(style?.font?.size ?? 11)) / 2)
-                  : style?.alignment?.vertical === "bottom"
-                    ? y + Math.max(2, cellHeight - ptToPx(style?.font?.size ?? 11) - 3)
-                    : y + 5,
+              y: y + 1,
               text,
-              fill: cell.formula
-                ? "#215e9b"
-                : (hyperlinkColor ??
-                  (tableHeader && !style?.font?.color ? "#ffffff" : this.#textColorOf(style))),
+              fill: textFill,
               fontSize: ptToPx(style?.font?.size ?? 11),
               fontFamily: style?.font?.font,
               fontWeight: style?.font?.bold ? "bold" : "normal",
               fontStyle: style?.font?.italic ? "italic" : "normal",
               ...(hyperlink && !style?.font?.underline ? { textDecoration: "under" } : {}),
-              textAlign:
-                style?.alignment?.horizontal === "center"
-                  ? "center"
-                  : style?.alignment?.horizontal === "right"
-                    ? "right"
-                    : "left",
+              textAlign: cellTextAlign(cell, style, sheet.sheetView?.showFormulas),
               width: textBoxWidth,
-              height: cellHeight - 8,
+              height: Math.max(0, cellHeight - 2),
               textWrap: style?.alignment?.wrapText ? "break" : "none",
               verticalAlign:
                 style?.alignment?.vertical === "center"
                   ? "middle"
-                  : style?.alignment?.vertical === "bottom"
-                    ? "bottom"
-                    : "top",
+                  : style?.alignment?.vertical === "top"
+                    ? "top"
+                    : "bottom",
               overflow: fits || canOverflow || numericValue ? "show" : "ellipsis",
               hittable: false,
             }),
@@ -5480,12 +5469,14 @@ class DocenWorkbook extends FASTElement {
         tree.add(
           new Text({
             x: x + 5,
-            y: 5,
+            y: 0,
             text: columnToLetter(column),
             fill: "#5f6368",
             fontSize: 12,
             width: columnWidth - 10,
-            align: "center",
+            height: metrics.headerHeight,
+            textAlign: "center",
+            verticalAlign: "middle",
             hittable: false,
           }),
         );
@@ -5509,12 +5500,14 @@ class DocenWorkbook extends FASTElement {
         tree.add(
           new Text({
             x: 5,
-            y: y + 5,
+            y,
             text: String(row),
             fill: "#5f6368",
             fontSize: 12,
             width: Math.max(0, metrics.rowHeaderWidth - 10),
-            align: "right",
+            height: rowHeight,
+            textAlign: "center",
+            verticalAlign: "middle",
             hittable: false,
           }),
         );

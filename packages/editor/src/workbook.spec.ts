@@ -3940,6 +3940,47 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("uses cell alignment when entering the in-place editor", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: 12 },
+                { reference: "B1", value: "12" },
+                { reference: "C1", value: true },
+                { reference: "D1", value: 12, style: { alignment: { horizontal: "left" } } },
+                { reference: "E1", formula: "6+6", value: 12 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    for (const [address, align] of [
+      ["A1", "right"],
+      ["B1", "left"],
+      ["C1", "center"],
+      ["D1", "left"],
+      ["E1", "left"],
+    ] as const) {
+      name.value = address;
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+      const input = root.querySelector<HTMLInputElement>("input.editor")!;
+      expect(input.style.textAlign).toBe(align);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    }
+    editor.remove();
+  });
+
   it("uses a multiline editor for wrapped cell text and preserves line breaks", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
