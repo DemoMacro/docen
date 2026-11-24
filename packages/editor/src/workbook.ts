@@ -2396,7 +2396,7 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
     if (!sheet || !grid || this.#additionalSelections.length > 0) return null;
-    const range = this.#selectionRange();
+    const range = this.#displayedSelection(sheet);
     const rect = grid.getBoundingClientRect();
     const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
@@ -4772,6 +4772,12 @@ class DocenWorkbook extends FASTElement {
     };
   }
 
+  #displayedSelection(sheet: WorksheetOptions): CellRange {
+    const range = this.#selectionRange();
+    if (range.startRow !== range.endRow || range.startColumn !== range.endColumn) return range;
+    return this.#mergeContaining(sheet, range.startRow, range.startColumn) ?? range;
+  }
+
   #usedRangeContaining(
     sheet: WorksheetOptions,
     cell: { row: number; column: number },
@@ -5125,7 +5131,7 @@ class DocenWorkbook extends FASTElement {
       const range = this.#parseRange(table.ref);
       return range ? [{ table, range }] : [];
     });
-    const selectedRange = this.#selectionRange();
+    const selectedRange = this.#displayedSelection(sheet);
     const selectedRanges = [selectedRange, ...this.#additionalSelections];
     const columnHeaderSelected = (column: number): boolean =>
       selectedRanges.some((range) => range.startColumn <= column && column <= range.endColumn);
@@ -5536,15 +5542,14 @@ class DocenWorkbook extends FASTElement {
         );
     }
     if (this.#additionalSelections.length === 0) {
-      const selection = this.#selectionRange();
       const handleX =
-        metrics.columnX(selection.endColumn) +
-        metrics.columnWidth(selection.endColumn) -
-        (selection.endColumn <= frozenColumns ? 0 : contentScrollX);
+        metrics.columnX(selectedRange.endColumn) +
+        metrics.columnWidth(selectedRange.endColumn) -
+        (selectedRange.endColumn <= frozenColumns ? 0 : contentScrollX);
       const handleY =
-        metrics.rowY(selection.endRow) +
-        metrics.rowHeight(selection.endRow) -
-        (selection.endRow <= frozenRows ? 0 : contentScrollY);
+        metrics.rowY(selectedRange.endRow) +
+        metrics.rowHeight(selectedRange.endRow) -
+        (selectedRange.endRow <= frozenRows ? 0 : contentScrollY);
       tree.add(
         new Rect({
           x: handleX - 3,

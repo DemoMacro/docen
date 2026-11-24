@@ -5090,6 +5090,14 @@ describe("DocenWorkbook", () => {
     });
 
     const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    canvas?.dispatchEvent(
+      new PointerEvent("pointermove", { clientX: 188, clientY: 60, bubbles: true }),
+    );
+    expect(canvas?.style.cursor).toBe("crosshair");
+    canvas?.dispatchEvent(
+      new PointerEvent("pointermove", { clientX: 124, clientY: 40, bubbles: true }),
+    );
+    expect(canvas?.style.cursor).not.toBe("crosshair");
     canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
 
     const input = canvas?.querySelector<HTMLInputElement>("input.editor");
