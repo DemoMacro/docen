@@ -2894,6 +2894,7 @@ class DocenWorkbook extends FASTElement {
     if (this.#activeEditor) return;
     const sheet = this.activeSheet;
     if (!sheet) return;
+    if (this.#rejectLockedEdit(sheet, [this.#activeCellRange()])) return;
     const cell = this.#cellOf(sheet, this.#selected.row, this.#selected.column);
     const value = initialValue ?? this.#entryOf(cell);
     const input =
@@ -3050,6 +3051,7 @@ class DocenWorkbook extends FASTElement {
     if (!sheet) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    if (cut && this.#rejectLockedEdit(sheet, ranges)) return;
     const bounds = ranges.reduce((bounds, current) => ({
       startRow: Math.min(bounds.startRow, current.startRow),
       endRow: Math.max(bounds.endRow, current.endRow),
@@ -3205,7 +3207,19 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     const target = this.#selectionRange();
-    if (this.#hasArrayFormulaFollower(sheet, target)) {
+    const destination = {
+      ...target,
+      endRow: Math.min(
+        MAX_ROWS,
+        target.startRow + clipboard.range.endRow - clipboard.range.startRow,
+      ),
+      endColumn: Math.min(
+        MAX_COLUMNS,
+        target.startColumn + clipboard.range.endColumn - clipboard.range.startColumn,
+      ),
+    };
+    if (this.#rejectLockedEdit(sheet, [destination])) return;
+    if (this.#hasArrayFormulaFollower(sheet, destination)) {
       this.#rejectArrayFormulaEdit();
       return;
     }
@@ -3906,6 +3920,7 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    if (this.#rejectLockedEdit(sheet, ranges)) return;
     if (ranges.some((range) => this.#hasArrayFormulaFollower(sheet, range))) {
       this.#rejectArrayFormulaEdit();
       return;
@@ -4058,6 +4073,7 @@ class DocenWorkbook extends FASTElement {
   #writeCell(entry: string): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
+    if (this.#rejectLockedEdit(sheet, [this.#activeCellRange()])) return;
     const rowsPresent = sheet.rows !== undefined;
     const rowIndex = (sheet.rows ?? []).findIndex(
       (row, index) => (row.rowNumber ?? index + 1) === this.#selected.row,
@@ -4155,6 +4171,7 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     const ranges = [this.#selectionRange(), ...this.#additionalSelections];
+    if (this.#rejectLockedEdit(sheet, ranges)) return;
     if (ranges.some((range) => this.#hasArrayFormulaFollower(sheet, range))) {
       this.#rejectArrayFormulaEdit();
       return;
@@ -6505,7 +6522,11 @@ class DocenWorkbook extends FASTElement {
         this.#showError("This worksheet is protected against structural edits.");
         return;
       }
-      if (operation === "delete" && this.#containsLockedAxisCells(sheet, axis, at, end)) {
+      const affected =
+        axis === "row"
+          ? { startRow: at, endRow: end, startColumn: 1, endColumn: MAX_COLUMNS }
+          : { startColumn: at, endColumn: end, startRow: 1, endRow: MAX_ROWS };
+      if (operation === "delete" && this.#containsLockedCells(sheet, affected)) {
         this.#showError("Cannot delete rows or columns containing locked cells.");
         return;
       }
@@ -6549,16 +6570,30 @@ class DocenWorkbook extends FASTElement {
     this.#dispatch("docen:change");
   }
 
-  #containsLockedAxisCells(
-    sheet: WorksheetOptions,
-    axis: WorksheetAxis,
-    start: number,
-    end: number,
-  ): boolean {
-    const firstColumn = axis === "column" ? start : 1;
-    const lastColumn = axis === "column" ? end : MAX_COLUMNS;
-    const firstRow = axis === "row" ? start : 1;
-    const lastRow = axis === "row" ? end : MAX_ROWS;
+  #activeCellRange(): CellRange {
+    const { row, column } = this.#selected;
+    return { startRow: row, endRow: row, startColumn: column, endColumn: column };
+  }
+
+  #rejectLockedEdit(sheet: WorksheetOptions, ranges: CellRange[]): boolean {
+    if (
+      !sheet.protection?.sheet ||
+      !ranges.some((range) => this.#containsLockedCells(sheet, range))
+    )
+      return false;
+    this.#discardCellEdit();
+    this.#updateFormulaBar();
+    this.#showError(workbookText("Cannot change a locked cell on a protected worksheet.", this));
+    return true;
+  }
+
+  #containsLockedCells(sheet: WorksheetOptions, range: CellRange): boolean {
+    const {
+      startColumn: firstColumn,
+      endColumn: lastColumn,
+      startRow: firstRow,
+      endRow: lastRow,
+    } = range;
     const lockOf = (style: CellOptions["style"]): boolean | undefined => {
       const resolved = this.#styleValue(style);
       return resolved?.applyProtection === false ? undefined : resolved?.protection?.locked;

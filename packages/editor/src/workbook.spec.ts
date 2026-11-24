@@ -265,6 +265,58 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("checks the entire destination before writing protected cells", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        cellXfs: [{}, { protection: { locked: false }, applyProtection: true }],
+        worksheets: [
+          {
+            name: "Sheet1",
+            protection: { sheet: true },
+            columns: [{ min: 1, max: 1, style: 1 }],
+            rows: [
+              {
+                cells: [
+                  { reference: "A1", value: 10 },
+                  { reference: "B1", value: 20 },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      const root = editor.shadowRoot!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      const select = (reference: string) => {
+        name.value = reference;
+        name.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      const key = (value: string, ctrlKey = false) =>
+        canvas.dispatchEvent(new KeyboardEvent("keydown", { key: value, ctrlKey, bubbles: true }));
+      select("B1");
+      key("F2");
+      expect(root.querySelector(".editor")).toBeNull();
+      formula.value = "42";
+      formula.dispatchEvent(new Event("change", { bubbles: true }));
+      select("A1:B1");
+      key("Delete");
+      key("c", true);
+      select("A2");
+      key("v", true);
+      expect(editor.activeSheet?.rows).toHaveLength(1);
+      select("A1");
+      formula.value = "30";
+      formula.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(editor.activeSheet?.rows?.[0]?.cells?.map((cell) => cell.value)).toEqual([30, 20]);
+    } finally {
+      editor.remove();
+    }
+  });
+
   it.each([undefined, true, false])(
     "honors the insertRows lock on a protected sheet (%s)",
     (insertRows) => {
