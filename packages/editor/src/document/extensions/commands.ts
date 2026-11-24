@@ -1,10 +1,14 @@
 import type { ChartOptions, ChartType, ImageAttrs, LegendPosition } from "@docen/docx";
 import {
   BULLET_GLYPHS,
+  defaultParagraphStyleId,
   HIGHLIGHT_PALETTE_RGB,
+  indexParagraphStyles,
+  mergeStyleChain,
   nextMultilevelReference,
   nextOrderedReference,
   ORDERED_FORMATS,
+  type StylesOptions,
 } from "@docen/docx";
 import { Extension } from "@docen/docx/core";
 import { EMU_PER_CM, EMU_PER_PX, PX_PER_CM } from "@docen/layout";
@@ -951,12 +955,42 @@ function toggleList(
   return true;
 }
 
-/** Current font size at the selection (textStyle.size, in points); falls back
- *  to 11pt (Word's body default) when the selection has no explicit size. */
-function currentSize(state: EditorState): number {
-  const mark = state.selection.$from.marks().find((m) => m.type.name === "textStyle");
-  const size = (mark?.attrs as { size?: unknown } | undefined)?.size;
-  return typeof size === "number" ? size : 11;
+function stepSelectedFontSize(state: EditorState, tr: Transaction, grow: boolean): boolean {
+  const textStyle = state.schema.marks.textStyle;
+  if (!textStyle) return false;
+  const steps = [12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+  const styles: StylesOptions | undefined = tr.doc.attrs.styles;
+  const paragraphs = styles && indexParagraphStyles(styles);
+  const steppedMark = (marks: readonly Mark[], parent: PMNode | null): Mark => {
+    const attrs = textStyle.isInSet(marks)?.attrs;
+    const styleId = parent?.attrs.style ?? parent?.attrs.heading ?? defaultParagraphStyleId(styles);
+    const inherited = paragraphs && mergeStyleChain(paragraphs, styleId).run.size;
+    const candidate = attrs?.size ?? inherited ?? styles?.default?.document?.run?.size;
+    const size = typeof candidate === "number" ? candidate : 11;
+    let next: number;
+    if (grow && size < 12) next = Math.min(size + 1, 12);
+    else if (grow) next = steps.find((step) => step > size) ?? Math.min(1638, size + 10);
+    else if (size > 72) next = Math.max(72, size - 10);
+    else next = steps.findLast((step) => step < size) ?? Math.max(1, size - 1);
+    return textStyle.create({ ...attrs, size: next });
+  };
+  if (tr.selection.empty) {
+    tr.addStoredMark(
+      steppedMark(tr.storedMarks ?? tr.selection.$from.marks(), tr.selection.$from.parent),
+    );
+    return true;
+  }
+  for (const { $from, $to } of tr.selection.ranges) {
+    tr.doc.nodesBetween($from.pos, $to.pos, (node, pos, parent) => {
+      if (node.isText)
+        tr.addMark(
+          Math.max($from.pos, pos),
+          Math.min($to.pos, pos + node.nodeSize),
+          steppedMark(node.marks, parent),
+        );
+    });
+  }
+  return true;
 }
 
 /** A theme-semantic color pick: themeColor (OOXML schemeClr name), val (RGB),
@@ -2361,12 +2395,12 @@ export const DocumentCommands = Extension.create({
           commands.setMark("textStyle", { size: size ? Number(size) : null }),
       "grow-font":
         () =>
-        ({ state, commands }) =>
-          commands.setMark("textStyle", { size: currentSize(state) + 2 }),
+        ({ state, tr }) =>
+          stepSelectedFontSize(state, tr, true),
       "shrink-font":
         () =>
-        ({ state, commands }) =>
-          commands.setMark("textStyle", { size: Math.max(1, currentSize(state) - 2) }),
+        ({ state, tr }) =>
+          stepSelectedFontSize(state, tr, false),
 
       // ── Paragraph / alignment ──
       "align-left":

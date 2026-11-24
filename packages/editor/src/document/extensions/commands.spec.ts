@@ -7,6 +7,7 @@ import {
   Table,
   TableCell,
   TableRow,
+  TextStyle,
   WpgGroup,
   WpsShape,
 } from "@docen/docx";
@@ -27,6 +28,37 @@ import {
 
 // Tiptap's schema needs the plain text node (same trick as the TOC spec).
 const Text = TextNode.create({ name: "text", group: "inline" });
+
+it("steps each selected run to its own next font size", () => {
+  const editor = new Editor({
+    element: null,
+    extensions: [Document, Paragraph, Text, TextStyle, DocumentCommands],
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [11, 28].map((size) => ({
+            type: "text",
+            text: "abc",
+            marks: [{ type: "textStyle", attrs: { size } }],
+          })),
+        },
+      ],
+    },
+  });
+  try {
+    editor.commands.setTextSelection({ from: 2, to: 6 });
+    editor.commands["grow-font"]();
+    const sizes = () =>
+      editor.getJSON().content?.[0]?.content?.map((node) => node.marks?.[0]?.attrs?.size);
+    expect(sizes()).toEqual([11, 12, 36, 28]);
+    editor.commands["shrink-font"]();
+    expect(sizes()).toEqual([11, 28]);
+  } finally {
+    editor.destroy();
+  }
+});
 
 /** The schema the document commands touch. */
 const EXTENSIONS = [
