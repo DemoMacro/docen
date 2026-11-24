@@ -4217,6 +4217,39 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("fills every cell in a large sparse selection and rejects an oversized fill atomically", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const root = editor.shadowRoot!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    const fill = (range: string, value: string): void => {
+      name.value = range;
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      formula.value = value;
+      formula.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+      );
+    };
+    fill("A1:CV101", "12");
+    const rows = editor.activeSheet!.rows!;
+    expect(rows).toHaveLength(101);
+    expect(
+      rows.every(
+        (row) => row.cells?.length === 100 && row.cells.every((cell) => cell.value === 12),
+      ),
+    ).toBe(true);
+    fill("A1:XFD1048576", "36");
+    expect(rows[0]?.cells?.[0]?.value).toBe(12);
+    expect(root.querySelector("docen-status-bar")?.getAttribute("message")).toContain("100,000");
+    root
+      .querySelector<HTMLElement>('[data-role="canvas"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(editor.activeSheet?.rows).toBeUndefined();
+    editor.remove();
+  });
+
   it("shifts whole-column formula references when filling a selection", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

@@ -183,6 +183,7 @@ const MAX_ROWS = 1_048_576;
 const MAX_COLUMNS = 16_384;
 const SHEET_BOUNDS = { rows: MAX_ROWS, columns: MAX_COLUMNS } as const;
 const MAX_SCROLL_SIZE = 8_000_000;
+const MAX_FILL_CELLS = 100_000;
 const RESIZE_HANDLE_SIZE = 5;
 const MIN_COLUMN_SIZE = 24;
 const MAX_COLUMN_SIZE = 1_800;
@@ -4160,40 +4161,56 @@ class DocenWorkbook extends FASTElement {
     this.#discardCellEdit();
     const coordinates: { row: number; column: number }[] = [];
     const seen = new Set<string>();
-    const bounds = SHEET_BOUNDS;
+    const clearing = entry.trim() === "";
+    const rejectFill = (): void => {
+      this.#render();
+      this.#showError(workbookText("Fill up to 100,000 cells at a time.", this));
+    };
     for (const range of ranges) {
       const area = (range.endRow - range.startRow + 1) * (range.endColumn - range.startColumn + 1);
-      const source =
-        area <= 10_000
-          ? Array.from({ length: area }, (_, index) => ({
-              row: range.startRow + Math.floor(index / (range.endColumn - range.startColumn + 1)),
-              column: range.startColumn + (index % (range.endColumn - range.startColumn + 1)),
-            }))
-          : this.#existingCellsInRange(sheet, range);
+      if (!clearing && area > MAX_FILL_CELLS) return rejectFill();
+      const source = clearing
+        ? this.#existingCellsInRange(sheet, range)
+        : Array.from({ length: area }, (_, index) => ({
+            row: range.startRow + Math.floor(index / (range.endColumn - range.startColumn + 1)),
+            column: range.startColumn + (index % (range.endColumn - range.startColumn + 1)),
+          }));
       for (const coordinate of source) {
-        if (coordinate.row > bounds.rows || coordinate.column > bounds.columns) continue;
         const key = `${coordinate.row}:${coordinate.column}`;
         if (!seen.has(key)) {
           seen.add(key);
           coordinates.push(coordinate);
+          if (!clearing && coordinates.length > MAX_FILL_CELLS) return rejectFill();
         }
       }
     }
     const entries: CellChangeEntry[] = [];
+    const rows = new Map((sheet.rows ?? []).map((row, index) => [row.rowNumber ?? index + 1, row]));
+    const cellIndexes = new Map<RowOptions, Map<string, CellOptions>>();
     for (const coordinate of coordinates) {
-      const existing = this.#findCell(sheet, coordinate.row, coordinate.column);
-      if (!existing && entry.trim() === "") continue;
       const rowsPresent = sheet.rows !== undefined;
-      const rowIndex = (sheet.rows ?? []).findIndex(
-        (row, index) => (row.rowNumber ?? index + 1) === coordinate.row,
-      );
-      const rowCreated = rowIndex < 0;
-      const cellsPresent = rowIndex >= 0 && sheet.rows![rowIndex]!.cells !== undefined;
-      const cell = existing ?? this.#cellAt(sheet, coordinate.row, coordinate.column);
-      const row = sheet.rows!.find(
-        (item, index) => (item.rowNumber ?? index + 1) === coordinate.row,
-      );
-      if (!row) continue;
+      let row = rows.get(coordinate.row);
+      const rowCreated = row === undefined;
+      if (!row) {
+        row = { rowNumber: coordinate.row };
+        (sheet.rows ??= []).push(row);
+        rows.set(coordinate.row, row);
+      }
+      const cellsPresent = row.cells !== undefined;
+      let cells = cellIndexes.get(row);
+      if (!cells) {
+        cells = new Map(
+          (row.cells ?? []).map((cell, index) => [
+            cell.reference ?? this.#referenceOf(coordinate.row, index + 1),
+            cell,
+          ]),
+        );
+        cellIndexes.set(row, cells);
+      }
+      const reference = this.#referenceOf(coordinate.row, coordinate.column);
+      const existing = cells.get(reference);
+      const cell = existing ?? { reference };
+      if (!existing) (row.cells ??= []).push(cell);
       const before = existing ? structuredClone(cell) : null;
       const deltaRow = coordinate.row - this.#selected.row;
       const deltaColumn = coordinate.column - this.#selected.column;

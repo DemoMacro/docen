@@ -20,6 +20,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   "Expand formula bar": "展开编辑栏",
   "Collapse formula bar": "折叠编辑栏",
   "Open an XLSX workbook": "打开 XLSX 工作簿",
+  "Fill up to 100,000 cells at a time.": "每次最多填充 100,000 个单元格。",
   Clipboard: "剪贴板",
   Font: "字体",
   Alignment: "对齐方式",
