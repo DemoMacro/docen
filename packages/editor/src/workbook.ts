@@ -36,6 +36,7 @@ import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
 import { wordWildcardToRegExp } from "./search/wildcard";
+import type { ColorValue } from "./ui/components/ribbon/color-picker";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
 import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
 import { syncCommandSearchAvailability } from "./ui/components/workspace/command-search";
@@ -1164,6 +1165,21 @@ class DocenWorkbook extends FASTElement {
 
   #onCommand = (event: Event): void => {
     if (!(event instanceof CustomEvent)) return;
+    if (event.detail?.event === "font-color" || event.detail?.event === "cell-fill") {
+      const value: ColorValue | undefined = event.detail.value;
+      if (!value) return;
+      const color = value === "none" ? undefined : this.#ribbonColor(value);
+      this.#updateSelectedStyle((style) => {
+        if (event.detail.event === "font-color") {
+          style.font = { ...style.font };
+          if (color) style.font.color = color;
+          else delete style.font.color;
+        } else if (color) {
+          style.fill = { type: "solid", patternType: "solid", foregroundColor: color };
+        } else delete style.fill;
+      });
+      return;
+    }
     const detail = event.detail as {
       event?: string;
       value?: string;
@@ -1295,28 +1311,6 @@ class DocenWorkbook extends FASTElement {
           });
         break;
       }
-      case "font-color":
-        if (detail.value) {
-          const value = detail.value;
-          this.#updateSelectedStyle((style) => {
-            style.font = { ...style.font };
-            if (value === "none") delete style.font.color;
-            else style.font.color = { rgb: this.#argbOf(value) };
-          });
-        }
-        break;
-      case "highlight":
-        if (detail.value)
-          this.#updateSelectedStyle((style) => {
-            if (detail.value === "none") delete style.fill;
-            else
-              style.fill = {
-                type: "solid",
-                patternType: "solid",
-                foregroundColor: { rgb: this.#argbOf(detail.value!) },
-              };
-          });
-        break;
       case "horizontal-align":
         if (detail.value)
           this.#updateSelectedStyle((style) => {
@@ -4857,7 +4851,7 @@ class DocenWorkbook extends FASTElement {
     setValue("number-format", style?.numFmt ?? "General");
     const fontColor = root.querySelector<HTMLElement>('docen-color-picker[event="font-color"]');
     fontColor?.setAttribute("default-color", this.#textColorOf(style));
-    const highlightColor = root.querySelector<HTMLElement>('docen-color-picker[event="highlight"]');
+    const highlightColor = root.querySelector<HTMLElement>('docen-color-picker[event="cell-fill"]');
     highlightColor?.setAttribute("default-color", this.#fillOf(style));
     for (const control of root.querySelectorAll<HTMLElement>(
       'docen-ribbon-checkbox[event="gridlines"]',
@@ -6805,22 +6799,20 @@ class DocenWorkbook extends FASTElement {
       .join(",");
   }
 
-  #argbOf(value: string): string {
-    const hex = value
-      .replace(/^color:/i, "")
-      .replace(/^#/, "")
-      .toUpperCase();
-    const namedColors: Record<string, string> = {
-      BLACK: "FF000000",
-      BLUE: "FF0000FF",
-      CYAN: "FF00FFFF",
-      GREEN: "FF00FF00",
-      MAGENTA: "FFFF00FF",
-      RED: "FFFF0000",
-      WHITE: "FFFFFFFF",
-      YELLOW: "FFFFFF00",
-    };
-    return namedColors[hex] ?? (hex.length === 6 ? `FF${hex}` : hex);
+  #ribbonColor(value: ColorValue): CellColor {
+    if (typeof value !== "string") {
+      const slot = value.themeColor.replace("background", "light").replace("text", "dark");
+      const theme = EXCEL_THEME_SLOTS.findIndex((key) => key === slot);
+      if (theme >= 0 && this.#workbook?.theme?.colorScheme?.[EXCEL_THEME_SLOTS[theme]!]) {
+        if (value.themeTint) return { theme, tint: Number.parseInt(value.themeTint, 16) / 255 };
+        if (value.themeShade)
+          return { theme, tint: Number.parseInt(value.themeShade, 16) / 255 - 1 };
+        return { theme };
+      }
+      value = value.val;
+    }
+    const hex = value.replace(/^#/, "").toUpperCase();
+    return { rgb: hex.length === 6 ? `FF${hex}` : hex };
   }
 
   #setZoom(value: number): void {

@@ -122,7 +122,7 @@ function weightLabel(pt: number): string {
 /** A pickable color: a bare upper-hex string (standard/recent/custom) or a
  *  theme-semantic object whose val is the resolved RGB and themeColor/tint/shade
  *  ride along into the DOCX so Word keeps the color theme-bound. */
-type ColorValue =
+export type ColorValue =
   | string
   | { themeColor: string; val: string; themeTint?: string; themeShade?: string };
 

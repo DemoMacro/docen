@@ -105,11 +105,10 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
               },
               {
                 type: "color-picker",
-                event: "highlight",
+                event: "cell-fill",
                 icon: "shading",
                 label: "Fill Color",
                 iconOnly: true,
-                palette: "highlight",
               },
             ]),
           ]),

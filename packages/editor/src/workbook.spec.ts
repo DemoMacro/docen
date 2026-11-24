@@ -1186,6 +1186,29 @@ describe("DocenWorkbook", () => {
     expect(formulaFunctions.length).toBeGreaterThan(600);
   });
 
+  it("saves the workbook ribbon's selected theme fill and custom font color", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Colors", rows: [{ cells: [{ reference: "A1", value: 1 }] }] }],
+    });
+    const root = editor.shadowRoot!;
+    root.dispatchEvent(
+      new CustomEvent("command", {
+        detail: { event: "cell-fill", value: { themeColor: "accent1", val: "4472C4" } },
+      }),
+    );
+    root.dispatchEvent(
+      new CustomEvent("command", { detail: { event: "font-color", value: "112233" } }),
+    );
+    const reopened = await parseWorkbook(await generateWorkbook(editor.getContent()!));
+    expect(reopened.fills).toContainEqual(
+      expect.objectContaining({ foregroundColor: { rgb: "FF4472C4" } }),
+    );
+    expect(reopened.fonts).toContainEqual(expect.objectContaining({ color: { rgb: "FF112233" } }));
+    editor.remove();
+  });
+
   it("sorts selected worksheet rows while moving formulas with their rows", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
