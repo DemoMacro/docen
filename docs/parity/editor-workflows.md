@@ -20,20 +20,18 @@ At 1366 × 850 in desktop Chrome, double-click an active tab in each demo, click
 
 In the workbook demo, check a text value, a numeric value and a formula returning the same number. General alignment places text at the left and numbers at the right. Both numeric results use the cell font color. Check that row and column headings track a discontiguous selection. Press Ctrl+Shift+% and undo to verify the stored value survives the format change.
 
-## Product references
-
-### Acceptance order
+## Acceptance order
 
 1. Exercise the three Home tabs at the same viewport and locale. Compare the title bar, search, ribbon tab strip and status bar together. Compare the command groups separately against Word, Excel and PowerPoint. In Excel, test both the main action and the arrow on Paste and Merge & Center.
-2. Trace one workbook selection from pointer or keyboard input through formula entry, formatting, copy, undo and XLSX reopen. Include a protected destination and a range containing blank cells. Check the displayed percentage and the stored number independently. Range fills and formatting currently support up to 100,000 cells per operation. Whole-column formatting still needs sparse, inherited styles.
+2. Trace one workbook selection from pointer or keyboard input through formula entry, formatting, copy, undo and XLSX reopen. Include a protected destination and a range containing blank cells. Format an empty column, enter `0.125` in its last row, save and reopen. Check both its percentage display and its stored value. Rectangular fills and per-cell formatting support up to 100,000 cells per operation.
 3. For Word, use a document with a section break, an anchored picture and a table across pages. For PowerPoint, use a layout placeholder and grouped shapes. Edit in the canvas, undo, reopen and compare the affected pages or slides with the corresponding desktop exports. Record the Office application actually used to produce each PDF.
 
-### Reference pages
+## Product references
 
 - [Excel cell merging](https://support.microsoft.com/en-gb/excel/get-started/merge-and-unmerge-cells-in-excel) and [WPS Spreadsheet merge options](https://wps.com/academy/multiple-methods-of-merging-cells/1861390)
 - [Excel number formats](https://support.microsoft.com/en-us/excel/display-dates-times-currency-fractions-or-percentages)
 - [PowerPoint layout placeholders](https://support.microsoft.com/en-us/powerpoint/add-edit-or-remove-a-placeholder-on-a-slide-layout)
-
+- [Word font-size steps for mixed selections](https://learn.microsoft.com/en-us/office/vba/api/word.font.shrink)
 - [Microsoft Excel basic tasks](https://support.microsoft.com/en-us/excel/basic-tasks-in-excel)
 - [Excel paste options](https://support.microsoft.com/en-us/excel/paste-options)
 - [WPS Spreadsheet cell alignment](https://wps.com/academy/how-to-set-the-cell-alignment-in-wps-spreadsheet/1861441)

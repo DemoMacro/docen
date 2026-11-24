@@ -7,6 +7,7 @@ import {
   generateWorkbook,
   parseA1Cell,
   parseWorkbook,
+  Styles,
   type CellOptions,
   type CommentOptions,
   type ColumnOptions,
@@ -46,6 +47,7 @@ import type { LinkValues } from "./ui/components/workspace/link-dialog";
 import { observeLang } from "./ui/i18n";
 import { registerComponents } from "./ui/registry";
 import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
+import { storeAxisStyles, styledColumns, styledRows } from "./workbook/axis-style";
 import {
   worksheetBackgroundSourceOf,
   worksheetDrawingBoxOf,
@@ -4259,7 +4261,7 @@ class DocenWorkbook extends FASTElement {
       }
       const reference = this.#referenceOf(coordinate.row, coordinate.column);
       const existing = cells.get(reference);
-      const cell = existing ?? { reference };
+      const cell = existing ?? this.#newCell(sheet, row, coordinate.column, reference);
       if (!existing) (row.cells ??= []).push(cell);
       const before = existing ? structuredClone(cell) : null;
       edit(cell, coordinate, row);
@@ -4318,6 +4320,13 @@ class DocenWorkbook extends FASTElement {
       );
       return;
     }
+    const range = this.#selectionRange();
+    const columns = range.startRow === 1 && range.endRow === MAX_ROWS;
+    const rows = range.startColumn === 1 && range.endColumn === MAX_COLUMNS;
+    if (this.#additionalSelections.length === 0 && columns !== rows) {
+      this.#formatAxis(sheet, range, columns ? "column" : "row", mutator);
+      return;
+    }
     this.#editSelectedCells(
       sheet,
       false,
@@ -4330,6 +4339,61 @@ class DocenWorkbook extends FASTElement {
       },
       false,
     );
+  }
+
+  #formatAxis(
+    sheet: WorksheetOptions,
+    range: CellRange,
+    axis: WorksheetAxis,
+    mutator: (style: CellStyle) => void,
+  ): void {
+    const workbook = this.#workbook!;
+    if (axis === "row" && range.endRow - range.startRow + 1 > MAX_FILL_CELLS) {
+      this.#showError(workbookText("Edit up to 100,000 cells at a time.", this));
+      return;
+    }
+    const before = this.#captureStructureSnapshot(workbook);
+    const styles = new Styles();
+    styles.adopt({ ...workbook, cellXfs: workbook.cellXfs?.length ? workbook.cellXfs : undefined });
+    const register = (base?: CellStyle): number => {
+      const style = structuredClone(base ?? this.#styleFromIndex(0) ?? {});
+      mutator(style);
+      return styles.register(style);
+    };
+    for (const [position, row] of (sheet.rows ?? []).entries()) {
+      const number = row.rowNumber ?? position + 1;
+      if (number < range.startRow || number > range.endRow) continue;
+      for (const [index, cell] of (row.cells ?? []).entries()) {
+        const column = cell.reference ? parseA1Cell(cell.reference)?.col : index + 1;
+        if (column === undefined || column < range.startColumn || column > range.endColumn)
+          continue;
+        cell.style = register(this.#styleOf(cell, sheet, number, column, row));
+        delete cell.styleRaw;
+      }
+    }
+    if (axis === "column") {
+      sheet.columns = styledColumns(
+        sheet.columns ?? [],
+        range.startColumn,
+        range.endColumn,
+        (index) => register(this.#styleValue(index)),
+      );
+    } else {
+      sheet.rows = styledRows(sheet.rows ?? [], range.startRow, range.endRow, (style) =>
+        register(this.#styleValue(style)),
+      );
+    }
+    storeAxisStyles(workbook, styles);
+    this.#history.push({
+      kind: "structure",
+      before,
+      after: this.#captureStructureSnapshot(workbook),
+      previousSelected: { ...this.#selected },
+      nextSelected: { ...this.#selected },
+    });
+    this.#redo = [];
+    this.#render();
+    this.#dispatch("docen:change");
   }
 
   #existingCellsInRange(
@@ -6176,6 +6240,22 @@ class DocenWorkbook extends FASTElement {
     return "runs" in cell.value ? cell.value : undefined;
   }
 
+  #newCell(
+    sheet: WorksheetOptions,
+    row: RowOptions,
+    column: number,
+    reference: string,
+  ): CellOptions {
+    const columnStyle = sheet.columns?.find(
+      (item) => column >= item.min && column <= item.max,
+    )?.style;
+    const style =
+      row.style !== undefined && columnStyle !== undefined
+        ? this.#mergeStyles(this.#styleValue(columnStyle), this.#styleValue(row.style))
+        : (row.style ?? columnStyle);
+    return style === undefined ? { reference } : { reference, style: structuredClone(style) };
+  }
+
   #cellAt(sheet: WorksheetOptions | null, rowNumber: number, column: number): CellOptions {
     if (!sheet) return { reference: this.#referenceOf(rowNumber, column) };
     const rows = (sheet.rows ??= []);
@@ -6188,7 +6268,7 @@ class DocenWorkbook extends FASTElement {
     const reference = this.#referenceOf(rowNumber, column);
     let cell = this.#findCell(sheet, rowNumber, column);
     if (!cell) {
-      cell = { reference };
+      cell = this.#newCell(sheet, row, column, reference);
       cells.push(cell);
     }
     return cell;
