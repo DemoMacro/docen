@@ -1308,7 +1308,9 @@ class DocenWorkbook extends FASTElement {
         ).catch((error: unknown) => this.#showError(error));
         break;
       case "merge-cells":
-        this.#mergeSelectedCells(detail.value === "unmerge" ? "unmerge" : "merge");
+        this.#mergeSelectedCells(
+          detail.value === "unmerge" || detail.value === "merge" ? detail.value : "center",
+        );
         break;
       case "auto-sum":
         this.#autoSum();
@@ -3284,14 +3286,21 @@ class DocenWorkbook extends FASTElement {
     this.#dispatch("docen:change");
   }
 
-  #mergeSelectedCells(mode: "merge" | "unmerge"): void {
+  #mergeSelectedCells(mode: "merge" | "center" | "unmerge"): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
     const selected = this.#selectionRange();
     const containing = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
+    if (
+      mode === "center" &&
+      containing &&
+      (this.#sameRange(containing, selected) || this.#sameRange(selected, this.#activeCellRange()))
+    )
+      mode = "unmerge";
     const range = mode === "unmerge" && containing ? containing : selected;
-    if (mode === "merge" && this.#hasArrayFormulaFollower(sheet, range)) {
+    if (this.#rejectLockedEdit(sheet, [range])) return;
+    if (mode !== "unmerge" && this.#hasArrayFormulaFollower(sheet, range)) {
       this.#rejectArrayFormulaEdit();
       return;
     }
@@ -3325,6 +3334,11 @@ class DocenWorkbook extends FASTElement {
         if (cell) this.#clearCellValue(cell);
       }
       sheet.mergeCells = [...merges, { ref: reference }];
+      if (mode === "center") {
+        const anchor = this.#cellAt(sheet, range.startRow, range.startColumn);
+        const style = this.#styleOf(anchor, sheet, range.startRow, range.startColumn);
+        anchor.style = { ...style, alignment: { ...style?.alignment, horizontal: "center" } };
+      }
     }
 
     const after = structuredClone(sheet);

@@ -62,7 +62,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   Middle: "中部对齐",
   Bottom: "底端对齐",
   "Wrap text": "自动换行",
-  Merge: "合并",
+  "Merge & Center": "合并后居中",
   "Merge cells": "合并单元格",
   "Unmerge cells": "取消合并单元格",
   General: "常规",

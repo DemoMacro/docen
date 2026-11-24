@@ -146,11 +146,12 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
               alignButton("horizontal-align", "center", "align-center", "Center"),
               alignButton("horizontal-align", "right", "align-right", "Align right"),
               {
-                type: "menu",
+                type: "split",
                 event: "merge-cells",
                 icon: "merge-cells",
-                label: "Merge",
+                label: "Merge & Center",
                 items: [
+                  { text: "Merge & Center", value: "center" },
                   { text: "Merge cells", value: "merge" },
                   { text: "Unmerge cells", value: "unmerge" },
                 ],
