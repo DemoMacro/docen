@@ -393,6 +393,8 @@ const demoDeck = (): PresentationOptions => ({
   ],
 });
 
+// Seed the demo locale before components register; an explicit page locale wins.
+document.documentElement.lang ||= navigator.language || "en";
 void registerComponents().then(async () => {
   const el = document.createElement("docen-presentation") as DocenPresentation;
   el.setAttribute("filename", "Demo.pptx");

@@ -431,12 +431,10 @@ const demoDocument = (): JSONContent => ({
   },
 });
 
-// The UI language follows the browser (the library itself has no navigator
-// fallback — resolveLang reads <html lang> and defaults to "en"). Chrome stays
-// localized and the Cell Size boxes report in the locale's unit system
-// (厘米 for zh, inches otherwise); the DOCUMENT content stays English either
-// way, like an English document open in localized Word.
-document.documentElement.lang = navigator.language || "en";
+// Seed the browser language only when the page has no explicit locale. The
+// Options dialog later writes the chosen locale to <docen-document lang>,
+// whose workspace scope takes precedence over this document-level fallback.
+document.documentElement.lang ||= navigator.language || "en";
 
 // registerComponents is async (it dynamically imports + defines the web
 // components). Chain via .then — not top-level await, so this file stays
