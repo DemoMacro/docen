@@ -17,7 +17,7 @@
 - **`@docen/deduplicate`** — document comparison (SimHash + Winnowing fingerprinting, `compareDocuments`/`findDuplicates`) for the editors' future compare feature. Standalone; no editor dependencies.
 - **`@office-open/*`** — OOXML parse/generate APIs (external). The canonical document model.
 
-The `xlsx` workbook editor reuses the same host surface and keeps `WorkbookOptions` as its editable persistence model. Its grid is currently DOM-backed; large-sheet virtualization and a shared canvas grid painter remain follow-up work.
+The `xlsx` workbook editor reuses the same workspace and ribbon components and keeps `WorkbookOptions` as its editable persistence model. Its LeaferJS canvas paints the visible worksheet cells. The DOM supplies the formula bar, scroll surface and in-cell input for keyboard and IME editing.
 
 ## Build
 

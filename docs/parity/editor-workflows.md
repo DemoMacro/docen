@@ -22,6 +22,18 @@ In the workbook demo, check a text value, a numeric value and a formula returnin
 
 ## Product references
 
+### Acceptance order
+
+1. Exercise the three Home tabs at the same viewport and locale. Compare the title bar, search, ribbon tab strip and status bar together. Compare the command groups separately against Word, Excel and PowerPoint. In Excel, test both the main action and the arrow on Paste and Merge & Center.
+2. Trace one workbook selection from pointer or keyboard input through formula entry, formatting, copy, undo and XLSX reopen. Include a protected destination and a range containing blank cells. Check the displayed percentage and the stored number independently. Range fills and formatting currently support up to 100,000 cells per operation. Whole-column formatting still needs sparse, inherited styles.
+3. For Word, use a document with a section break, an anchored picture and a table across pages. For PowerPoint, use a layout placeholder and grouped shapes. Edit in the canvas, undo, reopen and compare the affected pages or slides with the corresponding desktop exports. Record the Office application actually used to produce each PDF.
+
+### Reference pages
+
+- [Excel cell merging](https://support.microsoft.com/en-gb/excel/get-started/merge-and-unmerge-cells-in-excel) and [WPS Spreadsheet merge options](https://wps.com/academy/multiple-methods-of-merging-cells/1861390)
+- [Excel number formats](https://support.microsoft.com/en-us/excel/display-dates-times-currency-fractions-or-percentages)
+- [PowerPoint layout placeholders](https://support.microsoft.com/en-us/powerpoint/add-edit-or-remove-a-placeholder-on-a-slide-layout)
+
 - [Microsoft Excel basic tasks](https://support.microsoft.com/en-us/excel/basic-tasks-in-excel)
 - [Excel paste options](https://support.microsoft.com/en-us/excel/paste-options)
 - [WPS Spreadsheet cell alignment](https://wps.com/academy/how-to-set-the-cell-alignment-in-wps-spreadsheet/1861441)
