@@ -4,8 +4,9 @@ import { chartTitleWithText } from "./document/chart-text";
 
 export interface ChartDataPatch {
   title?: string;
-  categories?: string[];
-  series?: { sourceIndex?: number; name?: string; values?: (number | null)[] }[];
+  categories?: (string | null)[];
+  categorySourceIndices?: (number | null)[];
+  series?: { sourceIndex?: number; name?: string; values?: ChartValue[] }[];
 }
 
 type ChartDataSeries = NonNullable<ChartOptions["series"]>[number];
@@ -22,9 +23,61 @@ function categoryWithText(
   return typeof previous === "string" || previous === undefined ? text : { ...previous, text };
 }
 
-export function valueWithNumber(previous: ChartValue, value: number | null): ChartValue {
+export function valueWithNumber(previous: ChartValue, value: ChartValue): ChartValue {
   if (value === null) return null;
+  if (typeof value !== "number") return value;
   return previous !== null && typeof previous === "object" ? { ...previous, value } : value;
+}
+
+type CategoryRowMap = {
+  sourceAt(index: number): number | undefined;
+  targetAt(sourceIndex: number): number | undefined;
+};
+
+function categorySlotOf(value: string | CategoryPointOptions, index: number): number {
+  return typeof value === "string" ? index : value.index;
+}
+
+function categorySlotsOf(
+  categories: readonly (string | CategoryPointOptions)[],
+): Map<number, string | CategoryPointOptions> {
+  return new Map(categories.map((category, index) => [categorySlotOf(category, index), category]));
+}
+
+function categoryRows(
+  next: readonly (string | null)[],
+  sourceIndices: readonly (number | null)[] | undefined,
+): CategoryRowMap | undefined {
+  if (!sourceIndices || sourceIndices.length !== next.length) return undefined;
+  const targetBySource = new Map<number, number>();
+  sourceIndices.forEach((sourceIndex, index) => {
+    if (typeof sourceIndex === "number" && !targetBySource.has(sourceIndex))
+      targetBySource.set(sourceIndex, index);
+  });
+  return {
+    sourceAt: (index) => sourceIndices[index] ?? undefined,
+    targetAt: (sourceIndex) => targetBySource.get(sourceIndex),
+  };
+}
+
+function patchCategories(
+  previous: readonly (string | CategoryPointOptions)[] | undefined,
+  next: readonly (string | null)[],
+  rowMap: CategoryRowMap | undefined,
+): (string | CategoryPointOptions)[] {
+  const previousBySlot = categorySlotsOf(previous ?? []);
+  return next.flatMap((text, slot) => {
+    if (text === null) return [];
+    const bySlot = !rowMap && next.includes(null);
+    const sourceIndex = rowMap?.sourceAt(slot) ?? slot;
+    const updated = categoryWithText(
+      !rowMap && !bySlot ? previous?.[slot] : previousBySlot.get(sourceIndex),
+      text,
+    );
+    if (!rowMap) return [updated];
+    const index = rowMap.targetAt(sourceIndex);
+    return [index === undefined || typeof updated === "string" ? updated : { ...updated, index }];
+  });
 }
 
 function syncPointCounts(
@@ -33,6 +86,7 @@ function syncPointCounts(
   previousIndices: readonly (number | undefined)[],
   categoriesLength: number | undefined,
   valuesLengths: readonly (number | undefined)[],
+  rowMap?: CategoryRowMap,
 ): ChartDataSeries[] {
   let valueSeriesIndex = 0;
   return series.map((entry, index) => {
@@ -51,13 +105,41 @@ function syncPointCounts(
       next.categoryPointCount = categoriesLength;
     if (previousEntry?.valuePointCount !== false && next.valuePointCount !== false)
       next.valuePointCount = length;
-    if (next.dataPoints) next.dataPoints = next.dataPoints.filter((point) => point.index < length);
+    if (next.dataPoints)
+      next.dataPoints = next.dataPoints.flatMap((point) => {
+        const index = rowMap ? rowMap.targetAt(point.index) : point.index;
+        return index !== undefined && index < length ? [{ ...point, index }] : [];
+      });
     if (next.dataLabels?.labels)
       next.dataLabels = {
         ...next.dataLabels,
-        labels: next.dataLabels.labels.filter((label) => label.index < length),
+        labels: next.dataLabels.labels.flatMap((label) => {
+          const index = rowMap ? rowMap.targetAt(label.index) : label.index;
+          return index !== undefined && index < length ? [{ ...label, index }] : [];
+        }),
       };
     return next;
+  });
+}
+
+function syncCategorySources(
+  series: readonly ChartDataSeries[],
+  previous: readonly ChartDataSeries[],
+  previousIndices: readonly (number | undefined)[],
+  categories: readonly (string | null)[],
+  rowMap: CategoryRowMap | undefined,
+): void {
+  series.forEach((entry, index) => {
+    const source = entry.categorySource;
+    if (!source?.categories || source.categoryLabels || source.multiLevelCategories) return;
+    const previousIndex = previousIndices[index];
+    const previousEntry = previousIndex === undefined ? undefined : previous[previousIndex];
+    const previousCategories = previousEntry?.categorySource?.categories;
+    if (previousCategories?.length !== source.categories.length) return;
+    const nextSource = { ...source };
+    nextSource.categories = patchCategories(previousCategories, categories, rowMap);
+    if (source.categoryPointCount !== false) nextSource.categoryPointCount = categories.length;
+    entry.categorySource = nextSource;
   });
 }
 
@@ -66,14 +148,16 @@ export function applyChartDataPatch<T extends ChartDataOptions>(
   patch: ChartDataPatch,
 ): T {
   const next: ChartDataOptions = { ...chart };
+  const previousCategories = chart.categories ?? [];
+  const rowMap = patch.categories
+    ? categoryRows(patch.categories, patch.categorySourceIndices)
+    : undefined;
   if (patch.title !== undefined) {
     if (patch.title) next.title = chartTitleWithText(chart.title ?? "", patch.title);
     else delete next.title;
   }
   if (patch.categories)
-    next.categories = patch.categories.map((text, index) =>
-      categoryWithText(chart.categories?.[index], text),
-    );
+    next.categories = patchCategories(previousCategories, patch.categories, rowMap);
   if (patch.series) {
     const previous = chart.series ?? [];
     const nextSeries: ChartDataSeries[] = [];
@@ -99,7 +183,14 @@ export function applyChartDataPatch<T extends ChartDataOptions>(
           ? categoryWithText(entry.name, edited.name)
           : (entry.name ?? `Series ${categoryIndex + 1}`),
         values: edited.values
-          ? edited.values.map((value, point) => valueWithNumber(entry.values[point] ?? 0, value))
+          ? edited.values.map((value, point) => {
+              const updated = valueWithNumber(entry.values[point] ?? 0, value);
+              if (typeof updated !== "object" || updated === null || !rowMap) return updated;
+              const sourceIndex = rowMap.sourceAt(point);
+              if (sourceIndex === undefined) return updated;
+              const index = rowMap.targetAt(sourceIndex);
+              return index === undefined ? null : { ...updated, index };
+            })
           : [...entry.values],
       });
       previousIndices.push(sourceIndex);
@@ -122,7 +213,10 @@ export function applyChartDataPatch<T extends ChartDataOptions>(
       previousIndices,
       patch.categories?.length,
       valuesLengths,
+      rowMap,
     );
+    if (patch.categories)
+      syncCategorySources(next.series, previous, previousIndices, patch.categories, rowMap);
   }
   return { ...chart, ...next };
 }

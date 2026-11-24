@@ -73,14 +73,26 @@ function isValueSeries(series: ChartDataSeries): series is ValueSeries {
 const labelTextOf = (value: string | CategoryPointOptions): string =>
   typeof value === "string" ? value : value.text;
 
+/** Accept a complete decimal literal only — unlike parseFloat, this rejects
+ *  trailing text, hexadecimal notation, and non-finite values. */
+const decimalNumberValueOf = (text: string): number | null => {
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) return null;
+  const parsed = Number(text);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
 /** The grid edits numbers — cached string/point values parse like the
  *  inputs do (#collect); blank source cells remain null so an edit does not
  *  invent a zero data point. */
 const numberValueOf = (value: ChartValue): number | null => {
-  if (typeof value === "number") return value;
-  if (value === null || typeof value !== "object") return null;
-  if (typeof value.value !== "number") return null;
-  return value.value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") return decimalNumberValueOf(value);
+  if (value === null) return null;
+  return typeof value.value === "number"
+    ? Number.isFinite(value.value)
+      ? value.value
+      : null
+    : decimalNumberValueOf(value.value);
 };
 
 const template = html<DocenChartDataDialog>`
@@ -140,13 +152,40 @@ class DocenChartDataDialog extends FASTElement {
    *  scatter layout) the rows. */
   show(chart: ChartDataOptions | null): void {
     const categories = chart?.categories ?? [];
-    // The grid edits category series; scatter/bubble series (no values field)
-    // don't show — their data lives in xValues/yValues/bubbleSize.
     const series = chart?.series ?? [];
+    const valueSeries = series.flatMap((series, sourceIndex) =>
+      isValueSeries(series) ? [{ sourceIndex, series }] : [],
+    );
+    const categorySlotCount = Math.max(
+      0,
+      ...categories.map((category, index) =>
+        typeof category === "string" ? index + 1 : category.index + 1,
+      ),
+      ...valueSeries.map(({ series }) =>
+        Math.max(
+          series.values.length,
+          typeof series.categoryPointCount === "number" ? series.categoryPointCount : 0,
+        ),
+      ),
+    );
+    const sourceCategoriesBySlot = new Map(
+      categories.map((category, index) => [
+        typeof category === "string" ? index : category.index,
+        category,
+      ]),
+    );
     // A rich title keeps its layout/style through the command; the grid edits
     // only the flattened visible text.
     if (this.titleInput) this.titleInput.value = chart?.title ? chartTitleTextOf(chart.title) : "";
-    this.#categories = categories.map(labelTextOf);
+    this.#sourceCategories = Array.from(
+      { length: categorySlotCount },
+      (_, slot) => sourceCategoriesBySlot.get(slot) ?? null,
+    );
+    this.#categories = this.#sourceCategories.map((category) =>
+      category === null ? null : labelTextOf(category),
+    );
+    this.#sourceValues = valueSeries.map(({ series }) => [...series.values]);
+    this.#sourceRows = Array.from({ length: categorySlotCount }, (_, slot) => slot);
     this.#series = series.flatMap((series, sourceIndex) =>
       isValueSeries(series)
         ? [
@@ -170,11 +209,12 @@ class DocenChartDataDialog extends FASTElement {
     this.#collect();
     const patch: ChartDataPatch = {
       title: this.titleInput?.value.trim() ?? "",
-      categories: this.#categories.map((c) => c.trim()),
+      categories: this.#categories.map((c) => (c === null ? null : c.trim())),
+      categorySourceIndices: [...this.#sourceRows],
       series: this.#series.map((s, i) => ({
         sourceIndex: s.sourceIndex,
         name: s.name.trim() || `Series ${i + 1}`,
-        values: [...s.values],
+        values: [...(this.#sourceValues[i] ?? s.values)],
       })),
     };
     this.$emit("chart:ok", { patch });
@@ -183,7 +223,10 @@ class DocenChartDataDialog extends FASTElement {
 
   /** The live grid state — mutated through #collect (before a structural
    *  change) so the user's unsaved edits survive every re-render. */
-  #categories: string[] = [];
+  #categories: (string | null)[] = [];
+  #sourceCategories: (string | CategoryPointOptions | null)[] = [];
+  #sourceRows: (number | null)[] = [];
+  #sourceValues: ChartValue[][] = [];
   #series: { sourceIndex?: number; name: string; values: (number | null)[] }[] = [];
 
   /** Read the inputs back into the live state. DOM order: the header name
@@ -197,14 +240,26 @@ class DocenChartDataDialog extends FASTElement {
     this.#series = this.#series.map((s, i) => ({ ...s, name: inputs[i]?.value ?? s.name }));
     const perRow = count + 1;
     const rows = Math.floor((inputs.length - count) / perRow);
-    const categories: string[] = [];
+    const categories: (string | null)[] = [];
     for (let r = 0; r < rows; r++) {
       const at = count + r * perRow;
-      categories.push(inputs[at]!.value);
+      const sourceCategory = this.#sourceCategories[r];
+      const raw = inputs[at]!.value;
+      const category = raw === "" && sourceCategory === null ? null : raw;
+      this.#sourceCategories[r] =
+        sourceCategory !== null &&
+        sourceCategory !== undefined &&
+        labelTextOf(sourceCategory) === category
+          ? sourceCategory
+          : category;
+      categories.push(category);
       for (let s = 0; s < count; s++) {
         const raw = inputs[at + 1 + s]?.value.trim() ?? "";
-        const parsed = raw === "" ? null : Number.parseFloat(raw);
-        this.#series[s]!.values[r] = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+        const value = decimalNumberValueOf(raw);
+        const source = this.#sourceValues[s]?.[r];
+        this.#sourceValues[s]![r] =
+          source !== undefined && numberValueOf(source) === value ? source : value;
+        this.#series[s]!.values[r] = value;
       }
     }
     this.#categories = categories;
@@ -213,7 +268,10 @@ class DocenChartDataDialog extends FASTElement {
   #addCategory(): void {
     this.#collect();
     this.#categories.push("");
+    this.#sourceRows.push(null);
     for (const s of this.#series) s.values.push(null);
+    this.#sourceCategories.push("");
+    for (const values of this.#sourceValues) values.push(null);
     this.#render();
   }
 
@@ -221,13 +279,17 @@ class DocenChartDataDialog extends FASTElement {
     if (this.#categories.length <= 1) return;
     this.#collect();
     this.#categories.splice(row, 1);
+    this.#sourceRows.splice(row, 1);
+    this.#sourceCategories.splice(row, 1);
     for (const s of this.#series) s.values.splice(row, 1);
+    for (const values of this.#sourceValues) values.splice(row, 1);
     this.#render();
   }
 
   #addSeries(): void {
     this.#collect();
     this.#series.push({ name: "", values: this.#categories.map(() => null) });
+    this.#sourceValues.push(this.#categories.map(() => null));
     this.#render();
   }
 
@@ -235,6 +297,7 @@ class DocenChartDataDialog extends FASTElement {
     if (this.#series.length <= 1) return;
     this.#collect();
     this.#series.splice(index, 1);
+    this.#sourceValues.splice(index, 1);
     this.#render();
   }
 
@@ -274,7 +337,11 @@ class DocenChartDataDialog extends FASTElement {
     cells.push(document.createElement("span"));
     // One row per category (an empty label stands in for the category-less
     // scatter layout, whose rows exist only as value slots).
-    const rowCount = Math.max(this.#categories.length, ...this.#series.map((s) => s.values.length));
+    const rowCount = Math.max(
+      0,
+      this.#categories.length,
+      ...this.#series.map((s) => s.values.length),
+    );
     for (let r = 0; r < rowCount; r++) {
       const cat = document.createElement("fluent-text-input") as FluentTextInput;
       cat.value = this.#categories[r] ?? "";
