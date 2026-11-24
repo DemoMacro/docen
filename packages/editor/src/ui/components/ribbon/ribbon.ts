@@ -385,7 +385,7 @@ class DocenRibbon extends FASTElement {
     else this.setAttribute("data-ribbon-mode", mode);
     this.removeAttribute("data-expanded");
     this.#updateCheck();
-    this.dispatchEvent(new CustomEvent("ribbon-mode-change", { detail: { mode } }));
+    this.dispatchEvent(new CustomEvent("ribbon-mode-change", { bubbles: true, detail: { mode } }));
   }
 
   #updateCheck(): void {

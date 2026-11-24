@@ -100,6 +100,56 @@ const template = html<DocenWorkspace>`
  * the page locale for component-internal strings (see src/i18n/localize.ts).
  */
 @customElement({ name: "docen-workspace", template, styles })
-class DocenWorkspace extends FASTElement {}
+class DocenWorkspace extends FASTElement {
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.addEventListener("keydown", this.#onSearchShortcut);
+    this.addEventListener("ribbon-mode-change", this.#onRibbonModeChange);
+    this.ownerDocument.addEventListener("fullscreenchange", this.#onFullscreenChange);
+  }
+
+  disconnectedCallback(): void {
+    this.removeEventListener("keydown", this.#onSearchShortcut);
+    this.removeEventListener("ribbon-mode-change", this.#onRibbonModeChange);
+    this.ownerDocument.removeEventListener("fullscreenchange", this.#onFullscreenChange);
+    super.disconnectedCallback();
+  }
+
+  #onSearchShortcut = (event: KeyboardEvent): void => {
+    if (
+      !event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.key.toLowerCase() !== "q"
+    )
+      return;
+    const search = this.querySelector<HTMLElement>("docen-command-search");
+    if (search) {
+      event.preventDefault();
+      search.focus();
+    }
+  };
+
+  #onRibbonModeChange = (event: Event): void => {
+    if (
+      !(event instanceof CustomEvent) ||
+      event.target !== this.querySelector('docen-ribbon[slot="ribbon"]')
+    )
+      return;
+    const hide = event.detail.mode === "auto-hide";
+    this.toggleAttribute("data-fullscreen", hide);
+    if (hide) void this.requestFullscreen?.().catch(() => {});
+    else if (this.matches(":fullscreen"))
+      void this.ownerDocument.exitFullscreen?.().catch(() => {});
+  };
+
+  #onFullscreenChange = (): void => {
+    if (!this.hasAttribute("data-fullscreen") || this.matches(":fullscreen")) return;
+    this.removeAttribute("data-fullscreen");
+    this.querySelector('docen-ribbon[slot="ribbon"]')?.removeAttribute("data-ribbon-mode");
+  };
+}
 
 export default DocenWorkspace;

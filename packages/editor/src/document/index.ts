@@ -685,29 +685,6 @@ class DocenDocument extends AddinHost<Editor> {
     this.#stage?.setDebug(this.debug);
   }
 
-  /** Esc fallback: restore the ribbon to "always shown" after the browser leaves fullscreen. */
-  /** ribbon-mode-change → drive browser fullscreen + status-bar hide.
-   *  auto-hide = Full Screen (Office); any other mode exits it. Named so it can
-   *  be removed on disconnect (an anonymous listener would leak on reconnect). */
-  readonly #onRibbonModeChange = (event: Event): void => {
-    const workspace = this.shadowRoot?.querySelector("docen-workspace");
-    if (!workspace) return;
-    const mode = (event as CustomEvent<{ mode: string }>).detail.mode;
-    if (mode === "auto-hide") {
-      void this.requestFullscreen?.().catch(() => {});
-      workspace.setAttribute("data-fullscreen", "");
-    } else {
-      if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
-      workspace.removeAttribute("data-fullscreen");
-    }
-  };
-
-  readonly #onFullscreenChange = (): void => {
-    if (document.fullscreenElement) return;
-    const ribbon = this.shadowRoot?.querySelector("docen-ribbon");
-    if (ribbon) ribbon.setAttribute("mode", "always-shown");
-  };
-
   /** Status-bar zoom slider → apply the new zoom level. Named (not inline) so it
    *  can be removed on disconnect. */
   readonly #onZoomChange = (event: CustomEvent<{ zoom: number }>): void => {
@@ -728,19 +705,6 @@ class DocenDocument extends AddinHost<Editor> {
    *  ignored inside ribbon comboboxes and other inputs (so the keystroke reaches
    *  them); Ctrl+F is global. preventDefault blocks the browser's native zoom/find. */
   readonly #onZoomKey = (event: KeyboardEvent): void => {
-    // Alt+Q focuses the command search (Office's "Tell me what you want to
-    // do" shortcut). Handled before the Ctrl/Meta gate below.
-    if (
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      (event.key === "q" || event.key === "Q")
-    ) {
-      event.preventDefault();
-      const search = this.shadowRoot?.querySelector("docen-command-search") as HTMLElement | null;
-      search?.focus();
-      return;
-    }
     // Ctrl+Shift+S focuses the Styles gallery (Word's Apply Styles shortcut).
     if (
       (event.ctrlKey || event.metaKey) &&
@@ -2027,10 +1991,6 @@ class DocenDocument extends AddinHost<Editor> {
     // Re-render header + ribbon when the page locale (<html lang>) changes.
     this.#unobserveLang = observeLang(() => this.#renderChrome());
 
-    // Ribbon Display Options → drive browser fullscreen + status-bar hide.
-    // auto-hide = Full Screen (Office); any other mode exits it.
-    const ribbon = this.shadowRoot!.querySelector("docen-ribbon");
-    ribbon?.addEventListener("ribbon-mode-change", this.#onRibbonModeChange);
     // Emit docen:change on every content change (autosave driver) and docen:ready
     // once the editor is live — both bubble out so a host can react.
     this.editor?.on("transaction", this.#onTransaction);
@@ -2038,7 +1998,6 @@ class DocenDocument extends AddinHost<Editor> {
     // card whose range the caret sits in).
     this.editor?.on("selectionUpdate", this.#comments.syncActiveCommentCard);
     this.editor?.on("selectionUpdate", this.#revisions.syncActiveRevision);
-    document.addEventListener("fullscreenchange", this.#onFullscreenChange);
     this.addEventListener("keydown", this.#onZoomKey);
     this.dispatchEvent(new CustomEvent("docen:ready", { bubbles: true, composed: true }));
   }
@@ -3066,11 +3025,7 @@ class DocenDocument extends AddinHost<Editor> {
     });
     this.editor?.off("transaction", this.#onTransaction);
     this.editor?.off("selectionUpdate", this.#comments.syncActiveCommentCard);
-    document.removeEventListener("fullscreenchange", this.#onFullscreenChange);
     this.removeEventListener("keydown", this.#onZoomKey);
-    this.shadowRoot
-      ?.querySelector("docen-ribbon")
-      ?.removeEventListener("ribbon-mode-change", this.#onRibbonModeChange);
     this.#fontSyncCleanup?.();
     this.#fontSyncCleanup = undefined;
     clearTimeout(this.#autosaveTimer);
