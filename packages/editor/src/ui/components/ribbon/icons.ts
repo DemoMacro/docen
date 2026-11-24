@@ -61,6 +61,8 @@ import eraser from "@fluentui/svg-icons/icons/eraser_24_regular.svg?raw";
 import eye from "@fluentui/svg-icons/icons/eye_24_regular.svg?raw";
 import filter from "@fluentui/svg-icons/icons/filter_24_regular.svg?raw";
 import folderOpen from "@fluentui/svg-icons/icons/folder_open_24_regular.svg?raw";
+import fontDecrease from "@fluentui/svg-icons/icons/font_decrease_24_regular.svg?raw";
+import fontIncrease from "@fluentui/svg-icons/icons/font_increase_24_regular.svg?raw";
 import grid from "@fluentui/svg-icons/icons/grid_24_regular.svg?raw";
 import groupList from "@fluentui/svg-icons/icons/group_list_24_regular.svg?raw";
 import highlight from "@fluentui/svg-icons/icons/highlight_24_regular.svg?raw";
@@ -214,6 +216,8 @@ const RIBBON_ICONS: Record<string, string> = {
   "text-font": textFont,
   highlight,
   "font-size": textFontSize,
+  "grow-font": fontIncrease,
+  "shrink-font": fontDecrease,
   case: textChangeCase,
   "clear-format": clearFormatting,
   "phonetic-guide": phoneticGuide,

@@ -26,6 +26,10 @@ const TEXTS: Readonly<Record<string, string>> = {
   "Cannot change a locked cell on a protected worksheet.": "无法更改受保护工作表中的锁定单元格。",
   Clipboard: "剪贴板",
   Font: "字体",
+  "Increase font size": "增大字号",
+  "Decrease font size": "减小字号",
+  "Enter a font size from 1 to 409 in half-point increments.":
+    "请输入 1 到 409 之间的字号，步长为 0.5 磅。",
   Alignment: "对齐方式",
   Number: "数字",
   Editing: "编辑",

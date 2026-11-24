@@ -31,6 +31,7 @@ In Home → Font, select B2:D4 and choose Outside borders. Select F7 and repeat 
 ## Product references
 
 - [Excel worksheet borders](https://support.microsoft.com/en-us/excel/apply-or-remove-cell-borders-on-a-worksheet)
+- [Office font size ranges and increments](https://support.microsoft.com/en-us/office/fonts/change-the-font-size) and [WPS Spreadsheet font controls](https://wps.com/academy/how-to-change-font-size-font-colour-and-font-style-in-excel-quick-tutorials-1865334)
 - [Excel cell merging](https://support.microsoft.com/en-gb/excel/get-started/merge-and-unmerge-cells-in-excel) and [WPS Spreadsheet merge options](https://wps.com/academy/multiple-methods-of-merging-cells/1861390)
 - [Excel number formats](https://support.microsoft.com/en-us/excel/display-dates-times-currency-fractions-or-percentages)
 - [PowerPoint layout placeholders](https://support.microsoft.com/en-us/powerpoint/add-edit-or-remove-a-placeholder-on-a-slide-layout)

@@ -24,7 +24,7 @@ import {
 import type { App as LeaferApp } from "leafer-ui";
 import { calculateWorkbookFormulas } from "office-open/formula";
 
-import { wordWildcardToRegExp } from "./search/wildcard";
+import { stepFontSize } from "./font-size";
 import "./ui/components/workspace/workspace";
 import "./ui/components/workspace/title-bar";
 import "./ui/components/workspace/document-area";
@@ -37,12 +37,13 @@ import "./ui/components/workspace/comments-pane";
 import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
+import { wordWildcardToRegExp } from "./search/wildcard";
 import type { ColorValue } from "./ui/components/ribbon/color-picker";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
 import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
 import { syncCommandSearchAvailability } from "./ui/components/workspace/command-search";
-import type { CommentCard } from "./ui/components/workspace/comments-pane";
 import "./ui/components/context-menu";
+import type { CommentCard } from "./ui/components/workspace/comments-pane";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
 import { observeLang } from "./ui/i18n";
 import { registerComponents } from "./ui/registry";
@@ -1353,12 +1354,31 @@ class DocenWorkbook extends FASTElement {
         break;
       case "font-size": {
         const size = Number(detail.value);
-        if (Number.isFinite(size) && size > 0)
-          this.#updateSelectedStyle((style) => {
-            style.font = { ...style.font, size };
-          });
+        if (size < 1 || size > 409 || !Number.isInteger(size * 2)) {
+          this.#syncRibbonState();
+          this.#showError(
+            workbookText("Enter a font size from 1 to 409 in half-point increments.", this),
+          );
+          break;
+        }
+        this.#updateSelectedStyle((style) => {
+          style.font = { ...style.font, size };
+        });
         break;
       }
+      case "grow-font":
+      case "shrink-font":
+        this.#updateSelectedStyle((style) => {
+          style.font = {
+            ...style.font,
+            size: stepFontSize(
+              style.font?.size ?? this.#workbook?.fonts?.[0]?.size ?? 11,
+              detail.event === "grow-font",
+              409,
+            ),
+          };
+        });
+        break;
       case "horizontal-align":
         if (detail.value)
           this.#updateSelectedStyle((style) => {
@@ -5125,7 +5145,7 @@ class DocenWorkbook extends FASTElement {
         .forEach((control) => control.setAttribute("value", value));
     };
     setValue("font-name", style?.font?.font ?? "Calibri");
-    setValue("font-size", style?.font?.size === undefined ? "11" : String(style.font.size));
+    setValue("font-size", String(style?.font?.size ?? this.#workbook?.fonts?.[0]?.size ?? 11));
     setValue("number-format", style?.numFmt ?? "General");
     const fontColor = root.querySelector<HTMLElement>('docen-color-picker[event="font-color"]');
     fontColor?.setAttribute("default-color", this.#textColorOf(style));

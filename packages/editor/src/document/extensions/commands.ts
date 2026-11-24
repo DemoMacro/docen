@@ -22,6 +22,7 @@ import { DocAttrStep } from "@tiptap/pm/transform";
 import { applyChartDataPatch, valueWithNumber } from "../../chart-data";
 import type { ChartDataPatch } from "../../chart-data";
 import { freshChildEmu, memberEmuOf, unionBox, type Box } from "../../drawing";
+import { stepFontSize } from "../../font-size";
 import { CellSelection, cellsInRect } from "../canvas/cell-selection";
 export type { ChartDataPatch } from "../../chart-data";
 
@@ -958,7 +959,6 @@ function toggleList(
 function stepSelectedFontSize(state: EditorState, tr: Transaction, grow: boolean): boolean {
   const textStyle = state.schema.marks.textStyle;
   if (!textStyle) return false;
-  const steps = [12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
   const styles: StylesOptions | undefined = tr.doc.attrs.styles;
   const paragraphs = styles && indexParagraphStyles(styles);
   const steppedMark = (marks: readonly Mark[], parent: PMNode | null): Mark => {
@@ -967,12 +967,7 @@ function stepSelectedFontSize(state: EditorState, tr: Transaction, grow: boolean
     const inherited = paragraphs && mergeStyleChain(paragraphs, styleId).run.size;
     const candidate = attrs?.size ?? inherited ?? styles?.default?.document?.run?.size;
     const size = typeof candidate === "number" ? candidate : 11;
-    let next: number;
-    if (grow && size < 12) next = Math.min(size + 1, 12);
-    else if (grow) next = steps.find((step) => step > size) ?? Math.min(1638, size + 10);
-    else if (size > 72) next = Math.max(72, size - 10);
-    else next = steps.findLast((step) => step < size) ?? Math.max(1, size - 1);
-    return textStyle.create({ ...attrs, size: next });
+    return textStyle.create({ ...attrs, size: stepFontSize(size, grow, 1638) });
   };
   if (tr.selection.empty) {
     tr.addStoredMark(
