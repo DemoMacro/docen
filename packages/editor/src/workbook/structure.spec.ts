@@ -322,14 +322,90 @@ describe("worksheet structure address transforms", () => {
     }
   });
 
-  it("rejects page breaks and updates chart data references", () => {
-    expect(() =>
-      transformWorksheetOptions(
-        { name: "Sheet1", rowBreaks: [{ id: 3, min: 1, max: 5 }] },
-        { axis: "row", at: 2, count: 1, operation: "insert" },
-      ),
-    ).toThrow(/page-break ranges/iu);
+  it("maps page break ids while preserving full-axis extents", () => {
+    const sheet = {
+      name: "Sheet1",
+      rowBreaks: [{ id: 2, min: 1, max: 16383, manual: true, pivot: true }, { id: 9 }],
+      colBreaks: [
+        { id: 4, min: 0, max: 1048575 },
+        { id: 8, min: 2, max: 9 },
+      ],
+      customSheetViews: [
+        {
+          guid: "{view}",
+          rowBreaks: [{ id: 2, min: 1, max: 16383 }],
+          colBreaks: [{ id: 4, max: 1048575 }],
+        },
+      ],
+    };
 
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 3,
+      count: 2,
+      operation: "insert",
+    });
+
+    expect(sheet.rowBreaks).toEqual([
+      { id: 4, min: 1, max: 16383, manual: true, pivot: true },
+      { id: 11 },
+    ]);
+    expect(sheet.colBreaks).toEqual([
+      { id: 4, min: 0, max: 1048575 },
+      { id: 8, min: 4, max: 11 },
+    ]);
+    expect(sheet.customSheetViews?.[0]?.rowBreaks).toEqual([{ id: 4, min: 1, max: 16383 }]);
+    expect(sheet.customSheetViews?.[0]?.colBreaks).toEqual([{ id: 4, max: 1048575 }]);
+  });
+
+  it("removes page breaks deleted with their rows", () => {
+    const sheet = {
+      name: "Sheet1",
+      rowBreaks: [{ id: 2 }, { id: 3 }, { id: 9 }],
+    };
+
+    transformWorksheetOptions(sheet, {
+      axis: "row",
+      at: 3,
+      count: 2,
+      operation: "delete",
+    });
+
+    expect(sheet.rowBreaks).toEqual([{ id: 7 }]);
+  });
+
+  it("maps row-break extents during column edits", () => {
+    const sheet = {
+      name: "Sheet1",
+      rowBreaks: [
+        { id: 2, max: 16383 },
+        { id: 5, min: 1, max: 9 },
+      ],
+    };
+
+    transformWorksheetOptions(sheet, {
+      axis: "column",
+      at: 2,
+      count: 2,
+      operation: "insert",
+    });
+
+    expect(sheet.rowBreaks).toEqual([
+      { id: 2, max: 16383 },
+      { id: 5, min: 3, max: 11 },
+    ]);
+  });
+
+  it("distinguishes a full-width break from an implicit first-column span", () => {
+    const sheet = { name: "Sheet", rowBreaks: [{ id: 2, min: 0, max: 16383 }, { id: 3 }] };
+    transformWorksheetOptions(sheet, { axis: "column", at: 1, count: 1, operation: "insert" });
+    expect(sheet.rowBreaks).toEqual([
+      { id: 2, min: 0, max: 16383 },
+      { id: 3, min: 1, max: 1 },
+    ]);
+  });
+
+  it("updates chart data references", () => {
     const chart = {
       col: 1,
       row: 1,

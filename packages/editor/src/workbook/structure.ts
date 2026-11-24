@@ -145,6 +145,47 @@ function transformPaneBoundary(boundary: number, change: StructureChange): numbe
   return Math.max(0, change.at - 1);
 }
 
+type PageBreak = NonNullable<WorksheetOptions["rowBreaks"]>[number];
+
+function transformPageBreaks(
+  breaks: PageBreak[] | undefined,
+  axis: WorksheetAxis,
+  change: StructureChange,
+): PageBreak[] | undefined {
+  const fullExtent = axis === "row" ? AXIS_LIMIT.column - 1 : AXIS_LIMIT.row - 1;
+  return breaks?.flatMap((pageBreak) => {
+    if (change.axis === axis) {
+      const mappedId = transformAddress(pageBreak.id + 1, change);
+      return mappedId === undefined ? [] : [{ ...pageBreak, id: mappedId - 1 }];
+    }
+
+    if (pageBreak.max === fullExtent) {
+      if (!pageBreak.min) return [pageBreak];
+      const mappedMin = transformAddress(pageBreak.min + 1, change);
+      return [
+        {
+          ...pageBreak,
+          min: mappedMin === undefined ? change.at - 1 : mappedMin - 1,
+        },
+      ];
+    }
+
+    const extent = transformAddressRange(
+      (pageBreak.min ?? 0) + 1,
+      (pageBreak.max ?? 0) + 1,
+      change,
+    );
+    if (!extent) return [];
+    return [
+      {
+        ...pageBreak,
+        ...(pageBreak.min !== undefined || extent[0] > 1 ? { min: extent[0] - 1 } : {}),
+        ...(pageBreak.max !== undefined || extent[1] > 1 ? { max: extent[1] - 1 } : {}),
+      },
+    ];
+  });
+}
+
 export function transformRangeReference(
   reference: string,
   change: StructureChange,
@@ -429,12 +470,6 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
     throw new Error("This worksheet contains range-based features that cannot be changed safely.");
   if (sheet.pivotSelection)
     throw new Error("This worksheet contains reference metadata that cannot be changed safely.");
-  if (
-    sheet.rowBreaks?.length ||
-    sheet.colBreaks?.length ||
-    sheet.customSheetViews?.some((view) => view.rowBreaks?.length || view.colBreaks?.length)
-  )
-    throw new Error("This worksheet contains page-break ranges that cannot be changed safely.");
   if (
     sheet.tables?.some(
       (table) =>
@@ -813,6 +848,12 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
     if (selection.sqref) selection.sqref = transformSqref(selection.sqref) ?? "";
   }
   for (const customView of sheet.customSheetViews ?? []) {
+    const viewRowBreaks = transformPageBreaks(customView.rowBreaks, "row", change);
+    if (viewRowBreaks) customView.rowBreaks = viewRowBreaks;
+    else delete customView.rowBreaks;
+    const viewColBreaks = transformPageBreaks(customView.colBreaks, "column", change);
+    if (viewColBreaks) customView.colBreaks = viewColBreaks;
+    else delete customView.colBreaks;
     if (customView.autoFilter) {
       const ref = transformRangeReference(
         typeof customView.autoFilter === "string"
@@ -852,4 +893,11 @@ export function transformWorksheetOptions(sheet: WorksheetOptions, change: Struc
     if (dimension) sheet.dimension = dimension;
     else delete sheet.dimension;
   }
+
+  const rowBreaks = transformPageBreaks(sheet.rowBreaks, "row", change);
+  if (rowBreaks) sheet.rowBreaks = rowBreaks;
+  else delete sheet.rowBreaks;
+  const colBreaks = transformPageBreaks(sheet.colBreaks, "column", change);
+  if (colBreaks) sheet.colBreaks = colBreaks;
+  else delete sheet.colBreaks;
 }
