@@ -4071,6 +4071,56 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("keeps the effective cell font and alignment when switching to multiline editing", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [
+                {
+                  reference: "A1",
+                  value: "sample",
+                  style: {
+                    alignment: { horizontal: "right" },
+                    font: {
+                      font: "Georgia",
+                      size: 18,
+                      bold: true,
+                      italic: true,
+                      color: { rgb: "FFFF0000" },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    root
+      .querySelector('[data-role="canvas"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const input = root.querySelector<HTMLInputElement>("input.editor")!;
+    expect(input.style.fontFamily).toBe("Georgia");
+    expect(input.style.fontSize).toBe("24px");
+    expect(input.style.fontWeight).toBe("bold");
+    expect(input.style.fontStyle).toBe("italic");
+    expect(input.style.textAlign).toBe("right");
+    expect(input.style.color).toBeTruthy();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }),
+    );
+    const textarea = root.querySelector<HTMLTextAreaElement>("textarea.editor")!;
+    expect(textarea.value).toBe("sample\n");
+    expect(textarea.style.cssText).toBe(input.style.cssText);
+    editor.remove();
+  });
+
   it("cycles Tab across a rectangular selection after typing and from the grid", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);

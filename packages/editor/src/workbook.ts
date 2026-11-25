@@ -708,10 +708,9 @@ const styles = css`
     box-shadow: 0 -1px 0 #0f6cbd inset;
   }
   .editor {
+    position: absolute;
     box-sizing: border-box;
-    width: 100%;
-    min-width: 60px;
-    padding: 0;
+    padding: 0 7px;
     border: 0;
     outline: 2px solid #0f6cbd;
     background: #fff;
@@ -1866,13 +1865,13 @@ class DocenWorkbook extends FASTElement {
         event.preventDefault();
         const textarea = document.createElement("textarea");
         textarea.className = target.className;
+        textarea.style.cssText = target.style.cssText;
         textarea.value = target.value;
         textarea.dataset.reference = target.dataset.reference ?? "";
         const start = target.selectionStart ?? target.value.length;
         const end = target.selectionEnd ?? start;
         target.replaceWith(textarea);
         this.#activeEditor = textarea;
-        this.#positionCellEditor(textarea);
         textarea.focus();
         textarea.setRangeText("\n", start, end, "end");
         return;
@@ -2970,18 +2969,22 @@ class DocenWorkbook extends FASTElement {
     if (this.#rejectLockedEdit(sheet, [this.#activeCellRange()])) return;
     const cell = this.#cellOf(sheet, this.#selected.row, this.#selected.column);
     const value = initialValue ?? this.#entryOf(cell);
+    const style = this.#styleOf(cell);
     const input =
-      value.includes("\n") ||
-      this.#styleOf(cell, sheet, this.#selected.row, this.#selected.column)?.alignment?.wrapText
+      value.includes("\n") || style?.alignment?.wrapText
         ? document.createElement("textarea")
         : document.createElement("input");
     input.className = "editor";
-    input.style.textAlign = cellTextAlign(cell, this.#styleOf(cell), true);
+    input.style.textAlign = cellTextAlign(cell, style, true);
+    input.style.fontFamily = style?.font?.font ?? "Arial";
+    input.style.fontSize = `${ptToPx(style?.font?.size ?? 11)}px`;
+    input.style.fontWeight = style?.font?.bold ? "bold" : "normal";
+    input.style.fontStyle = style?.font?.italic ? "italic" : "normal";
+    input.style.color = this.#textColorOf(style);
     input.value = value;
     input.dataset.reference = this.#selectedReference();
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     if (!canvas) return;
-    input.style.position = "absolute";
     canvas.append(input);
     this.#activeEditor = input;
     this.#positionCellEditor(input);
