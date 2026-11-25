@@ -49,6 +49,7 @@ import { observeLang } from "./ui/i18n";
 import { registerComponents } from "./ui/registry";
 import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
 import { storeAxisStyles, styledColumns, styledRows } from "./workbook/axis-style";
+import { moveFormulaReferences, type CutArea } from "./workbook/cut-formula";
 import {
   worksheetBackgroundSourceOf,
   worksheetDrawingBoxOf,
@@ -235,6 +236,7 @@ interface CellChangeEntry {
 interface CellChangesEdit {
   kind: "cells";
   entries: CellChangeEntry[];
+  names?: { index: number; before: string; after: string }[];
 }
 
 interface WorksheetEdit {
@@ -282,7 +284,7 @@ interface WorkbookClipboard {
   range: CellRange;
   cells: WorkbookClipboardCell[];
   source: "cells" | "text";
-  cutFrom?: WorksheetOptions;
+  cut?: { sheet: WorksheetOptions; areas: CutArea[] };
 }
 
 interface AxisResize {
@@ -3189,7 +3191,25 @@ class DocenWorkbook extends FASTElement {
       compact ? rows : undefined,
       compact ? columns : undefined,
     );
-    this.#clipboard = { range, cells, source: "cells", cutFrom: cut ? sheet : undefined };
+    this.#clipboard = {
+      range,
+      cells,
+      source: "cells",
+      cut: cut
+        ? {
+            sheet,
+            areas: ranges.map((selection) => ({
+              ...selection,
+              rowOffset: compact
+                ? rowOffsets.get(selection.startRow)!
+                : selection.startRow - bounds.startRow,
+              columnOffset: compact
+                ? columnOffsets.get(selection.startColumn)!
+                : selection.startColumn - bounds.startColumn,
+            })),
+          }
+        : undefined,
+    };
     const writeText =
       typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function"
         ? navigator.clipboard.writeText.bind(navigator.clipboard)
@@ -3278,7 +3298,7 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     const target = this.#selectionRange();
-    const cutFrom = clipboard.cutFrom;
+    const cutFrom = clipboard.cut?.sheet;
     if (
       cutFrom &&
       (target.startRow + clipboard.range.endRow - clipboard.range.startRow > MAX_ROWS ||
@@ -3305,7 +3325,71 @@ class DocenWorkbook extends FASTElement {
     }
     const entries: CellChangeEntry[] = [];
     const bounds = SHEET_BOUNDS;
-    if (cutFrom) {
+    let items = clipboard.cells;
+    const names: NonNullable<CellChangesEdit["names"]> = [];
+    if (cutFrom && clipboard.cut && this.#workbook) {
+      const sheets = this.#workbook.worksheets ?? [];
+      const sourceName = cutFrom.name ?? `Sheet${sheets.indexOf(cutFrom) + 1}`;
+      const targetName = sheet.name ?? `Sheet${sheets.indexOf(sheet) + 1}`;
+      const areas = clipboard.cut.areas;
+      const moveFormula = (formula: string, formulaSheet: string, moved: boolean) =>
+        moveFormulaReferences(
+          formula,
+          formulaSheet,
+          moved,
+          sourceName,
+          targetName,
+          { row: target.startRow, column: target.startColumn },
+          areas,
+        );
+      const rewrite = (cell: CellOptions, formulaSheet: string, moved: boolean): CellOptions => {
+        if (!cell.formula) return cell;
+        const formula = typeof cell.formula === "string" ? cell.formula : cell.formula.formula;
+        if (!formula) return cell;
+        const next = moveFormula(formula, formulaSheet, moved);
+        if (formula === next) return cell;
+        return {
+          ...cell,
+          formula: typeof cell.formula === "string" ? next : { ...cell.formula, formula: next },
+        };
+      };
+      const dependents: CellChangeEntry[] = [];
+      for (const [index, owner] of sheets.entries()) {
+        for (const row of owner.rows ?? [])
+          for (const cell of row.cells ?? []) {
+            const after = rewrite(cell, owner.name ?? `Sheet${index + 1}`, false);
+            if (after !== cell)
+              dependents.push({
+                sheet: owner,
+                row,
+                cell,
+                before: structuredClone(cell),
+                after: structuredClone(after),
+                rowCreated: false,
+                cellCreated: false,
+                rowsPresent: true,
+                cellsPresent: true,
+              });
+          }
+      }
+      items = items.map((item) => ({ ...item, cell: rewrite(item.cell, sourceName, true) }));
+      const definitions = this.#workbook.definedNames ?? [];
+      for (const [index, name] of definitions.entries()) {
+        if (!name.value) continue;
+        const scope =
+          name.localSheetId === undefined
+            ? ""
+            : (this.#workbook.sheetDefinitions?.[name.localSheetId]?.name ??
+              sheets[name.localSheetId]?.name ??
+              `Sheet${name.localSheetId + 1}`);
+        const after = moveFormula(name.value, scope, false);
+        if (after !== name.value) names.push({ index, before: name.value, after });
+      }
+      for (const change of names) definitions[change.index]!.value = change.after;
+      for (const entry of dependents) {
+        this.#restoreCell(entry.cell, entry.after);
+        entries.push(entry);
+      }
       for (const item of clipboard.cells) {
         const cell = this.#findCell(cutFrom, item.sourceRow, item.sourceColumn);
         if (!cell) continue;
@@ -3331,7 +3415,7 @@ class DocenWorkbook extends FASTElement {
       mode = "all";
       this.#clipboard = null;
     }
-    for (const item of clipboard.cells) {
+    for (const item of items) {
       const row = target.startRow + item.rowOffset;
       const column = target.startColumn + item.columnOffset;
       const rowDelta = row - item.sourceRow;
@@ -3385,8 +3469,8 @@ class DocenWorkbook extends FASTElement {
         cellsPresent,
       });
     }
-    if (entries.length === 0) return;
-    this.#history.push({ kind: "cells", entries });
+    if (entries.length === 0 && names.length === 0) return;
+    this.#history.push({ kind: "cells", entries, names });
     this.#redo = [];
     this.#recalculate(true);
     this.#render();
@@ -4654,6 +4738,8 @@ class DocenWorkbook extends FASTElement {
     }
     if (edit.kind === "cells") {
       for (const entry of [...edit.entries].reverse()) this.#undoCellChangeEntry(entry);
+      for (const change of edit.names ?? [])
+        this.#workbook!.definedNames![change.index]!.value = change.before;
       this.#recalculate(true);
       this.#redo.push(edit);
       this.#render();
@@ -4713,6 +4799,8 @@ class DocenWorkbook extends FASTElement {
     }
     if (edit.kind === "cells") {
       for (const entry of edit.entries) this.#redoCellChangeEntry(entry);
+      for (const change of edit.names ?? [])
+        this.#workbook!.definedNames![change.index]!.value = change.after;
       this.#recalculate(true);
       this.#history.push(edit);
       this.#render();
@@ -7496,7 +7584,7 @@ class DocenWorkbook extends FASTElement {
   }
 
   #dispatch(name: "docen:ready" | "docen:change"): void {
-    if (name === "docen:change" && this.#clipboard?.cutFrom) this.#clipboard = null;
+    if (name === "docen:change" && this.#clipboard?.cut) this.#clipboard = null;
     this.dispatchEvent(
       new CustomEvent(name, {
         bubbles: true,
