@@ -1,4 +1,10 @@
-export type OracleDecision = "pass" | "oracle-split" | "fail" | "malformed" | "encrypted";
+export type OracleDecision =
+  | "pass"
+  | "oracle-split"
+  | "fail"
+  | "malformed"
+  | "encrypted"
+  | "projected";
 
 export interface SummarySource {
   format: "docx" | "pptx";
@@ -15,6 +21,7 @@ export interface SummaryReport {
 export interface OracleCounts {
   selected: number;
   reviewed: number;
+  projected: number;
   pass: number;
   oracleSplit: number;
   fail: number;
@@ -50,6 +57,7 @@ function counts(selected: number): OracleCounts {
   return {
     selected,
     reviewed: 0,
+    projected: 0,
     pass: 0,
     oracleSplit: 0,
     fail: 0,
@@ -139,6 +147,8 @@ export function summarizeOracleReports(
     if (!group) continue;
     if (report.decision === "encrypted") {
       group.encrypted += 1;
+    } else if (report.decision === "projected") {
+      group.projected++;
     } else {
       group.reviewed += 1;
       group[report.decision === "oracle-split" ? "oracleSplit" : report.decision] += 1;
@@ -152,6 +162,7 @@ export function summarizeOracleReports(
   const total = counts(selected.length);
   for (const group of groups.values()) {
     total.reviewed += group.reviewed;
+    total.projected += group.projected;
     total.pass += group.pass;
     total.oracleSplit += group.oracleSplit;
     total.fail += group.fail;

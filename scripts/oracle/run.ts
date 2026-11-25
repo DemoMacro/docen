@@ -14,6 +14,7 @@ import {
   summarizeOracleReports,
   updateOracleBaseline,
   type OracleBaseline,
+  type OracleDecision,
 } from "./summary";
 import { coalesceVisualLines } from "./visual-lines";
 
@@ -21,7 +22,7 @@ interface FileReport {
   id: string;
   source: string;
   format: OracleSource["format"];
-  decision: "pass" | "oracle-split" | "fail" | "malformed" | "encrypted";
+  decision: OracleDecision;
   oracleAgreement: number;
   wordVote: boolean;
   wpsVote: boolean;
@@ -319,7 +320,7 @@ async function run(): Promise<void> {
           });
           continue;
         }
-        if (existing && !cachedPdfs) continue;
+        if (existing && !projectionOnly && !cachedPdfs) continue;
         if (!existing) {
           process.stdout.write(
             `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
@@ -337,7 +338,45 @@ async function run(): Promise<void> {
                 format: source.format,
                 bytes: sourceBytes,
               });
-          projectionTask?.catch(() => {});
+          if (projectionTask) {
+            try {
+              const projection = await projectionTask;
+              fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
+              fs.writeFileSync(fingerprintPath, `${expectedFingerprint}\n`);
+              cachedProjection = true;
+            } catch (error) {
+              const projectionError = error instanceof Error ? error.message : String(error);
+              reports.push({
+                id: source.id,
+                source: path.relative(SOURCE_ROOT, source.path),
+                format: source.format,
+                decision: "fail",
+                oracleAgreement: 0,
+                wordVote: false,
+                wpsVote: false,
+                wordFailures: [],
+                wpsFailures: [],
+                corpusPackage: source.corpusPackage,
+                projectionError,
+              });
+              continue;
+            }
+          }
+          if (projectionOnly) {
+            reports.push({
+              id: source.id,
+              source: path.relative(SOURCE_ROOT, source.path),
+              format: source.format,
+              decision: "projected",
+              oracleAgreement: 0,
+              wordVote: false,
+              wpsVote: false,
+              wordFailures: [],
+              wpsFailures: [],
+              corpusPackage: source.corpusPackage,
+            });
+            continue;
+          }
           const wordEngine = resolvePdfMetadata(
             source,
             wordPath,
@@ -351,44 +390,6 @@ async function run(): Promise<void> {
             exportedPdfMetadata.get("wps") ?? new Map(),
           );
           if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) {
-            if (projectionOnly) {
-              if (projectionTask) {
-                try {
-                  const projection = await projectionTask;
-                  fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
-                  fs.writeFileSync(fingerprintPath, `${expectedFingerprint}\n`);
-                } catch (error) {
-                  const projectionError = error instanceof Error ? error.message : String(error);
-                  reports.push({
-                    id: source.id,
-                    source: path.relative(SOURCE_ROOT, source.path),
-                    format: source.format,
-                    decision: "fail",
-                    oracleAgreement: 0,
-                    wordVote: false,
-                    wpsVote: false,
-                    wordFailures: [`projection failed: ${projectionError}`],
-                    wpsFailures: [`projection failed: ${projectionError}`],
-                    corpusPackage: source.corpusPackage,
-                    projectionError,
-                  });
-                  continue;
-                }
-              }
-              reports.push({
-                id: source.id,
-                source: path.relative(SOURCE_ROOT, source.path),
-                format: source.format,
-                decision: "oracle-split",
-                oracleAgreement: 0,
-                wordVote: false,
-                wpsVote: false,
-                wordFailures: ["projection-only: cached oracle PDF unavailable"],
-                wpsFailures: ["projection-only: cached oracle PDF unavailable"],
-                corpusPackage: source.corpusPackage,
-              });
-              continue;
-            }
             if (hasMalformedExport([wordPath, wpsPath])) {
               reports.push({
                 id: source.id,
@@ -410,31 +411,6 @@ async function run(): Promise<void> {
             continue;
           }
           cachedPdfs = true;
-          if (projectionTask) {
-            let projection;
-            try {
-              projection = await projectionTask;
-            } catch (error) {
-              const projectionError = error instanceof Error ? error.message : String(error);
-              reports.push({
-                id: source.id,
-                source: path.relative(SOURCE_ROOT, source.path),
-                format: source.format,
-                decision: "fail",
-                oracleAgreement: 0,
-                wordVote: false,
-                wpsVote: false,
-                wordFailures: [`projection failed: ${projectionError}`],
-                wpsFailures: [`projection failed: ${projectionError}`],
-                corpusPackage: source.corpusPackage,
-                projectionError,
-              });
-              continue;
-            }
-            fs.writeFileSync(projectionPath, `${JSON.stringify(projection)}\n`);
-            fs.writeFileSync(fingerprintPath, `${expectedFingerprint}\n`);
-            cachedProjection = true;
-          }
         }
         if (!cachedPdfs || !cachedProjection) {
           continue;
@@ -487,9 +463,12 @@ async function run(): Promise<void> {
   fs.mkdirSync(path.dirname(reportPath), { recursive: true });
   fs.writeFileSync(reportPath, `${JSON.stringify({ reports }, null, 2)}\n`);
   if (projectionOnly) {
-    const projected = reports.filter((report) => report.projectionError === undefined).length;
+    const { projected, fail, encrypted, malformed } = summarizeOracleReports(
+      selected,
+      reports,
+    ).total;
     console.log(
-      `\nprojection-only diagnostic: ${projected} projected, ${reports.length - projected} projection failures`,
+      `\nprojection-only diagnostic: ${projected} projected, ${fail} failed, ${encrypted} encrypted, ${malformed} malformed`,
     );
     console.log(`oracle report: ${path.relative(ROOT_DIR, reportPath)}`);
     return;

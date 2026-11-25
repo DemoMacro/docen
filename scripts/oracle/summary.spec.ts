@@ -8,6 +8,24 @@ import {
 } from "./summary";
 
 describe("oracle report summary", () => {
+  it("counts a browser projection separately from desktop comparisons", () => {
+    const sample = { format: "pptx", corpusPackage: "sample" } as const;
+    const summary = summarizeOracleReports(
+      [sample, sample],
+      [
+        { ...sample, decision: "projected" },
+        { ...sample, decision: "encrypted" },
+      ],
+    );
+    expect(summary.total).toMatchObject({
+      projected: 1,
+      encrypted: 1,
+      pass: 0,
+      oracleSplit: 0,
+      reviewed: 0,
+      missing: 1,
+    });
+  });
   it("aggregates selected files by corpus package and format", () => {
     const selected = [
       { format: "docx", corpusPackage: "first" },
