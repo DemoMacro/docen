@@ -93,6 +93,8 @@ const TEXTS: Readonly<Record<string, string>> = {
   "Hide columns": "隐藏列",
   "Unhide columns": "取消隐藏列",
   "New sheet": "新建工作表",
+  "Cannot insert a sheet while the workbook structure is protected.":
+    "工作簿结构受保护，无法插入工作表。",
   Table: "表格",
   Picture: "图片",
   Shapes: "形状",

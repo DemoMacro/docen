@@ -2384,6 +2384,85 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("preserves earlier cell history when undoing worksheet insertion", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({ worksheets: [{ name: "Original" }] });
+      const root = editor.shadowRoot!;
+      const formula = root.querySelector<HTMLInputElement>('[data-role="formula"]')!;
+      formula.value = "42";
+      formula.dispatchEvent(new Event("change", { bubbles: true }));
+      const press = (action: string) =>
+        root.querySelector<HTMLElement>(`[data-action="${action}"]`)!.click();
+      press("add-sheet");
+      press("undo");
+      press("undo");
+      expect(editor.getContent()?.worksheets).toEqual([{ name: "Original" }]);
+      press("redo");
+      press("redo");
+      expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe(42);
+    } finally {
+      editor.remove();
+    }
+  });
+
+  it("opens and saves the active worksheet and respects workbook structure protection", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      await editor.openXLSX(
+        await generateWorkbook({
+          workbookProtection: { lockStructure: true },
+          bookView: { activeTab: 1 },
+          worksheets: [{ name: "First" }, { name: "Second" }],
+        }),
+      );
+      expect(editor.activeSheet?.name).toBe("Second");
+      editor.shadowRoot!.querySelector<HTMLElement>('[data-action="add-sheet"]')!.click();
+      expect(editor.getContent()?.worksheets).toHaveLength(2);
+      editor.shadowRoot!.querySelector<HTMLElement>('[data-sheet="0"]')!.click();
+      await editor.openXLSX(await editor.saveXLSX());
+      expect(editor.activeSheet?.name).toBe("First");
+    } finally {
+      editor.remove();
+    }
+  });
+
+  it("inserts before the current tab with Shift+F11 and keeps local names on the original sheet", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      await editor.openXLSX(
+        await generateWorkbook({
+          definedNames: [{ name: "LocalTotal", localSheetId: 1, value: "Second!$A$1" }],
+          bookView: { activeTab: 1 },
+          worksheets: [
+            { name: "First" },
+            { name: "Second", rows: [{ cells: [{ reference: "A1", value: 42 }] }] },
+          ],
+        }),
+      );
+      const root = editor.shadowRoot!;
+      root
+        .querySelector('[data-role="canvas"]')!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "F11", shiftKey: true, bubbles: true }));
+      expect(editor.activeSheet?.name).toBe("Sheet1");
+      root.querySelector<HTMLElement>('[data-action="undo"]')!.click();
+      expect(editor.activeSheet?.name).toBe("Second");
+      expect(editor.getContent()?.definedNames?.[0]?.localSheetId).toBe(1);
+      root.querySelector<HTMLElement>('[data-action="redo"]')!.click();
+      await editor.openXLSX(await editor.saveXLSX());
+      expect(editor.activeSheet?.name).toBe("Sheet1");
+      const book = editor.getContent()!;
+      expect(book.worksheets?.map((sheet) => sheet.name)).toEqual(["First", "Sheet1", "Second"]);
+      expect(book.worksheets?.[2]?.rows?.[0]?.cells?.[0]?.value).toBe(42);
+      expect(book.definedNames?.[0]?.localSheetId).toBe(2);
+    } finally {
+      editor.remove();
+    }
+  });
+
   it("uses workbook-specific ribbon control types", () => {
     const controls = JSON.stringify(workbookRibbonTabs());
     expect(controls).toContain('"type":"split"');

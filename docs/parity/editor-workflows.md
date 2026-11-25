@@ -22,6 +22,8 @@ In the workbook demo, check a text value, a numeric value and a formula returnin
 
 In Home → Font, select B2:D4 and choose Outside borders. Select F7 and repeat the command with the main Borders button. Choose No border, undo, save and reopen. The eight perimeter cells and F7 should retain their borders while C3 stays empty. For a merged range, check a bottom border stored on the middle perimeter cell and a right border stored on the bottom corner. Each segment should cover only its own cell edge.
 
+Open a workbook on its second sheet. Use Home → Cells → Insert → New sheet or Shift+F11 to insert before the active sheet. The plus button appends a sheet. After undo, redo and XLSX reopen, verify the active tab, the original sheet contents and the scope of any sheet-local names.
+
 ## Acceptance order
 
 1. Exercise the three Home tabs at the same viewport and locale. Compare the title bar, search, ribbon tab strip and status bar together. Compare the command groups separately against Word, Excel and PowerPoint. In Excel, test both the main action and the arrow on Paste and Merge & Center.
@@ -31,6 +33,7 @@ In Home → Font, select B2:D4 and choose Outside borders. Select F7 and repeat 
 ## Product references
 
 - [Excel worksheet borders](https://support.microsoft.com/en-us/excel/apply-or-remove-cell-borders-on-a-worksheet)
+- [Excel worksheet insertion](https://support.microsoft.com/en-us/excel/get-started/insert-or-delete-a-worksheet)
 - [Office font size ranges and increments](https://support.microsoft.com/en-us/office/fonts/change-the-font-size) and [WPS Spreadsheet font controls](https://wps.com/academy/how-to-change-font-size-font-colour-and-font-style-in-excel-quick-tutorials-1865334)
 - [Excel cell merging](https://support.microsoft.com/en-gb/excel/get-started/merge-and-unmerge-cells-in-excel) and [WPS Spreadsheet merge options](https://wps.com/academy/multiple-methods-of-merging-cells/1861390)
 - [Excel number formats](https://support.microsoft.com/en-us/excel/display-dates-times-currency-fractions-or-percentages)

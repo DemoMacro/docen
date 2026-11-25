@@ -67,6 +67,7 @@ import { formatCellValue, builtInNumberFormat } from "./workbook/number-format";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 import { richTextLinesOf, type RichTextStyle } from "./workbook/rich-text";
 import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
+import { prepareSheetInsertion, updateSheetIndices } from "./workbook/sheet-insertion";
 import {
   transformWorkbookReferences,
   transformWorksheetOptions,
@@ -310,8 +311,10 @@ interface SheetEdit {
   kind: "sheet";
   workbook: WorkbookOptions;
   previousWorkbook: WorkbookOptions | null;
+  worksheetsPresent: boolean;
   sheet: WorksheetOptions;
   index: number;
+  tab: number;
   previousSheetIndex: number;
   previousSelected: { row: number; column: number };
   nextSelected: { row: number; column: number };
@@ -1041,7 +1044,17 @@ class DocenWorkbook extends FASTElement {
     this.#openGeneration++;
     this.#discardCellEdit();
     this.#workbook = structuredClone(content);
-    this.#sheetIndex = this.#firstVisibleSheetIndex(content) ?? 0;
+    const activeTab = content.bookView && content.bookView.activeTab;
+    const definition =
+      typeof activeTab === "number" ? content.sheetDefinitions?.[activeTab] : undefined;
+    const index = definition
+      ? content.worksheets?.findIndex((sheet) => sheet.name === definition.name)
+      : activeTab;
+    const sheet = typeof index === "number" ? content.worksheets?.[index] : undefined;
+    this.#sheetIndex =
+      typeof index === "number" && sheet && (!sheet.state || sheet.state === "visible")
+        ? index
+        : (this.#firstVisibleSheetIndex(content) ?? 0);
     this.#selected = { row: 1, column: 1 };
     this.#selectionAnchor = { ...this.#selected };
     this.#selectionOverride = null;
@@ -1074,7 +1087,13 @@ class DocenWorkbook extends FASTElement {
   async saveXLSX(): Promise<Uint8Array> {
     if (!this.#workbook) throw new Error("No workbook is open");
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    return generateWorkbook(this.#workbook);
+    const workbook = this.#workbook;
+    const tabIndex =
+      workbook.sheetDefinitions?.findIndex((sheet) => sheet.name === this.activeSheet?.name) ?? -1;
+    const activeTab = tabIndex >= 0 ? tabIndex : this.#sheetIndex;
+    if (workbook.bookView === false || activeTab === (workbook.bookView?.activeTab ?? 0))
+      return generateWorkbook(workbook);
+    return generateWorkbook({ ...workbook, bookView: { ...workbook.bookView, activeTab } });
   }
 
   async saveAs(filename = this.filename || "workbook.xlsx"): Promise<void> {
@@ -1238,7 +1257,7 @@ class DocenWorkbook extends FASTElement {
     if (!command) return;
     switch (command) {
       case "add-sheet":
-        this.#addSheet();
+        this.#addSheet(this.#sheetIndex);
         break;
       case "clear-cell":
         this.#clearSelectedContents();
@@ -1883,6 +1902,11 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     const primaryModifier = event.ctrlKey || event.metaKey;
+    if (event.key === "F11" && event.shiftKey && !primaryModifier && !event.altKey) {
+      event.preventDefault();
+      this.#addSheet(this.#sheetIndex);
+      return;
+    }
     if (primaryModifier && event.shiftKey && event.key === "%") {
       event.preventDefault();
       this.#applyPercentStyle();
@@ -2897,33 +2921,37 @@ class DocenWorkbook extends FASTElement {
     this.#render();
   }
 
-  #addSheet(): void {
-    const previousWorkbook = this.#workbook ? structuredClone(this.#workbook) : null;
+  #addSheet(index = this.#workbook?.worksheets?.length ?? 0): void {
+    if (this.#workbook?.workbookProtection?.lockStructure) {
+      this.#showError(
+        workbookText("Cannot insert a sheet while the workbook structure is protected.", this),
+      );
+      return;
+    }
+    const previousWorkbook = this.#workbook;
+    const worksheetsPresent = previousWorkbook?.worksheets !== undefined;
     const previousSheetIndex = this.#sheetIndex;
     const previousSelected = { ...this.#selected };
     if (!this.#workbook) this.#workbook = { worksheets: [] };
     const workbook = this.#workbook;
     const worksheets = (this.#workbook.worksheets ??= []);
-    const names = new Set(
-      worksheets.map((sheet, index) => (sheet.name ?? `Sheet${index + 1}`).toLowerCase()),
-    );
-    let index = 1;
-    while (names.has(`sheet${index}`)) index += 1;
-    const name = `Sheet${index}`;
-    const sheet: WorksheetOptions = { name, rows: [{ cells: [] }] };
-    const sheetIndex = worksheets.length;
-    worksheets.push(sheet);
-    this.#sheetIndex = worksheets.length - 1;
+    const { sheet, tab } = prepareSheetInsertion(workbook, index);
+    updateSheetIndices(workbook, sheet, tab, true);
+    worksheets.splice(index, 0, sheet);
+    this.#sheetIndex = index;
     this.#selected = { row: 1, column: 1 };
     this.#selectionAnchor = { ...this.#selected };
+    this.#selectionOverride = null;
     this.#additionalSelections = [];
     this.#syncViewFromSheet();
     this.#history.push({
       kind: "sheet",
       workbook,
       previousWorkbook,
+      worksheetsPresent,
       sheet,
-      index: sheetIndex,
+      index,
+      tab,
       previousSheetIndex,
       previousSelected,
       nextSelected: { ...this.#selected },
@@ -4609,8 +4637,10 @@ class DocenWorkbook extends FASTElement {
       const worksheets = this.#workbook?.worksheets;
       if (worksheets) {
         worksheets.splice(edit.index, 1);
+        updateSheetIndices(edit.workbook, edit.sheet, edit.tab, false);
       }
       this.#workbook = edit.previousWorkbook;
+      if (this.#workbook && !edit.worksheetsPresent) delete this.#workbook.worksheets;
       this.#sheetIndex = Math.min(
         edit.previousSheetIndex,
         Math.max(0, (this.#workbook?.worksheets?.length ?? 1) - 1),
@@ -4672,6 +4702,7 @@ class DocenWorkbook extends FASTElement {
       this.#workbook = edit.workbook;
       const worksheets = (this.#workbook.worksheets ??= []);
       worksheets.splice(edit.index, 0, edit.sheet);
+      updateSheetIndices(edit.workbook, edit.sheet, edit.tab, true);
       this.#sheetIndex = edit.index;
       this.#selected = { ...edit.nextSelected };
       this.#syncViewFromSheet();

@@ -233,6 +233,7 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
               items: [
                 { text: "Insert rows", value: "insert-rows" },
                 { text: "Insert columns", value: "insert-columns" },
+                { text: "New sheet", event: "add-sheet" },
               ],
             },
             {
@@ -281,13 +282,6 @@ const WORKBOOK_RIBBON_TABS: readonly RibbonTab[] = [
         id: "tables",
         label: "Tables",
         controls: [
-          {
-            type: "button",
-            event: "add-sheet",
-            icon: "table-add",
-            label: "New sheet",
-            size: "large",
-          },
           { type: "button", event: "insert-table", icon: "table", label: "Table", size: "large" },
         ],
       },
