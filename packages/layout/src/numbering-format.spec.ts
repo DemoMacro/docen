@@ -13,7 +13,9 @@ describe("formatNumber", () => {
     expect(formatNumber("lowerLetter", 1)).toBe("a");
     expect(formatNumber("lowerLetter", 26)).toBe("z");
     expect(formatNumber("lowerLetter", 27)).toBe("aa");
-    expect(formatNumber("upperLetter", 28)).toBe("AB");
+    expect(formatNumber("upperLetter", 28)).toBe("BB");
+    expect(formatNumber("lowerLetter", 52)).toBe("zz");
+    expect(formatNumber("lowerLetter", 53)).toBe("aaa");
     expect(formatNumber("lowerRoman", 4)).toBe("iv");
     expect(formatNumber("upperRoman", 1994)).toBe("MCMXCIV");
     expect(formatNumber("hex", 255)).toBe("FF");
