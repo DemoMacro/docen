@@ -323,6 +323,10 @@ export class CaretMap {
     //    resyncs on the laid-side anchor: where the current textblock's text
     //    next appears in the laid list, skipping the run in between.
     const laidTexts = laid.map((l) => laidText(l.para));
+    // Normalize each textblock once: the resync scan below can look ahead to
+    // the end of the document for every mismatched paragraph (each numbered
+    // paragraph mismatches, its laid text carries the list label).
+    const tbTexts = tbs.map((tb) => norm(tb.node.textContent));
     const laidRuns = new Map<string, number[]>();
     laidTexts.forEach((t, idx) => {
       const run = laidRuns.get(t);
@@ -349,7 +353,7 @@ export class CaretMap {
         continue;
       }
       const here = laidTexts[i]!;
-      const there = norm(tbs[j]!.node.textContent);
+      const there = tbTexts[j]!;
       if (here !== there) {
         // Text disagrees at this position. First suspect a PM-side gap: this
         // laid paragraph's text appears further ahead in the textblock list —
@@ -366,8 +370,8 @@ export class CaretMap {
         // owns those copies.
         const reach =
           here === "" ? 0 : (laidRuns.get(here)?.length ?? 0) === 1 ? tbs.length - j - 1 : 6;
-        for (let k = 1; k <= reach; k++) {
-          if (here === norm(tbs[j + k]!.node.textContent)) {
+        for (let k = 1; k <= reach && j + k < tbs.length; k++) {
+          if (here === tbTexts[j + k]) {
             gap = k;
             break;
           }

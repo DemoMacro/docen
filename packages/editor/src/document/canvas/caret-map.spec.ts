@@ -466,6 +466,32 @@ describe("CaretMap tolerant zip", () => {
     expect(map.posAtPoint(0, 5, 155)).toBe(12);
     expect(map.caretRect(12)?.yPx).toBe(150);
   });
+  it("resyncs past a repeated header row near the end of the document", () => {
+    // A table whose header row repeats on the next page, with only one row
+    // after it. The header copy's text lays twice, so the gap scan looks 6
+    // textblocks ahead, past the last one.
+    const { doc } = buildDoc(["Item", "Qty", "Row 1", "1", "Row 2", "2"]);
+    const cell = (text: string) => fakePara([{ text, xPx: 0, yPx: 0, maxWidthPx: 100 }]);
+    const map = new CaretMap(
+      pageOf([
+        cell("Item"),
+        cell("Qty"),
+        cell("Row 1"),
+        cell("1"),
+        // The header row again on the next page.
+        cell("Item"),
+        cell("Qty"),
+        cell("Row 2"),
+        cell("2"),
+      ]) as never,
+      doc,
+      () => ({ contentLeftPx: 0, contentTopPx: 0 }),
+    );
+    expect(map.valid).toBe(true);
+    // "Row 2" (inner start 22) and "2" (29) pair with their own laid blocks.
+    expect(map.caretRect(22)?.yPx).toBe(300);
+    expect(map.caretRect(29)?.yPx).toBe(350);
+  });
 });
 
 describe("CaretMap vertical stepping", () => {
