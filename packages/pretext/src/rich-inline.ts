@@ -81,6 +81,7 @@ type InternalPreparedRichInline = PreparedRichInline & {
 
 type PreparedRichInlineItem = {
   break: "normal" | "never";
+  breakBefore: boolean; // Whether a line may break between the previous item and this one
   endGraphemeIndex: number;
   endSegmentIndex: number;
   extraWidth: number;
@@ -159,6 +160,34 @@ function endsInsideFirstSegment(segmentIndex: number, graphemeIndex: number): bo
   return segmentIndex === 0 && graphemeIndex > 0;
 }
 
+/** Whether a fragment holds text from two or more segments, so the line has a
+ *  break opportunity inside it. */
+function spansSegments(start: LayoutCursor, end: LayoutCursor): boolean {
+  return (
+    end.segmentIndex > start.segmentIndex + 1 ||
+    (end.segmentIndex === start.segmentIndex + 1 && end.graphemeIndex > 0)
+  );
+}
+
+/** Whether a line may break where one item's text meets the next. Segments the
+ *  joined boundary text, so "(" + "alpha" + ")," stays one word while a break
+ *  after a space, after a hyphen or between CJK characters remains. */
+function canBreakBetween(
+  before: PreparedTextWithSegments,
+  after: PreparedTextWithSegments,
+  font: string,
+): boolean {
+  const tail = before.segments[before.segments.length - 1];
+  const head = after.segments[0];
+  if (tail === undefined || head === undefined || /\s$/.test(tail) || /^\s/.test(head)) return true;
+  let offset = 0;
+  for (const segment of prepareWithSegments(tail + head, font).segments) {
+    offset += segment.length;
+    if (offset >= tail.length) return offset === tail.length;
+  }
+  return true;
+}
+
 export type RichInlineOptions = {
   whiteSpace?: WhiteSpaceMode; // Defaults to `normal` (boundary collapsing)
 };
@@ -203,6 +232,7 @@ export function prepareRichInline(
       if (extraWidth > 0) {
         const atomicItem: PreparedRichInlineItem = {
           break: "never",
+          breakBefore: true,
           endGraphemeIndex: 0,
           endSegmentIndex: 0,
           extraWidth,
@@ -251,8 +281,15 @@ export function prepareRichInline(
       continue;
     }
 
+    const previous = preparedItems[preparedItems.length - 1];
     const preparedItem = {
       break: item.break ?? "normal",
+      breakBefore:
+        gapBefore > 0 ||
+        previous === undefined ||
+        previous.break === "never" ||
+        item.break === "never" ||
+        canBreakBetween(previous.prepared, prepared, item.font),
       endGraphemeIndex: wholeLine.endGraphemeIndex,
       endSegmentIndex: wholeLine.endSegmentIndex,
       extraWidth: item.extraWidth ?? 0,
@@ -275,14 +312,53 @@ export function prepareRichInline(
   } as InternalPreparedRichInline;
 }
 
+// Lays out one line. If the line would end inside a word made of several items,
+// such as "(" + "alpha" + ")", it lays the line out again just short of where
+// that word starts. The line then ends at the last break before the word and the
+// whole word moves down. A word that starts the line still breaks at the margin.
 function stepRichInlineLine(
   flow: InternalPreparedRichInline,
   maxWidth: number,
   cursor: RichInlineCursor,
   collectFragment?: RichInlineFragmentCollector,
 ): number | null {
+  const start = { ...cursor };
+  const fragments: Parameters<RichInlineFragmentCollector>[] = [];
+  const split: { wordStartWidth?: number } = {};
+  const width = fillRichInlineLine(
+    flow,
+    maxWidth,
+    cursor,
+    collectFragment && ((...args) => fragments.push(args)),
+    split,
+  );
+  // Retry only at a narrower width above the 1px floor, so retries always end.
+  const retryWidth = (split.wordStartWidth ?? 0) - 0.01;
+  if (retryWidth > 1 && retryWidth < maxWidth) {
+    const retryCursor = { ...start };
+    const retryLineWidth = stepRichInlineLine(flow, retryWidth, retryCursor, collectFragment);
+    if (retryLineWidth !== null) {
+      Object.assign(cursor, retryCursor);
+      return retryLineWidth;
+    }
+  }
+  if (width !== null && collectFragment) {
+    for (const args of fragments) collectFragment(...args);
+  }
+  return width;
+}
+
+function fillRichInlineLine(
+  flow: InternalPreparedRichInline,
+  maxWidth: number,
+  cursor: RichInlineCursor,
+  collectFragment: RichInlineFragmentCollector | undefined,
+  split: { wordStartWidth?: number },
+): number | null {
   if (flow.items.length === 0 || cursor.itemIndex >= flow.items.length) return null;
 
+  // Whether the line already has a place to break before the current item.
+  let hasBreak = false;
   const safeWidth = Math.max(1, maxWidth);
   let lineWidth = 0;
   let remainingWidth = safeWidth;
@@ -303,6 +379,8 @@ function stepRichInlineLine(
 
     const gapBefore = lineWidth === 0 ? 0 : item.gapBefore;
     const atItemStart = isLineStartCursor(cursor);
+    if (lineWidth > 0 && item.breakBefore) hasBreak = true;
+    const splitsWord = lineWidth > 0 && !item.breakBefore && hasBreak;
 
     if (item.break === "never") {
       if (!atItemStart) {
@@ -329,21 +407,26 @@ function stepRichInlineLine(
     }
 
     const reservedWidth = gapBefore + item.extraWidth;
-    if (lineWidth > 0 && reservedWidth >= remainingWidth) break lineLoop;
+    if (lineWidth > 0 && reservedWidth >= remainingWidth) {
+      if (splitsWord) split.wordStartWidth = lineWidth;
+      break lineLoop;
+    }
 
     if (atItemStart) {
       const totalWidth = reservedWidth + item.naturalWidth;
       if (totalWidth <= remainingWidth) {
+        const end: LayoutCursor = {
+          segmentIndex: item.endSegmentIndex,
+          graphemeIndex: item.endGraphemeIndex,
+        };
         collectFragment?.(
           item,
           gapBefore,
           item.naturalWidth + item.extraWidth,
           cloneCursor(EMPTY_LAYOUT_CURSOR),
-          {
-            segmentIndex: item.endSegmentIndex,
-            graphemeIndex: item.endGraphemeIndex,
-          },
+          end,
         );
+        if (spansSegments(EMPTY_LAYOUT_CURSOR, end)) hasBreak = true;
         lineWidth += totalWidth;
         remainingWidth = Math.max(0, safeWidth - lineWidth);
         itemIndex++;
@@ -378,6 +461,17 @@ function stepRichInlineLine(
     const itemOccupiedWidth = lineWidthForItem + item.extraWidth;
     const lineWidthContribution = gapBefore + itemOccupiedWidth;
 
+    // Ending the line here, or partway into this item's first segment, would
+    // split a word across items. Ask for a retry that ends the line earlier.
+    if (
+      splitsWord &&
+      (lineWidthContribution > remainingWidth ||
+        endsInsideFirstSegment(lineEnd.segmentIndex, lineEnd.graphemeIndex))
+    ) {
+      split.wordStartWidth = lineWidth;
+      break lineLoop;
+    }
+
     // The lower-level walker may force one unit to make progress. If that unit
     // only fits on a fresh line, wrap before this rich item instead.
     if (lineWidth > 0 && atItemStart && lineWidthContribution > remainingWidth) break lineLoop;
@@ -392,6 +486,7 @@ function stepRichInlineLine(
     if (
       lineWidth > 0 &&
       atItemStart &&
+      item.breakBefore &&
       endsInsideFirstSegment(lineEnd.segmentIndex, lineEnd.graphemeIndex)
     ) {
       const freshLineEnd: LineBreakCursor = { segmentIndex: 0, graphemeIndex: 0 };
@@ -414,6 +509,7 @@ function stepRichInlineLine(
       segmentIndex: lineEnd.segmentIndex,
       graphemeIndex: lineEnd.graphemeIndex,
     });
+    if (spansSegments(cursor, lineEnd)) hasBreak = true;
     lineWidth += lineWidthContribution;
     remainingWidth = Math.max(0, safeWidth - lineWidth);
 
