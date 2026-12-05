@@ -701,7 +701,9 @@ export class DocxManager {
         );
         colIdx += (cellNode.attrs?.columnSpan as number) ?? 1;
       }
-      rowOpts.cells = compiledCells;
+      // A bookmark/comment/move-range marker between rows has no cells; a
+      // `cells` key would turn it into an empty <w:tr/> and drop the marker.
+      if (compiledCells.length > 0) rowOpts.cells = compiledCells;
       rows.push(rowOpts);
     }
 
