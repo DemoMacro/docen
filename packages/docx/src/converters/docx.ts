@@ -1214,7 +1214,7 @@ export class DocxManager {
 
   private resolveRun(opts: RunOptions): JSONContent | JSONContent[] | null {
     // Pure break (no text/children) → hardBreak node
-    if (opts.break && opts.text === undefined && !opts.children) {
+    if (opts.break && !opts.text && !opts.children) {
       return { type: "hardBreak" };
     }
     const text = opts.text;
@@ -1229,12 +1229,13 @@ export class DocxManager {
       const nodes: JSONContent[] = [];
       let parts: string[] = [];
       const flushText = () => {
-        if (parts.length > 0) {
-          const node: JSONContent = { type: "text", text: parts.join("") };
+        const joined = parts.join("");
+        if (joined) {
+          const node: JSONContent = { type: "text", text: joined };
           if (marks) node.marks = marks;
           nodes.push(node);
-          parts = [];
         }
+        parts = [];
       };
       for (const c of opts.children) {
         if (typeof c === "string") {
@@ -1286,7 +1287,7 @@ export class DocxManager {
         }
       }
       flushText();
-      if (text !== undefined) {
+      if (text) {
         // A run may carry opts.text alongside children (rare); fold it in.
         const node: JSONContent = { type: "text", text, marks };
         nodes.push(node);
@@ -1295,7 +1296,10 @@ export class DocxManager {
       return nodes.length === 1 ? nodes[0] : nodes;
     }
 
-    return { type: "text", text: text ?? "", marks: this.resolveMarks(opts) };
+    // An empty <w:t/> run has nothing to show, and ProseMirror rejects empty
+    // text nodes ("Empty text nodes are not allowed").
+    if (!text) return null;
+    return { type: "text", text, marks: this.resolveMarks(opts) };
   }
 
   private resolveMarks(opts: RunOptions): JSONContent["marks"] {
