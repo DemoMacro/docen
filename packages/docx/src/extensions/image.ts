@@ -24,6 +24,8 @@ type PictureBranch = Extract<ParagraphChild, { picture: PictureOptions }>;
  *    emits flipH="0" byte-faithfully.
  *  - floating/outline: nested office-open objects (Floating / OutlineOptions).
  *  - crop: nested office-open SourceRectangleOptions (srcRect).
+ *  - fallback: an SVG picture's raster fallback (SvgMediaOptions.fallback),
+ *    with its bytes as a data URL like src.
  *  - display: editor-only display hint, no OOXML equivalent.
  *
  * DOCX round-trip is near-identity: renderDocx packs attrs into CorePictureOptions;
@@ -170,6 +172,8 @@ export function renderDocx(node: JSONContent): Record<string, unknown> | null {
   if (attrs.effects) imageOpts.effects = attrs.effects;
   if (attrs.tile) imageOpts.tile = attrs.tile;
   if (attrs.runProperties) imageOpts.runProperties = attrs.runProperties;
+  // office-open writes an SVG picture only with its raster a:blip fallback.
+  if (imageOpts.type === "svg" && attrs.fallback) imageOpts.fallback = attrs.fallback;
 
   return { picture: imageOpts };
 }
@@ -245,6 +249,14 @@ function resolveImage(picture: PictureOptions, ctx: ResolveContext): JSONContent
       attrs.src = dataUrl;
     }
   }
+  // An SVG picture keeps the raster blip Word writes beside asvg:svgBlip.
+  if (picture.type === "svg" && picture.fallback.data instanceof Uint8Array) {
+    const { type: fallbackType, data: fallbackData } = picture.fallback;
+    attrs.fallback = {
+      type: fallbackType,
+      data: `data:image/${fallbackType};base64,${encodeBase64(fallbackData)}`,
+    };
+  }
   return { type: "image", attrs };
 }
 
@@ -281,6 +293,13 @@ export const Image = Node.create({
 
       // JSON-safe fallback for a src held only in the transient blob registry.
       persistentSrc: {
+        default: null,
+        rendered: false,
+        parseHTML: () => null,
+      },
+
+      // SVG raster fallback { type, data } (data URL), see resolveImage.
+      fallback: {
         default: null,
         rendered: false,
         parseHTML: () => null,
