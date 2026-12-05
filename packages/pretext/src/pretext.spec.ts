@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { installFakeCanvas } from "../test/fake-canvas";
+import { layoutWithLines, prepareWithSegments } from "./layout";
 import {
   clearMeasurementCaches,
   getCorrectedSegmentWidth,
@@ -202,5 +203,14 @@ describe.sequential("rich inline pre-wrap (preserved spaces)", () => {
       lines.push(line.fragments.map((f) => f.text).join(""));
     });
     expect(lines).toEqual(["甲乙", "ccc"]);
+  });
+});
+
+describe.sequential("overflow breaks", () => {
+  it("breaks a punctuation run wider than the line between graphemes", () => {
+    // Each "=" is 8px, so a 32px line holds 4 of them.
+    const prepared = prepareWithSegments("=".repeat(10), FONT);
+    const { lines } = layoutWithLines(prepared, 32, 20);
+    expect(lines.map((line) => line.text)).toEqual(["====", "====", "=="]);
   });
 });
