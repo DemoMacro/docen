@@ -28,11 +28,18 @@ export class RevisionsCommands {
     return this.host.element().shadowRoot?.querySelector("docen-revisions-pane") ?? null;
   }
 
+  /** A closed task pane hides its cards, so rebuilding them is wasted work:
+   *  with track changes on, every keystroke changes a card's text. */
+  #isPaneOpen(pane: HTMLElement): boolean {
+    const taskPane = pane.closest<HTMLElement & { open?: boolean }>("docen-task-pane");
+    return taskPane ? taskPane.open === true : true;
+  }
+
   /** Sync the reviewing pane's card list from the doc's revision marks after
-   *  every render run. */
+   *  every render run while the pane is open. */
   syncRevisionsPane(): void {
     const pane = this.#paneEl();
-    if (!pane) return;
+    if (!pane || !this.#isPaneOpen(pane)) return;
     const editor = this.host.editor();
     if (!editor) return;
     const revisions = collectRevisions(editor.state.doc);
@@ -58,7 +65,7 @@ export class RevisionsCommands {
   #syncActiveIndex(): void {
     const pane = this.#paneEl();
     const editor = this.host.editor();
-    if (!pane || !editor) return;
+    if (!pane || !editor || !this.#isPaneOpen(pane)) return;
     const { from, to } = editor.state.selection;
     // Same edge-inclusive overlap the accept/reject commands pick with.
     const hit = collectRevisions(editor.state.doc).findIndex((r) => r.from <= to && r.to >= from);

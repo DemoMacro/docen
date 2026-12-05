@@ -6951,6 +6951,8 @@ class DocenDocument extends AddinHost<Editor> {
       }
     }
     pane.open = open;
+    // The revisions pane skips its sync while closed: catch it up on open.
+    if (open && id === "revisions") this.#revisions.syncRevisionsPane();
     this.dispatchEvent(
       new CustomEvent("docen:taskpane-visibility-change", {
         bubbles: true,
