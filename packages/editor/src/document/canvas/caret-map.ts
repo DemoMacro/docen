@@ -120,13 +120,65 @@ const runTextOf = (para: LaidOutParagraph): string => {
 const sameSpan = (a: { from: number; to: number }, b: { from: number; to: number }): boolean =>
   a.from === b.from && a.to === b.to;
 
+/** Inline passthrough markers the projection lays no box for, so they own no
+ *  caret slot. They are the range markup of ECMA-376 §17.13 (bookmarks,
+ *  comment ranges and the comment reference Word shows in a balloon,
+ *  permissions, move and custom XML revision ranges, proofing marks) and the
+ *  cached page-break hint of §17.3.3.13. Word gives none of them a width. */
+const ZERO_WIDTH_MARKERS = new Set([
+  "bookmarkStart",
+  "bookmarkEnd",
+  "commentRangeStart",
+  "commentRangeEnd",
+  "commentReference",
+  "permStart",
+  "permEnd",
+  "moveFromRangeStart",
+  "moveFromRangeEnd",
+  "moveToRangeStart",
+  "moveToRangeEnd",
+  "customXmlInsRangeStart",
+  "customXmlInsRangeEnd",
+  "customXmlDelRangeStart",
+  "customXmlDelRangeEnd",
+  "customXmlMoveFromRangeStart",
+  "customXmlMoveFromRangeEnd",
+  "customXmlMoveToRangeStart",
+  "customXmlMoveToRangeEnd",
+  "proofErr",
+  "lastRenderedPageBreak",
+]);
+
+/** Passthrough atom → boxedInline result. Unchanged nodes are shared across
+ *  transactions, so each atom's data parses once, not on every rebuild. */
+const boxedPassthroughs = new WeakMap<PmNode, boolean>();
+
 /** A PM inline atom the layout projects as a laid box (an embedded picture,
  *  a math placeholder) — Word's "in line with text" graphic. It owns one
  *  selectable slot in the collapsed-char space. Atoms without a laid box
  *  (breaks, tabs — also synthesized by the projection for numbering, paged
  *  runs) stay outside it. */
 function boxedInline(node: PmNode): boolean {
-  return node.type.name === "image" || node.type.name === "inlinePassthrough";
+  if (node.type.name === "image") return true;
+  if (node.type.name !== "inlinePassthrough") return false;
+  let boxed = boxedPassthroughs.get(node);
+  if (boxed === undefined) {
+    boxed = !isZeroWidthMarker(node.attrs.data);
+    boxedPassthroughs.set(node, boxed);
+  }
+  return boxed;
+}
+
+function isZeroWidthMarker(data: unknown): boolean {
+  try {
+    const parsed = JSON.parse(String(data ?? "{}")) as Record<string, unknown>;
+    // Word styles every w:commentReference run. Run properties alone do not
+    // make a marker paint.
+    const keys = Object.keys(parsed).filter((key) => key !== "properties");
+    return keys.length > 0 && keys.every((key) => ZERO_WIDTH_MARKERS.has(key));
+  } catch {
+    return false;
+  }
 }
 
 /** The caret band of a line with no measurable text (a picture line, an
