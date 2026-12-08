@@ -465,7 +465,10 @@ function measureAnalysis(
         : baseLineEndFitAdvance + (spacingGraphemeCount > 0 ? letterSpacing : 0);
     const lineEndPaintAdvance = kind === "space" || kind === "zero-width-break" ? 0 : width;
 
-    if (allowOverflowBreaks && wordLike && text.length > 1) {
+    // A text segment wider than the line breaks between graphemes, as layout()
+    // documents, whether or not it is word-like: a run of "=" or "." wraps at
+    // the margin instead of running past it.
+    if (allowOverflowBreaks && (wordLike || kind === "text") && text.length > 1) {
       let fitMode: BreakableFitMode = "sum-graphemes";
       if (letterSpacing !== 0) {
         fitMode = "segment-prefixes";
