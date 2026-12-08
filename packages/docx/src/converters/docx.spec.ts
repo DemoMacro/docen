@@ -1,4 +1,4 @@
-import type { DocumentOptions } from "@office-open/docx";
+import { generateDocumentSync, parseDocumentSync, type DocumentOptions } from "@office-open/docx";
 import type { JSONContent } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 
@@ -173,6 +173,43 @@ describe("office-open model fidelity", () => {
     expect(roundTripped).toContain('"instructionText":" PAGE "');
     expect(roundTripped).toContain('"deletedInstructionText":" DATE "');
     expect(roundTripped).toContain('"deletedText":"removed"');
+  });
+
+  it("preserves deleted text inside its revision through a DOCX round-trip", () => {
+    const revision = { id: 42, author: "Reviewer", date: "2026-01-01T00:00:00Z" };
+    const input = generateDocumentSync({
+      sections: [
+        {
+          children: [
+            {
+              paragraph: {
+                children: [
+                  {
+                    deletion: { ...revision, children: [{ bold: true, text: " removed " }] },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const model = parseDOCXSync(input);
+    expect(model.content?.[0]?.content).toMatchObject([
+      {
+        type: "text",
+        text: " removed ",
+        marks: expect.arrayContaining([
+          { type: "deletion", attrs: { ...revision, dateUtc: null } },
+        ]),
+      },
+    ]);
+    const output = parseDocumentSync(generateDOCXSync(model));
+    expect(output.sections[0]?.children[0]).toMatchObject({
+      paragraph: { children: [{ deletion: revision }] },
+    });
+    expect(parseDOCXSync(generateDOCXSync(model)).content).toEqual(model.content);
   });
 });
 

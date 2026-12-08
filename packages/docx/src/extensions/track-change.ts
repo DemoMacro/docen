@@ -1,4 +1,4 @@
-import type { ParagraphChild } from "@office-open/docx";
+import type { ParagraphChild, TrackChangeChild } from "@office-open/docx";
 
 import { mergeTextNodes } from "../converters/styles";
 import type { JSONContent } from "../core";
@@ -55,6 +55,17 @@ const trackChangeAttrs = () => ({
 type InsertionBranch = Extract<ParagraphChild, { insertion: unknown }>;
 type DeletionBranch = Extract<ParagraphChild, { deletion: unknown }>;
 
+function resolveDeletedRun(child: TrackChangeChild): TrackChangeChild {
+  if (typeof child === "string" || !("children" in child) || !child.children) return child;
+  return {
+    ...child,
+    children: child.children.map((part) => {
+      if (typeof part === "string" || !("deletedText" in part)) return part;
+      return { text: part.deletedText, preserveSpace: part.preserveSpace };
+    }),
+  };
+}
+
 /** ParagraphChild `{ insertion|deletion: {...} }` → text[] carrying the mark.
  *  Mirrors the old DocxManager.resolveTrackedChange: recurse the container's
  *  runs via ctx, merge adjacent text, then stamp every text node with the
@@ -68,7 +79,10 @@ function resolveTrackedChange(
   // Track-change children (runs, strings, comment markers) are all valid
   // inline input — the ParagraphChild union admits every TrackChangeChild
   // shape as itself or its fallback member.
-  const content = ctx.resolveInlineChildren(opts.children ?? []);
+  const children = opts.children ?? [];
+  const content = ctx.resolveInlineChildren(
+    type === "deletion" ? children.map(resolveDeletedRun) : children,
+  );
   if (content.length === 0) return null;
   const merged = mergeTextNodes(content);
   const mark = {
