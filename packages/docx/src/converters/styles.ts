@@ -1,9 +1,4 @@
-import type {
-  BorderOptions,
-  ParagraphOptions,
-  RunStylePropertiesOptions,
-  StylesOptions,
-} from "@office-open/docx";
+import type { ParagraphOptions, RunStylePropertiesOptions, StylesOptions } from "@office-open/docx";
 import type { JSONContent } from "@tiptap/core";
 
 import type { ResolveContext } from "../extensions/types";
@@ -178,22 +173,6 @@ export function buildTextBlock(
   if (Object.keys(cleaned).length > 0) node.attrs = cleaned;
   if (content.length > 0) node.content = content;
   return node;
-}
-
-/** True when a tblBorders object carries no REAL edge — every side is absent,
- *  none, or nil. office-open fills table.borders with all-`none` when the
- *  table's own <w:tblPr> defines no <w:tblBorders>, so this detects "the table
- *  has no borders of its own" to decide whether a referenced table style's
- *  borders should fill the gap. */
-export function allBordersNone(borders: unknown): boolean {
-  if (!borders || typeof borders !== "object") return true;
-  const b = borders as Record<string, BorderOptions | undefined>;
-  return (["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"] as const).every(
-    (k) => {
-      const v = b[k];
-      return !v || v.style === "none" || v.style === "nil";
-    },
-  );
 }
 
 /** Merge consecutive text nodes with the same marks. Used by inline container

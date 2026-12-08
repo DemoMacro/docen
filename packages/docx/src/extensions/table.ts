@@ -7,7 +7,7 @@ import type {
 import type { JSONContent } from "@tiptap/core";
 import { Node } from "@tiptap/core";
 
-import { allBordersNone, cleanAttrs } from "../converters/styles";
+import { cleanAttrs } from "../converters/styles";
 import { mergeTableStyleProps } from "../style-cascade";
 import type { ParseBlockRule, ResolveContext } from "./types";
 import {
@@ -152,11 +152,11 @@ function resolveTable(tableOpts: TableOptions, ctx: ResolveContext): JSONContent
   // Pull the referenced table style's tblBorders/tblCellMar in: office-open
   // leaves table.borders/margins reflecting only the table's own tblPr, so
   // a "Table Grid" table (borders defined in the style) would render no grid
-  // without this. The table's own real borders win; the style fills the gap
-  // when the table's are all none/nil.
+  // without this. Merge per edge, as Word does: an edge the table declares
+  // wins, none/nil included; the style fills only the edges the table omits.
   const styleProps = mergeTableStyleProps(ctx.styles?.tableStyles, tableOpts.style ?? null);
-  if (styleProps.borders && allBordersNone(tableOpts.borders)) {
-    tableOpts = { ...tableOpts, borders: styleProps.borders };
+  if (styleProps.borders) {
+    tableOpts = { ...tableOpts, borders: { ...styleProps.borders, ...tableOpts.borders } };
   }
   if (styleProps.margins && tableOpts.margins == null) {
     tableOpts = { ...tableOpts, margins: styleProps.margins };
