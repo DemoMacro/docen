@@ -1,8 +1,12 @@
-import type { TableRowOptions, TableRowPropertiesOptions } from "@office-open/docx";
+import type {
+  TableMarkerChild,
+  TableRowOptions,
+  TableRowPropertiesOptions,
+} from "@office-open/docx";
 import type { JSONContent } from "@tiptap/core";
 import { Node } from "@tiptap/core";
 
-import { attrNative, cssToTwip, type DocxAttrSpec } from "./utils";
+import { attrNative, cssToTwip, type DocxAttrSpec, type UnionKeys } from "./utils";
 
 /**
  * Table row node with nested office-open attrs — fully custom (no upstream
@@ -81,12 +85,34 @@ const docxTableRowAttrs = {
   revision: attrNative(),
 } satisfies Record<keyof TableRowPropertiesOptions, DocxAttrSpec>;
 
+/** The rest of what office-open keeps on a `table.rows` entry: w:tblPrEx, and
+ *  the entries that are not rows (an SDT or customXml wrapping rows, and
+ *  bookmark/comment/move-range markers between rows). resolveTable carries
+ *  each entry as a tableRow node, so the node declares these keys too, or the
+ *  editor schema drops them and the saved file loses them. */
+const docxTableRowEntryAttrs = {
+  propertyExceptions: attrNative(),
+  sdt: attrNative(),
+  customXml: attrNative(),
+  commentRangeStart: attrNative(),
+  commentRangeEnd: attrNative(),
+  bookmarkStart: attrNative(),
+  bookmarkEnd: attrNative(),
+  moveFromRangeStart: attrNative(),
+  moveFromRangeEnd: attrNative(),
+  moveToRangeStart: attrNative(),
+  moveToRangeEnd: attrNative(),
+} satisfies Record<
+  "propertyExceptions" | "sdt" | "customXml" | UnionKeys<TableMarkerChild>,
+  DocxAttrSpec
+>;
+
 export const TableRow = Node.create({
   name: "tableRow",
   content: "tableCell+",
 
   addAttributes() {
-    return docxTableRowAttrs;
+    return { ...docxTableRowAttrs, ...docxTableRowEntryAttrs };
   },
 
   parseHTML() {

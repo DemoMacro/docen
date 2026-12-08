@@ -1,8 +1,8 @@
-import type { TableCellOptions } from "@office-open/docx";
+import type { TableCellOptions, TableRowMarkerChild } from "@office-open/docx";
 import type { JSONContent } from "@tiptap/core";
 import { Node } from "@tiptap/core";
 
-import { docxTableCellAttrs } from "./utils";
+import { attrNative, docxTableCellAttrs, type DocxAttrSpec, type UnionKeys } from "./utils";
 
 /**
  * Table cell node with nested office-open attrs — fully custom (no upstream
@@ -41,6 +41,22 @@ export function parseDocx(opts: TableCellOptions): Record<string, unknown> {
 
 // ── Extension ──
 
+/** The entries of a row's `cells` that are not cells: an SDT or customXml
+ *  wrapping cells, and bookmark/comment/permission markers between cells.
+ *  resolveTable carries each entry as a tableCell node, so the node declares
+ *  these keys too, or the editor schema drops them and the saved file loses
+ *  them. */
+const docxTableCellEntryAttrs = {
+  sdt: attrNative(),
+  customXml: attrNative(),
+  commentRangeStart: attrNative(),
+  commentRangeEnd: attrNative(),
+  bookmarkStart: attrNative(),
+  bookmarkEnd: attrNative(),
+  permStart: attrNative(),
+  permEnd: attrNative(),
+} satisfies Record<"sdt" | "customXml" | UnionKeys<TableRowMarkerChild>, DocxAttrSpec>;
+
 export const TableCell = Node.create({
   name: "tableCell",
   // A cell is a SectionChild[] block stream (like a section body or a
@@ -50,7 +66,7 @@ export const TableCell = Node.create({
   isolating: true,
 
   addAttributes() {
-    return docxTableCellAttrs();
+    return { ...docxTableCellAttrs(), ...docxTableCellEntryAttrs };
   },
 
   parseHTML() {

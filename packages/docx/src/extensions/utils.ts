@@ -195,6 +195,10 @@ export type DocxAttrSpec = {
   rendered?: boolean;
 };
 
+/** Every key of every member of a union (`keyof` alone keeps only the shared
+ *  keys). Used by the guards on office-open's row/cell entry unions. */
+export type UnionKeys<T> = T extends unknown ? keyof T : never;
+
 /** Shared office-open paragraph attrs — ParagraphPropertiesOptionsBase mirror.
  *  The paragraph node declares the whole table (a heading is a paragraph in
  *  OOXML — its HeadingLevel pStyle rides on the `heading` attr). The satisfies

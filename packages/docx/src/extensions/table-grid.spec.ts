@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { generateDocumentSync } from "@office-open/docx";
+import { getSchema } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 
 import { compileDocument, parseDOCXSync } from "../converters/docx";
+import { docxExtensions } from "../core";
 import { projectDocument, type ProjectedSection } from "../layout";
 import { parseDocxBlock } from "./table";
 import { parseDocx as parseCellDocx, renderDocx as renderCellDocx } from "./table-cell";
@@ -159,5 +161,49 @@ describe("flat table grid", () => {
     expect(rows[0].cells[0].rowspan).toBe(3);
     expect(rows[1].cells).toHaveLength(1);
     expect(rows[2].cells).toHaveLength(1);
+  });
+
+  it("keeps the non-cell entries of rows and cells through the editor and back", () => {
+    const cell = (text: string) => ({ children: [{ paragraph: { text } }] });
+    const bytes = generateDocumentSync({
+      sections: [
+        {
+          children: [
+            {
+              table: {
+                rows: [
+                  { bookmarkStart: { id: 1, name: "rows" } },
+                  {
+                    propertyExceptions: { shading: { type: "clear", fill: "DDEBF7" } },
+                    cells: [
+                      { bookmarkStart: { id: 2, name: "cells" } },
+                      cell("A"),
+                      { sdt: { properties: { tag: "cell" }, cells: [cell("B")] } },
+                      { bookmarkEnd: { id: 2 } },
+                    ],
+                  },
+                  {
+                    sdt: {
+                      properties: { tag: "row" },
+                      content: [{ cells: [cell("C"), cell("D")] }],
+                    },
+                  },
+                  { bookmarkEnd: { id: 1 } },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const json = parseDOCXSync(new Uint8Array(bytes as Buffer));
+    // Open, load into the editor schema, save, open again: w:tblPrEx, the
+    // SDTs (with their text) and the bookmarks between rows and cells survive.
+    const edited = getSchema(docxExtensions).nodeFromJSON(json).toJSON();
+    const saved = parseDOCXSync(
+      new Uint8Array(generateDocumentSync(compileDocument(edited)) as Buffer),
+    );
+    // Rows and cells come back exactly as they were opened.
+    expect(saved.content?.[0]?.content).toEqual(json.content?.[0]?.content);
   });
 });
