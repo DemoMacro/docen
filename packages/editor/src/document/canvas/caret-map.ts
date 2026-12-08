@@ -173,8 +173,10 @@ function boxedInline(node: PmNode): boolean {
 }
 
 function isZeroWidthMarker(data: unknown): boolean {
+  if (typeof data !== "string") return false;
   try {
-    const parsed = JSON.parse(String(data ?? "{}")) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(data);
+    if (!parsed || typeof parsed !== "object") return false;
     // Word styles every w:commentReference run. Run properties alone do not
     // make a marker paint.
     const keys = Object.keys(parsed).filter((key) => key !== "properties");
