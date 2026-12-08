@@ -1181,16 +1181,13 @@ export class DocxManager {
    * Resolve a paragraph's inline content. @office-open collapses a plain-text
    * paragraph (a single run with no properties) to a bare string or a `{ text }`
    * object with no `children` — recover that text here so it round-trips back to
-   * a text node instead of being dropped.
+   * a text node instead of being dropped. The run had no properties, so the
+   * text carries no marks; the paragraph's own style/border/shading stay on the
+   * paragraph.
    */
   private resolveInlineContent(opts: ParagraphOptions): JSONContent[] {
     const content = this.resolveParagraphChildren(opts.children);
-    if (content.length === 0 && opts.text) {
-      const marks = this.resolveMarks(opts as unknown as RunOptions);
-      const node: JSONContent = { type: "text", text: opts.text };
-      if (marks) node.marks = marks;
-      return [node];
-    }
+    if (content.length === 0 && opts.text) return [{ type: "text", text: opts.text }];
     return content;
   }
 

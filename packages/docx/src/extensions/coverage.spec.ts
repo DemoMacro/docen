@@ -578,12 +578,24 @@ describe("real-XML round-trip (generateDocument → parseDocument)", { timeout: 
     expect(block.attrs?.heading).toBe("Heading2");
     const compiled = compileDocument(json, docxExtensions).sections[0].children;
     const para = compiled[0] as {
-      paragraph: { heading?: string; children?: { text?: string }[] };
+      paragraph: { heading?: string; text?: string };
     };
     // The heading stays a paragraph node (a heading IS a paragraph); the
     // HeadingLevel pStyle rides on the `heading` attr through both legs.
     expect(para.paragraph.heading).toBe("Heading2");
-    expect(para.paragraph.children?.[0]?.text).toBe("chapter");
+    expect(para.paragraph.text).toBe("chapter");
+  });
+
+  it("a plain run keeps no paragraph properties as run formatting through real XML", () => {
+    const [quote, shaded] = throughXml([
+      { paragraph: { style: "Quote", children: ["quoted"] } },
+      { paragraph: { shading: { type: "clear", fill: "FFFF00" }, children: ["shaded"] } },
+    ]) as { paragraph: { style?: string; shading?: unknown; text?: string; children?: unknown } }[];
+    // One plain run: no w:rStyle="Quote", w:shd or empty w:bdr copied onto it.
+    expect(quote.paragraph).toMatchObject({ style: "Quote", text: "quoted" });
+    expect(quote.paragraph.children).toBeUndefined();
+    expect(shaded.paragraph).toMatchObject({ shading: { fill: "FFFF00" }, text: "shaded" });
+    expect(shaded.paragraph.children).toBeUndefined();
   });
 
   it("hyperlink survives real XML with the editable link route", () => {
