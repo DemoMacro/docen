@@ -65,15 +65,11 @@ export function romanNumeral(n: number, upper: boolean): string {
   return upper ? out : out.toLowerCase();
 }
 
-/** 1→a…26→z, 27→aa (spreadsheet-style, Word's letter numbering). */
+/** 1→a…26→z, then the letter repeats: 27→aa, 28→bb, 52→zz, 53→aaa
+ *  (ECMA-376 §17.18.59 lowerLetter/upperLetter, as Word numbers). */
 function letterNumeral(n: number, upper: boolean): string {
-  let out = "";
-  let rest = n;
-  while (rest > 0) {
-    rest--;
-    out = String.fromCharCode(97 + (rest % 26)) + out;
-    rest = Math.floor(rest / 26);
-  }
+  if (n < 1) return "";
+  const out = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.ceil(n / 26));
   return upper ? out.toUpperCase() : out;
 }
 
