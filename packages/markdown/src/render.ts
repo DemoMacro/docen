@@ -194,6 +194,7 @@ function renderList(block: Extract<MdBlock, { type: "list" }>, level: number): s
     const hang = " ".repeat(marker.length + 1 + task.length);
     item.blocks.forEach((sub, index) => {
       if (sub.type === "list") {
+        if (index === 0) lines.push(`${indent}${marker} ${task}`.trimEnd());
         lines.push(...renderList(sub, level + 1));
         return;
       }
@@ -216,10 +217,12 @@ function renderBlockLines(block: MdBlock, opts: { inTable?: boolean } = {}): str
   switch (block.type) {
     case "heading":
       return [
-        `${"#".repeat(Math.min(6, Math.max(1, block.depth)))} ${renderInline(block.children, false)}`,
+        `${"#".repeat(Math.min(6, Math.max(1, block.depth)))} ${renderInline(block.children, false).replace(/(^|[ \t])(#+)(?=[ \t]*$)/, "$1\\$2")}`,
       ];
     case "paragraph":
-      return [renderInline(block.children, !!opts.inTable)];
+      return [
+        renderInline(block.children, !!opts.inTable).replace(/^(\d+)([.)])(?=\s|$)/gm, "$1\\$2"),
+      ];
     case "codeBlock": {
       const longest = Math.max(0, ...[...block.text.matchAll(/`+/g)].map((r) => r[0].length));
       const fence = "`".repeat(Math.max(3, longest + 1));

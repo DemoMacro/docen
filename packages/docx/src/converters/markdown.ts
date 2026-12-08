@@ -146,7 +146,11 @@ export function parseBlockNodes(block: MdBlock): JSONContent[] {
         let firstItem = true;
         for (const item of list.items) {
           let firstBlock = true;
-          for (const inner of item.blocks) {
+          const blocks =
+            item.blocks[0]?.type === "list"
+              ? [{ type: "paragraph", children: [] } satisfies MdBlock, ...item.blocks]
+              : item.blocks;
+          for (const inner of blocks) {
             if (inner.type === "list") {
               walk(inner, level + 1);
               continue;
@@ -425,6 +429,10 @@ function listRunsToBlocks(run: JSONContent[], defStarts: StartLookup): MdBlock[]
   return out;
 }
 
+function isQuoteParagraph(node: JSONContent): boolean {
+  return node.type === "paragraph" && node.attrs?.style === "IntenseQuote";
+}
+
 function tableToBlock(node: JSONContent): MdBlock | null {
   const rows = (node.content ?? []).filter((row) => row.type === "tableRow");
   if (rows.length === 0) return null;
@@ -506,24 +514,24 @@ function toBlocks(doc: JSONContent): MdBlock[] {
   });
   for (let i = 0; i < content.length;) {
     const node = content[i];
-    if (listAttrsOf(node)) {
-      const run: JSONContent[] = [];
-      while (i < content.length && listAttrsOf(content[i])) run.push(content[i++]);
-      out.push(...listRunsToBlocks(run, defStarts));
+    if (isQuoteParagraph(node)) {
+      const blocks: MdBlock[] = [];
+      while (i < content.length && isQuoteParagraph(content[i])) {
+        if (!listAttrsOf(content[i])) {
+          blocks.push(paragraphToBlock(content[i++]));
+          continue;
+        }
+        const start = i++;
+        while (i < content.length && isQuoteParagraph(content[i]) && listAttrsOf(content[i])) i++;
+        blocks.push(...listRunsToBlocks(content.slice(start, i), defStarts));
+      }
+      out.push({ type: "quote", blocks });
       continue;
     }
-    const attrs = (node.attrs ?? {}) as NodeAttrs;
-    if (node.type === "paragraph" && attrs.style === "IntenseQuote") {
-      const run: JSONContent[] = [];
-      while (
-        i < content.length &&
-        content[i].type === "paragraph" &&
-        (content[i].attrs as NodeAttrs)?.style === "IntenseQuote" &&
-        !listAttrsOf(content[i])
-      ) {
-        run.push(content[i++]);
-      }
-      out.push({ type: "quote", blocks: run.map(paragraphToBlock) });
+    if (listAttrsOf(node)) {
+      const start = i++;
+      while (i < content.length && !isQuoteParagraph(content[i]) && listAttrsOf(content[i])) i++;
+      out.push(...listRunsToBlocks(content.slice(start, i), defStarts));
       continue;
     }
     out.push(...nodeToBlocks(node));

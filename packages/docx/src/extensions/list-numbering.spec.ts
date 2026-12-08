@@ -245,6 +245,13 @@ describe("markdown flat lists", () => {
     expect(generateMarkdown(parseDOCXSync(bytes))).toBe("- a\n    - b");
   });
 
+  it.each(["# Issue \\#", "1986\\. A great year", "> q\n>\n> - l", "-\n    - nested"])(
+    "preserves Markdown structure in %j",
+    (markdown) => {
+      expect(generateMarkdown(parseMarkdown(markdown))).toBe(markdown);
+    },
+  );
+
   it("serializes a list that starts below level 0", () => {
     const item = (level: number, text: string): JSONContent => ({
       type: "paragraph",

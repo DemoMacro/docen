@@ -9,8 +9,10 @@ describe("markdown round-trip", () => {
   const cases: string[] = [
     "# Title",
     "## Heading two",
+    "# Issue \\#",
     "###### Deep heading",
     "A plain paragraph.",
+    "1986\\. A great year",
     "Body with **bold** and *italic* and ~~strike~~ and `inline code`.",
     "**bold *nested italic* tail**",
     "*outer **inner** end*",
@@ -20,6 +22,7 @@ describe("markdown round-trip", () => {
     "line one  \nline two",
     "- one\n- two\n- three",
     "- one\n    - nested\n    - nested two\n- back",
+    "-\n    - nested",
     "1. first\n2. second",
     "1. first\n    1. inner\n2. second",
     "3. third\n4. fourth",
