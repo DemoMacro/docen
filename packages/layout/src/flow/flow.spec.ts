@@ -1221,6 +1221,80 @@ describe("layoutFlowSections", () => {
     ]);
   });
 
+  it("keeps different horizontal margins on the same physical page after a continuous break", () => {
+    const pageBox = {
+      pageWidthPx: 400,
+      pageHeightPx: 200,
+      contentTopPx: 20,
+      contentHeightPx: 160,
+    };
+    const run = layoutFlowSections(
+      [
+        {
+          blocks: [para(1)],
+          opts: { ...pageBox, contentLeftPx: 50, contentWidthPx: 300 },
+        },
+        {
+          type: "continuous",
+          blocks: [para(1), { kind: "pageBreak" }, para(1)],
+          opts: { ...pageBox, contentLeftPx: 90, contentWidthPx: 220 },
+        },
+      ],
+      measurer,
+    );
+
+    expect(run.sectionOfPage).toEqual([0, 1]);
+    expect(run.pages[0]?.items.map(({ block, yPx }) => [block.kind, yPx])).toEqual([
+      ["paragraph", 0],
+      ["paragraph", 20],
+      ["pageBreak", 40],
+    ]);
+    expect(run.pages[0]?.segments).toMatchObject([
+      { section: 0, startItem: 0, endItemExclusive: 1 },
+      { section: 1, startItem: 1, endItemExclusive: 3, contentLeftPx: 90, contentWidthPx: 220 },
+    ]);
+    expect(run.pages[1]?.segments).toMatchObject([
+      { section: 1, startItem: 0, endItemExclusive: 1 },
+    ]);
+  });
+
+  it("uses physical page parity for a continuous section with mirrored margins", () => {
+    const pageBox = {
+      pageWidthPx: 400,
+      pageHeightPx: 200,
+      contentTopPx: 20,
+      contentHeightPx: 160,
+      mirrorMargins: true,
+    };
+    const run = layoutFlowSections(
+      [
+        {
+          blocks: [para(1), { kind: "pageBreak" }, para(1)],
+          opts: { ...pageBox, contentLeftPx: 45, contentWidthPx: 300 },
+        },
+        {
+          type: "continuous",
+          blocks: [para(1)],
+          opts: { ...pageBox, contentLeftPx: 75, contentWidthPx: 220 },
+        },
+        {
+          type: "continuous",
+          blocks: [para(1)],
+          opts: { ...pageBox, contentLeftPx: 105, contentWidthPx: 240 },
+        },
+      ],
+      measurer,
+    );
+
+    expect(run.sectionOfPage).toEqual([0, 0]);
+    expect(run.pages[1]?.segments).toMatchObject([
+      { section: 0 },
+      { section: 1, contentLeftPx: 105, contentWidthPx: 220 },
+      { section: 2, contentWidthPx: 240 },
+    ]);
+    expect(run.pages[1]?.segments?.[2]?.contentLeftPx).toBeUndefined();
+  });
+
   it("shares a continuous page with a footnote-bearing section", () => {
     const footnote = (id: number, ordinal: number): LayoutParagraph => ({
       kind: "paragraph",

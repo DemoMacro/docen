@@ -13,7 +13,7 @@ import type {
   LaidOutFootnoteArea,
   LaidOutStackItem,
 } from "@docen/layout";
-import { columnBoxesOf } from "@docen/layout";
+import { columnBoxesOf, flowBoxForSegment } from "@docen/layout";
 import { Group, Line, Rect, Text, type IGroup } from "leafer-ui";
 
 import type { PaintColumn, PaintContext } from "./paint/context";
@@ -50,11 +50,13 @@ export function paintScene(
       bottomPx: 0,
       startItem: 0,
       endItemExclusive: items.length,
+      columns: ctx.columns,
     },
   ];
   for (const segment of sceneSegments) {
     const segmentCtx: PaintContext = {
       ...ictx,
+      flow: flowBoxForSegment(ctx.flow, segment),
       columns: segment.columns,
     };
     for (const item of items.slice(segment.startItem, segment.endItemExclusive)) {
@@ -157,13 +159,14 @@ export function paintColumnSeparators(
   segments?: readonly FlowPageSegment[],
 ): void {
   const paintSegment = (segment?: FlowPageSegment): void => {
-    const cols = segment?.columns ?? ctx.columns;
+    const cols = segment ? segment.columns : ctx.columns;
     if (!cols?.separate || cols.count < 2) return;
-    const boxes = columnBoxesOf(ctx.flow.contentWidthPx, cols);
-    const top = ctx.flow.contentTopPx + (segment?.topPx ?? 0);
-    const bottom = ctx.flow.contentTopPx + (segment ? segment.bottomPx : ctx.flow.contentHeightPx);
+    const flow = flowBoxForSegment(ctx.flow, segment);
+    const boxes = columnBoxesOf(flow.contentWidthPx, cols);
+    const top = flow.contentTopPx + (segment?.topPx ?? 0);
+    const bottom = flow.contentTopPx + (segment ? segment.bottomPx : flow.contentHeightPx);
     for (let i = 0; i < boxes.length - 1; i++) {
-      const x = ctx.flow.contentLeftPx + boxes[i]!.xPx + boxes[i]!.widthPx + cols.spacePx / 2;
+      const x = flow.contentLeftPx + boxes[i]!.xPx + boxes[i]!.widthPx + cols.spacePx / 2;
       tree.add(
         new Line({
           points: [x, top, x, bottom],
@@ -194,16 +197,13 @@ export function paintLineNumbers(tree: IGroup, ctx: PaintContext): void {
   const ln = ctx.lineNumbers;
   if (!ln || ln.marks.length === 0) return;
   const widest = Math.max(...ln.marks.map((m) => m.sizePx));
-  const boxWidth = String(ln.marks[ln.marks.length - 1]!.num).length * widest * 0.62;
-  const { distancePx } = ln.config;
-  const labelX =
-    distancePx != null
-      ? ctx.flow.contentLeftPx - distancePx - boxWidth
-      : Math.max(0, ctx.flow.contentLeftPx - 12 - boxWidth);
+  const boxWidth = Math.max(...ln.marks.map((m) => String(m.num).length)) * widest * 0.62;
   for (const mark of ln.marks) {
+    const left = mark.contentLeftPx ?? ctx.flow.contentLeftPx;
+    const distance = mark.distancePx === undefined ? ln.config.distancePx : mark.distancePx;
     tree.add(
       new Text({
-        x: labelX,
+        x: distance == null ? Math.max(0, left - 12 - boxWidth) : left - distance - boxWidth,
         y: ctx.flow.contentTopPx + mark.yPx,
         width: boxWidth,
         height: mark.sizePx * 1.4,

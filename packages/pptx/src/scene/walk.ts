@@ -2,6 +2,7 @@
 // group chains recurse through their chOff/chExt affine map, every other
 // child dispatches to its member domain.
 
+import { SCHEME_SLOTS, type ThemeColors } from "@docen/core/geometry";
 import { resolveChartColors } from "@docen/core/paint";
 import type { LayoutDrawingMember } from "@docen/layout";
 import { EMU_PER_PX } from "@docen/layout";
@@ -14,7 +15,6 @@ import { mediaMember } from "./media";
 import { pictureMember } from "./pictures";
 import { shapeMembers } from "./shapes";
 import { smartArtMember } from "./smartart";
-import { SCHEME_SLOTS, type ThemeColors } from "./table-style";
 import { resizeTableGrid, tableMember } from "./tables";
 import type { TextFieldContext } from "./text";
 
@@ -177,7 +177,9 @@ export function childMembers(
         );
       }
     } else if ("smartart" in child) {
-      out.push(smartArtMember(child.smartart, t, cp, childContext.themeColors));
+      out.push(
+        smartArtMember(child.smartart, t, cp, childContext.themeColors, childContext.formatScheme),
+      );
     } else if ("video" in child) {
       out.push(mediaMember("video", child.video, t, cp));
     } else if ("audio" in child) {
@@ -186,6 +188,10 @@ export function childMembers(
       out.push(tableMember(child.table, t, cp, childContext));
     } else if ("chart" in child) {
       const c = child.chart;
+      const themeColors = chartThemeColorsOf(
+        childContext.themeColors,
+        c.themeOverride?.options.colorScheme,
+      );
       out.push({
         kind: "chart",
         x: t.sx * emuOf(c.x) + t.dx,
@@ -193,12 +199,20 @@ export function childMembers(
         width: t.sx * emuOf(c.width),
         height: t.sy * emuOf(c.height),
         ...(cp ? { childPath: cp } : {}),
+        ...(themeColors
+          ? {
+              accents: [
+                themeColors.accent1,
+                themeColors.accent2,
+                themeColors.accent3,
+                themeColors.accent4,
+                themeColors.accent5,
+                themeColors.accent6,
+              ],
+            }
+          : {}),
         chart: resolveChartColors(c, {
-          ...childContext,
-          themeColors: chartThemeColorsOf(
-            childContext.themeColors,
-            c.themeOverride?.options.colorScheme,
-          ),
+          themeColors,
           colorMapping: c.colorMappingOverride ?? childContext.colorMapping,
         }),
       });

@@ -21,6 +21,7 @@ import {
   pictureAdjustOf,
   projectDrawing,
   projectVmlInline,
+  isSmartArt,
   smartArtMemberOf,
 } from "./drawing";
 import { isRecord, measureEmu, num, str, unescapeXml, type Rec } from "./guards";
@@ -564,28 +565,25 @@ export function projectRuns(
           });
         }
       }
-      if (isRecord(child.smartArt) && !isRecord(child.smartArt.floating)) {
+      if (isSmartArt(child.smartArt) && !child.smartArt.floating) {
         const smartArt = child.smartArt;
-        const transformation = isRecord(smartArt.transformation) ? smartArt.transformation : {};
+        const { transformation } = smartArt;
         const width = measureEmu(transformation.width);
         const height = measureEmu(transformation.height);
         if (width != null && height != null && width > 0 && height > 0) {
           const widthPx = emuToPx(width);
           const heightPx = emuToPx(height);
-          const member = smartArtMemberOf(smartArt, widthPx, heightPx);
-          if (member) {
-            out.push({
-              kind: "picture",
-              widthPx,
-              heightPx,
-              members: [member],
-              ...(typeof transformation.rotation === "number" && transformation.rotation
-                ? { rotation: transformation.rotation }
-                : {}),
-              ...(transformation.flipHorizontal === true ? { flipH: true } : {}),
-              ...(transformation.flipVertical === true ? { flipV: true } : {}),
-            });
-          }
+          out.push({
+            kind: "picture",
+            widthPx,
+            heightPx,
+            members: [smartArtMemberOf(smartArt, widthPx, heightPx, ctx)],
+            ...(typeof transformation.rotation === "number" && transformation.rotation
+              ? { rotation: transformation.rotation }
+              : {}),
+            ...(transformation.flipHorizontal === true ? { flipH: true } : {}),
+            ...(transformation.flipVertical === true ? { flipV: true } : {}),
+          });
         }
       }
       if (isRecord(child.pict)) {

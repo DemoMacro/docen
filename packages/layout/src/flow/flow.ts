@@ -25,6 +25,7 @@ import {
   type LayoutDrawing,
   type LayoutFloatZone,
   type ProjectedColumns,
+  type ProjectedFlowBox,
   type ProjectedPageNumbering,
   wrapEffectOf,
   type WrapPageGeometry,
@@ -72,10 +73,25 @@ export interface FlowPage {
 export interface FlowPageSegment {
   section: number;
   columns?: ProjectedColumns;
+  /** Page-local horizontal margins and width when the band differs from the page owner. */
+  contentLeftPx?: number;
+  contentWidthPx?: number;
   topPx: number;
   bottomPx: number;
   startItem: number;
   endItemExclusive: number;
+}
+
+export function flowBoxForSegment(
+  flow: ProjectedFlowBox,
+  segment?: FlowPageSegment,
+): ProjectedFlowBox {
+  if (segment?.contentLeftPx == null && segment?.contentWidthPx == null) return flow;
+  return {
+    ...flow,
+    contentLeftPx: segment.contentLeftPx ?? flow.contentLeftPx,
+    contentWidthPx: segment.contentWidthPx ?? flow.contentWidthPx,
+  };
 }
 
 /** Furniture-driven body insets for one page slot (px, measured from the
@@ -260,9 +276,8 @@ export function computePageNumberOffsets(
 
 /** Lay a multi-section document into one continuous page list. Each section
  *  starts on a fresh page (OOXML's nextPage section break) except "continuous"
- *  ones, which merge onto the previous section's flow (Word: content keeps
- *  flowing on the same page; the previous section's page geometry rules —
- *  mixed page sizes or column counts degrade to the previous section's).
+ *  ones, which can share a physical page while keeping their own horizontal
+ *  margins and columns when the paper and vertical margins agree.
  *  `pageOffset` threads each section's starting global page number so the
  *  odd/even inset slot follows the physical page across section boundaries. */
 export function layoutFlowSections(
@@ -304,7 +319,9 @@ export function* layoutSectionsIncremental(
     const sharesColumns =
       section.type === "nextColumn" &&
       previousPage != null &&
-      sameContinuousPageBox(previousSection?.opts ?? section.opts, section.opts) &&
+      sameContinuousPage(previousSection?.opts ?? section.opts, section.opts) &&
+      previousSection?.opts.contentWidthPx === section.opts.contentWidthPx &&
+      previousSection?.opts.contentLeftPx === section.opts.contentLeftPx &&
       JSON.stringify(columnsGeometry(previousSection?.opts.columns)) ===
         JSON.stringify(columnsGeometry(section.opts.columns));
     const effectiveSection: FlowSection = sharesColumns
@@ -323,16 +340,24 @@ export function* layoutSectionsIncremental(
     const nextSection = sections[sectionIndex + 1];
     const sharesPageWithContinuousNeighbor =
       (effectiveSection.type === "continuous" &&
-        sameContinuousPageBox(previousOptions, effectiveSection.opts)) ||
+        sameContinuousPage(previousOptions, effectiveSection.opts)) ||
       (nextSection?.type === "continuous" &&
-        sameContinuousPageBox(effectiveSection.opts, nextSection.opts));
+        sameContinuousPage(effectiveSection.opts, nextSection.opts));
+    const physicalPageIndex = shared ? pageOffset - 1 : pageOffset;
     const opts: FlowOptions = {
       ...effectiveSection.opts,
       ...(effectiveSection.opts.verticalAlign === "both" && sharesPageWithContinuousNeighbor
         ? { verticalAlign: "top" }
         : {}),
-      pageOffset,
+      pageOffset: physicalPageIndex,
       ...(startYPx == null ? {} : { startYPx }),
+    };
+    const pageOwnerIndex = previousPage?.segments?.[0]?.section ?? sectionIndex - 1;
+    const pageOwner = sections[pageOwnerIndex]?.opts;
+    const segment = {
+      section: sectionIndex,
+      ...(section.opts.columns ? { columns: section.opts.columns } : {}),
+      ...(shared && pageOwner ? segmentMargins(pageOwner, opts, physicalPageIndex) : {}),
     };
     const flow = new Flow(opts, measurer);
     let firstSharedPage = shared;
@@ -340,7 +365,7 @@ export function* layoutSectionsIncremental(
       flow.push(block);
       for (const page of flow.takeSealed()) {
         if (firstSharedPage) {
-          appendSegment(previousPage!, page, sectionIndex, section.opts.columns, startYPx ?? 0);
+          appendSegment(previousPage!, page, segment, startYPx ?? 0);
           firstSharedPage = false;
         } else {
           firstSharedPage = false;
@@ -354,7 +379,7 @@ export function* layoutSectionsIncremental(
     flow.finish();
     for (const page of flow.takeSealed()) {
       if (firstSharedPage) {
-        appendSegment(previousPage!, page, sectionIndex, section.opts.columns, startYPx ?? 0);
+        appendSegment(previousPage!, page, segment, startYPx ?? 0);
         firstSharedPage = false;
       } else {
         firstSharedPage = false;
@@ -367,15 +392,30 @@ export function* layoutSectionsIncremental(
   }
 }
 
-function sameContinuousPageBox(left: FlowOptions, right: FlowOptions): boolean {
+function sameContinuousPage(left: FlowOptions, right: FlowOptions): boolean {
   return (
-    left.contentWidthPx === right.contentWidthPx &&
     left.contentHeightPx === right.contentHeightPx &&
     left.pageWidthPx === right.pageWidthPx &&
     left.pageHeightPx === right.pageHeightPx &&
-    left.contentLeftPx === right.contentLeftPx &&
     left.contentTopPx === right.contentTopPx
   );
+}
+
+function contentLeftOnPage(options: FlowOptions, pageIndex: number): number {
+  const left = options.contentLeftPx ?? 0;
+  return options.mirrorMargins && pageIndex % 2 === 1 && options.pageWidthPx != null
+    ? options.pageWidthPx - left - options.contentWidthPx
+    : left;
+}
+
+function segmentMargins(owner: FlowOptions, section: FlowOptions, pageIndex: number) {
+  const contentLeftPx = contentLeftOnPage(section, pageIndex);
+  return {
+    ...(contentLeftPx !== contentLeftOnPage(owner, pageIndex) ? { contentLeftPx } : {}),
+    ...(owner.contentWidthPx !== section.contentWidthPx
+      ? { contentWidthPx: section.contentWidthPx }
+      : {}),
+  };
 }
 
 function canShareContinuousPage(
@@ -383,7 +423,7 @@ function canShareContinuousPage(
   section: FlowSection,
   previousOptions: FlowOptions,
 ): page is FlowPage {
-  if (!page || !sameContinuousPageBox(previousOptions, section.opts)) return false;
+  if (!page || !sameContinuousPage(previousOptions, section.opts)) return false;
   if (page.footnotes) return false;
   if (page.items.some((item) => hasLaidDrawings(item.block))) return false;
   if (section.blocks.some(hasSourceDrawings)) return false;
@@ -428,8 +468,7 @@ function hasSourceDrawings(block: LayoutBlock): boolean {
 function appendSegment(
   target: FlowPage,
   source: FlowPage,
-  section: number,
-  columns: ProjectedColumns | undefined,
+  segment: Pick<FlowPageSegment, "section" | "columns" | "contentLeftPx" | "contentWidthPx">,
   topPx: number,
 ): void {
   const startItem = target.items.length;
@@ -441,8 +480,7 @@ function appendSegment(
   target.segments = [
     ...(target.segments ?? []),
     {
-      section,
-      ...(columns ? { columns } : {}),
+      ...segment,
       topPx,
       bottomPx: bottom,
       startItem,
@@ -637,15 +675,13 @@ class Flow {
       return undefined;
     }
     const globalIndex = this.pageIndex + (this.opts.pageOffset ?? 0);
-    const mirroredLeft = this.opts.pageWidthPx - contentLeftPx - this.opts.contentWidthPx;
-    const mirrored = this.opts.mirrorMargins === true && globalIndex % 2 === 1;
     return {
       flowZeroPx: 0,
       contentHeightPx: this.opts.contentHeightPx,
       contentWidthPx: this.opts.contentWidthPx,
       pageWidthPx: this.opts.pageWidthPx,
       pageHeightPx,
-      contentLeftPx: mirrored ? mirroredLeft : contentLeftPx,
+      contentLeftPx: contentLeftOnPage(this.opts, globalIndex),
       contentTopPx,
       columnLeftPx: this.col.xPx,
     };

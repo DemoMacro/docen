@@ -42,8 +42,12 @@ export type LayoutDrawingFill =
 export interface LayoutSmartArtNode {
   text?: string;
   children?: readonly LayoutSmartArtNode[];
+  role?: "assistant";
+  branch?: "left" | "right" | "hanging" | "standard" | "initial";
   /** Resolved node fill from the data model or color definition. */
   fill?: string;
+  /** Front-facing inset bevel width and depth in pixels. */
+  bevel?: { width: number; depth: number };
 }
 
 /** One member's outline stroke (a:ln): width px + hex color plus the line-
@@ -181,6 +185,7 @@ export type LayoutDrawingMember =
        *  the renderer's chart painter consumes it directly; the engine never
        *  reads beyond the box. */
       chart: unknown;
+      accents?: readonly (string | undefined)[];
     }
   | {
       kind: "chartEx";
@@ -229,20 +234,24 @@ export type LayoutDrawingMember =
       /** The parsed SmartArt node tree — the fallback paints its labels and
        *  shape hierarchy, not the full PowerPoint layout engine. */
       nodes: readonly LayoutSmartArtNode[];
-      /** Authoritative rendered shape cache (dsp:drawing), when the source
-       *  package preserved it. Coordinates are SmartArt-frame-local px. */
+      /** Diagram shapes in frame-local pixels, from the saved drawing or a supported layout. */
       drawingShapes?: readonly {
         x: number;
         y: number;
         width: number;
         height: number;
         text: string;
-        fill?: string;
+        fill?: LayoutDrawingFill | null;
+        shadow?: LayoutDrawingShadow;
         textColor?: string;
-        lineColor?: string;
+        lineColor?: string | null;
         lineWidth?: number;
         preset?: string;
+        adjustmentValues?: readonly { name: string; formula: string }[];
         fontSize?: number;
+        textAlign?: "left" | "right";
+        rotation?: number;
+        textRotation?: number;
       }[];
     }
   | {

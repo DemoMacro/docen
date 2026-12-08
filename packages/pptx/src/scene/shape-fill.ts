@@ -1,14 +1,12 @@
 /** Office fill options → the renderer-native paint carried by drawing
  *  members: solid hex, Leafer gradients, or repeatable/stretched images. */
 
-import { outlineOf } from "@docen/core/geometry";
+import { outlineOf, projectGradient, type ThemeColors } from "@docen/core/geometry";
 import { transformColor } from "@docen/core/paint";
 import type { LayoutDrawingFill, LayoutDrawingLine } from "@docen/layout";
 import type {
   ColorTransformOptions,
   FillOptions,
-  GradientFillOptions,
-  GradientStopOptions,
   OutlineFillProperties,
   OutlineOptions,
   SolidFillOptions,
@@ -19,7 +17,6 @@ import type { ShapeOptions } from "@office-open/pptx";
 import { tilePaintOf } from "./blip-tile";
 import { patternTileSrcOf } from "./pattern-background";
 import { pictureSrcOf } from "./pictures";
-import type { ThemeColors } from "./table-style";
 
 interface FillContext {
   themeColors?: ThemeColors;
@@ -88,54 +85,6 @@ function colorPaintOf(
   return `rgba(${(raw >> 16) & 255}, ${(raw >> 8) & 255}, ${raw & 255}, ${alpha})`;
 }
 
-/** A gradient stop position as integer percent (50 or "50%" → 50). */
-export function gradientStopPositionOf(position: GradientStopOptions["position"]): number {
-  return typeof position === "string" ? Number.parseFloat(position) : position;
-}
-
-function gradientPaintOf(
-  fill: Extract<FillOptions, { type: "gradient" }>,
-  width: number,
-  height: number,
-  context: FillContext,
-): LayoutDrawingFill | undefined {
-  const shorthand = "options" in fill ? undefined : fill;
-  const options: GradientFillOptions = "options" in fill ? fill.options : fill;
-  const stops = (options.stops ?? [])
-    .map((stop) => ({
-      offset: gradientStopPositionOf(stop.position) / 100,
-      color: colorPaintOf(stop.color, context),
-    }))
-    .filter((stop): stop is { offset: number; color: string } => stop.color != null);
-  if (stops.length < 2) return undefined;
-  const shade = options.shade;
-  const shadeAngle = shade && "angle" in shade ? shade.angle : undefined;
-  const path = shorthand?.path ?? (shade && "path" in shade ? shade.path : undefined);
-  const angle = shorthand?.angle ?? shadeAngle;
-  if (path) {
-    return {
-      type: "radial",
-      from: { x: width / 2, y: height / 2 },
-      to: { x: width / 2, y: height },
-      stops,
-    };
-  }
-  const theta = ((angle ?? 0) * Math.PI) / 180;
-  const length = width * Math.abs(Math.cos(theta)) + height * Math.abs(Math.sin(theta));
-  return {
-    type: "linear",
-    from: {
-      x: width / 2 - (Math.cos(theta) * length) / 2,
-      y: height / 2 - (Math.sin(theta) * length) / 2,
-    },
-    to: {
-      x: width / 2 + (Math.cos(theta) * length) / 2,
-      y: height / 2 + (Math.sin(theta) * length) / 2,
-    },
-    stops,
-  };
-}
-
 /** Merge a style-matrix line reference under an explicit outline: the shape's
  * a:ln children win, while a width omitted by a:ln still comes from the theme
  * line style (PowerPoint's default stroke width). */
@@ -169,7 +118,9 @@ export function shapeFillOf(
       ...(alpha != null && alpha < 1 ? { opacity: alpha } : {}),
     };
   }
-  if (fill.type === "gradient") return { fill: gradientPaintOf(fill, width, height, context) };
+  if (fill.type === "gradient") {
+    return { fill: projectGradient(fill, width, height, (color) => colorPaintOf(color, context)) };
+  }
   if (fill.type === "blip") {
     const url = pictureSrcOf(fill.data, fill.imageType);
     if (!url) return {};

@@ -262,6 +262,21 @@ export function presetShapePaths(
     }));
 }
 
+export function presetShapeLayers(
+  preset: string,
+  width: number,
+  height: number,
+  adjustmentValues?: readonly GeometryGuide[],
+): { d: string; fill: PresetShapePathDef["fill"]; stroke: boolean }[] | undefined {
+  const guides = presetGuides(preset, width, height, adjustmentValues);
+  if (!guides) return undefined;
+  return PRESET_SHAPE_DEFS[preset].paths.map((path) => ({
+    d: pathData(path, guides, width, height),
+    fill: path.fill,
+    stroke: path.stroke,
+  }));
+}
+
 /** The preset's text rectangle (the ECMA-376 `rect` guides) — where the shape
  *  stacks its text, in box coordinates. */
 export interface PresetShapeTextRect {

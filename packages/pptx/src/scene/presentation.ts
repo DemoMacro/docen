@@ -5,7 +5,13 @@
 // styles resolve through table-style.ts (tblPr flags, the themed default
 // family, tblStyleLst entries); media members carry playable browser URLs.
 
-import { measureEmu, solidFillOf } from "@docen/core/geometry";
+import {
+  gradientStopPositionOf,
+  measureEmu,
+  SCHEME_SLOTS,
+  solidFillOf,
+  type ThemeColors,
+} from "@docen/core/geometry";
 import { transformColor, type ResolvedColor } from "@docen/core/paint";
 import { browserFontMetrics, emuToPx } from "@docen/layout";
 import { toUint8Array } from "@office-open/core";
@@ -44,8 +50,7 @@ import { controlMembers } from "./controls";
 import { IDENTITY } from "./geometry";
 import { patternBackgroundOf } from "./pattern-background";
 import { pictureBulletDimensionsOf, pictureSrcOf } from "./pictures";
-import { gradientStopPositionOf } from "./shape-fill";
-import { regionsOf, SCHEME_SLOTS, type ThemeColors } from "./table-style";
+import { regionsOf } from "./table-style";
 import type { PictureBulletSource, ThemeFonts } from "./text";
 import { childMembers, type ProjectedSlideMember } from "./walk";
 
@@ -137,6 +142,7 @@ export type { ProjectedSlideMember };
  * fill style list, and the token → slot color map (the master's clrMap). */
 interface ThemeContext {
   themeColors?: ThemeColors;
+  formatScheme?: FormatSchemeOptions;
   themeFonts?: ThemeFonts;
   tableStyles?: Record<string, ReturnType<typeof regionsOf>>;
   fillStyles: FillOptions[];
@@ -182,6 +188,7 @@ function tableContextOf(
   const colorMapping = applyColorMappingOverride(masterColorMapping, layout?.colorMappingOverride);
   return {
     themeColors,
+    formatScheme,
     themeFonts,
     tableStyles,
     fillStyles: formatScheme?.fillStyles ?? [],
@@ -373,7 +380,7 @@ function inheritedSlideChildrenOf(
   };
 }
 
-/** Resolve a slide shape's missing geometry from its layout placeholder.
+/** Resolve a slide child’s missing geometry from its layout placeholder.
  * Office resolves the layout → master placeholder chain for position,
  * shape facets, text defaults and `sz="0"`. */
 function inheritPlaceholderGeometry(
@@ -386,35 +393,61 @@ function inheritPlaceholderGeometry(
   const layout = preferredLayoutOf(slide, owner) ?? owner?.layouts?.[0];
   const layoutShapes = new Map<number, ShapeOptions>();
   for (const child of layout?.children ?? []) {
-    if ("shape" in child && child.shape.placeholderIndex != null)
-      layoutShapes.set(child.shape.placeholderIndex, child.shape);
+    if ("shape" in child && placeholderTypeOf(child.shape) !== undefined)
+      layoutShapes.set(child.shape.placeholderIndex ?? 0, child.shape);
   }
 
   const projectChild = (child: SlideChild): SlideChild => {
-    const shape = "shape" in child ? child.shape : undefined;
-    const template =
-      shape?.placeholderIndex == null ? undefined : layoutShapes.get(shape.placeholderIndex);
-    const placeholderType =
-      shape?.placeholder ?? placeholderTypeOf(template) ?? placeholderTypeOf(shape);
-    if (!shape || placeholderType === undefined || placeholderType === true) return child;
+    if (!("shape" in child) && !("picture" in child)) return child;
+    const source = "shape" in child ? child.shape : child.picture;
+    const sourceType = placeholderTypeOf(source);
+    if (sourceType === undefined) return child;
 
-    const token = placeholderTypeTokenOf(placeholderType);
+    const index = source.placeholderIndex ?? 0;
+    const template = layoutShapes.get(index);
+    const templateType = placeholderTypeOf(template) ?? sourceType;
+    const token = placeholderTypeTokenOf(templateType);
     const definition = layout?.placeholders?.[PLACEHOLDER_TYPE_TO_KEY[token]!];
     const useLayout =
-      !template || definition === false || definition?.placeholderIndex === shape.placeholderIndex;
-    const resolved = resolvePlaceholder(token, useLayout ? layout : undefined, owner);
-    const next: ShapeOptions = {
-      ...shape,
-      ...(resolved.hidden || template?.hidden ? { hidden: true } : {}),
-    };
+      !template || definition === false || (definition?.placeholderIndex ?? 0) === index;
+    const baseToken = masterPlaceholderTokenOf(token);
+    const masterToken =
+      owner?.placeholders?.[PLACEHOLDER_TYPE_TO_KEY[token]!] !== undefined ? token : baseToken;
+    const masterPlaceholder = resolvePlaceholder(masterToken, undefined, owner);
+    const layoutPlaceholder = resolvePlaceholder(token, useLayout ? layout : undefined, undefined);
+    const visibility =
+      masterPlaceholder.hidden || layoutPlaceholder.hidden || template?.hidden
+        ? { hidden: true }
+        : undefined;
+    const position: Pick<ShapeOptions, "x" | "y" | "width" | "height"> = {};
+    for (const field of ["x", "y", "width", "height"] as const) {
+      if (source[field] !== undefined) continue;
+      const inherited =
+        template?.[field] ??
+        layoutPlaceholder.position?.[field] ??
+        masterPlaceholder.position?.[field];
+      if (inherited !== undefined) position[field] = inherited;
+    }
+
+    if ("picture" in child) {
+      return { ...child, picture: { ...child.picture, ...position, ...visibility } };
+    }
+    const { shape } = child;
+    const placeholderType =
+      typeof shape.placeholder === "string" ? shape.placeholder : templateType;
+    const next: ShapeOptions = { ...shape, ...position, ...visibility };
+    const inheritedFacets =
+      masterPlaceholder.facets || layoutPlaceholder.facets
+        ? { ...masterPlaceholder.facets, ...layoutPlaceholder.facets }
+        : undefined;
     const facets = template
       ? {
-          ...resolved.facets,
+          ...inheritedFacets,
           ...template.properties,
-          style: template.style ?? resolved.facets?.style,
-          textBody: template.textBody ?? resolved.facets?.textBody,
+          style: template.style ?? inheritedFacets?.style,
+          textBody: template.textBody ?? inheritedFacets?.textBody,
         }
-      : resolved.facets;
+      : inheritedFacets;
     if (facets) {
       next.properties = {
         ...(facets.geometry ? { geometry: facets.geometry } : {}),
@@ -429,12 +462,11 @@ function inheritPlaceholderGeometry(
       if (shape.style === undefined && facets.style) next.style = facets.style;
     }
 
-    for (const field of ["x", "y", "width", "height"] as const) {
-      const inherited = template?.[field] ?? resolved.position?.[field];
-      if (next[field] === undefined && inherited !== undefined) next[field] = inherited;
-    }
     if (shape.textBody) {
-      const inheritedStyles = placeholderTextStylesOf(placeholderType, context);
+      const inheritedStyles = placeholderTextStylesOf(
+        baseToken === "body" ? "body" : placeholderType,
+        context,
+      );
       const templateBody = facets?.textBody;
       const furniture =
         placeholderType === "date" ||
@@ -468,7 +500,7 @@ function inheritPlaceholderGeometry(
     }
 
     if (
-      !resolved.hidden &&
+      !next.hidden &&
       (next.x === undefined ||
         next.y === undefined ||
         next.width === undefined ||
@@ -578,8 +610,11 @@ function preferredLayoutOf(
   );
 }
 
-function placeholderTypeOf(shape: ShapeOptions | undefined) {
-  return shape?.placeholder ?? (shape?.placeholderIndex != null ? "object" : undefined);
+function placeholderTypeOf(
+  source: Pick<ShapeOptions, "placeholder" | "placeholderIndex"> | undefined,
+) {
+  if (typeof source?.placeholder === "string") return source.placeholder;
+  return source?.placeholder === true || source?.placeholderIndex != null ? "object" : undefined;
 }
 
 function placeholderTypeTokenOf(placeholderType: string) {
@@ -606,6 +641,24 @@ function placeholderTypeTokenOf(placeholderType: string) {
       return "pic";
     default:
       return placeholderType;
+  }
+}
+
+function masterPlaceholderTokenOf(layoutToken: string): string {
+  switch (layoutToken) {
+    case "ctrTitle":
+      return "title";
+    case "obj":
+    case "subTitle":
+    case "chart":
+    case "tbl":
+    case "dgm":
+    case "media":
+    case "clipArt":
+    case "pic":
+      return "body";
+    default:
+      return layoutToken;
   }
 }
 

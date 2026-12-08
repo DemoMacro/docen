@@ -8,4 +8,14 @@
  */
 
 export * from "./drawing-props";
-export * from "./preset-shape";
+export { gradientStopPositionOf, projectGradient } from "./gradient";
+export {
+  arcToSegments,
+  presetShapePaths,
+  presetShapeTextRect,
+  type ArcSegment,
+  type PresetShapeOutline,
+  type PresetShapeTextRect,
+} from "./preset-shape";
+export * from "./smartart";
+export * from "./theme-colors";

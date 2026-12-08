@@ -44,6 +44,9 @@ importers:
       '@office-open/core':
         specifier: 0.15.3
         version: 0.15.3
+      '@office-open/xml':
+        specifier: 0.15.3
+        version: 0.15.3
       leafer-ui:
         specifier: 2.3.2
         version: 2.3.2

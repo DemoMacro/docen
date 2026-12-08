@@ -161,6 +161,8 @@ export interface LineNumberMark {
   yPx: number;
   num: number;
   sizePx: number;
+  contentLeftPx?: number;
+  distancePx?: number | null;
 }
 
 /** The paint context for one page — the stage context plus the page's own

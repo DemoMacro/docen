@@ -603,6 +603,7 @@ describe("shapes", () => {
     expect(slides[0]!.members).toHaveLength(1);
     const member = slides[0]!.members[0]!;
     if (member.kind !== "chart") throw new Error("expected a chart member");
+    expect(member.accents?.[0]).toBe("FF0000");
     const chart = member.chart as {
       shapeProperties?: { outline?: { color?: string } };
     };
@@ -669,6 +670,58 @@ describe("shapes", () => {
     expect(members.every((m) => m.kind === "path")).toBe(true);
     expect(members.every((m) => m.x === 0 && m.width === 100 && m.height === 100)).toBe(true);
     expect(members.some((m) => m.kind === "path" && m.fill === "FF0000")).toBe(true);
+  });
+
+  it("scales font size and relative spacing while preserving fixed line spacing", () => {
+    const { slides } = project({
+      slides: [
+        {
+          children: [
+            {
+              shape: {
+                x: 0,
+                y: 0,
+                width: 1905000,
+                height: 952500,
+                textBody: {
+                  bodyProperties: { normAutofit: { fontScale: 80000, lnSpcReduction: 25000 } },
+                  paragraphs: [
+                    {
+                      properties: { lineSpacingPoints: 30 },
+                      children: [{ text: "Fit", size: 30 }],
+                    },
+                    { properties: { defaultRunProperties: { size: 30 } }, children: ["Default"] },
+                    {
+                      properties: { lineSpacingPercent: 110 },
+                      children: [{ text: "Relative", size: 30 }],
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const member = slides[0]?.members[0];
+    if (member?.kind !== "textBox") throw new Error("expected a text box member");
+    expect(member.blocks).toMatchObject([
+      {
+        inline: [{ text: "Fit", style: { sizePx: 32 } }],
+        spacing: { lineHeight: { rule: "exact", px: 40 } },
+      },
+      { inline: [{ text: "Default", style: { sizePx: 32 } }] },
+      {
+        inline: [{ text: "Relative", style: { sizePx: 32 } }],
+        spacing: { lineHeight: { rule: "exact", px: expect.closeTo(32.64, 4) } },
+      },
+    ]);
+    const second = member.blocks[1];
+    expect(second?.kind === "paragraph" && second.spacing?.lineHeight).toMatchObject({
+      rule: "exact",
+      px: expect.closeTo(28.8),
+    });
   });
 
   it("inherits missing placeholder geometry from the matching layout", () => {
@@ -875,6 +928,64 @@ describe("shapes", () => {
     expect(slides[0]?.members).toMatchObject([
       { x: 200, width: 100 },
       { x: 100, width: 100 },
+    ]);
+  });
+
+  it("inherits an untyped layout content placeholder from the master body", () => {
+    const child = { shape: { placeholderIndex: 1, textBody: { text: "Content" } } };
+    const { slides } = project({
+      masters: [
+        {
+          name: "Deck",
+          placeholders: {
+            body: { x: 952500, y: 1905000, width: 4762500, height: 2857500 },
+          },
+          layouts: [{ layoutId: 1, children: [{ shape: { placeholderIndex: 1 } }] }],
+        },
+      ],
+      slides: [{ master: "Deck", layout: "layout:1", children: [child] }],
+    });
+
+    expect(slides[0]?.members).toMatchObject([
+      { kind: "textBox", x: 100, y: 200, width: 500, height: 300 },
+    ]);
+    expect(child.shape).not.toHaveProperty("width");
+  });
+
+  it("matches an omitted slide placeholder index to the default layout slot", () => {
+    const { slides } = project({
+      masters: [
+        {
+          name: "Deck",
+          layouts: [
+            {
+              layoutId: 1,
+              children: [
+                {
+                  shape: {
+                    placeholder: "title",
+                    x: 95250,
+                    y: 190500,
+                    width: 4762500,
+                    height: 952500,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      slides: [
+        {
+          master: "Deck",
+          layout: "layout:1",
+          children: [{ shape: { placeholder: true, textBody: { text: "Title" } } }],
+        },
+      ],
+    });
+
+    expect(slides[0]?.members).toMatchObject([
+      { kind: "textBox", x: 10, y: 20, width: 500, height: 100 },
     ]);
   });
 
@@ -2009,6 +2120,80 @@ describe("shape fills", () => {
 });
 
 describe("pictures and background", () => {
+  it("projects a parsed picture placeholder at its layout position without changing its crop", async () => {
+    const bytes = await generatePresentation(
+      {
+        masters: [
+          {
+            name: "Deck",
+            layouts: [
+              {
+                name: "Picture slide",
+                children: [
+                  {
+                    shape: {
+                      placeholder: "picture",
+                      placeholderIndex: 2,
+                      x: 0,
+                      y: 0,
+                      width: 9525,
+                      height: 9525,
+                    },
+                  },
+                  {
+                    shape: {
+                      placeholder: "picture",
+                      placeholderIndex: 3,
+                      x: 952500,
+                      y: 1905000,
+                      width: 3810000,
+                      height: 1905000,
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        slides: [
+          {
+            master: "Deck",
+            layout: "Picture slide",
+            children: [
+              {
+                picture: {
+                  type: "png",
+                  data: png,
+                  placeholder: "picture",
+                  placeholderIndex: 3,
+                  sourceRectangle: { left: 25 },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      { type: "uint8array" },
+    );
+    const parsed = await parsePresentation(bytes);
+    const { slides } = project(parsed);
+
+    expect(slides[0]?.members).toMatchObject([
+      {
+        kind: "picture",
+        x: 100,
+        y: 200,
+        width: 400,
+        height: 200,
+        src: pngSrc,
+        crop: { left: 0.25 },
+      },
+    ]);
+    const child = parsed.slides?.[0]?.children?.[0];
+    expect(child).toMatchObject({ picture: { placeholderIndex: 3 } });
+    expect(child).not.toHaveProperty("picture.width");
+  });
+
   it("projects a picture with src, crop and flips", () => {
     const { slides } = project({
       slides: [

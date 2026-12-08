@@ -671,6 +671,152 @@ describe("projectDocument style cascade", () => {
     ]);
   });
 
+  it("projects Word SmartArt from its data model and cached drawing", () => {
+    const drawing = new TextEncoder().encode(`
+      <diagram:drawing xmlns:diagram="http://schemas.microsoft.com/office/drawing/2008/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+        <diagram:spTree><diagram:sp>
+          <diagram:spPr><a:xfrm rot="5400000"><a:off x="19050" y="28575"/><a:ext cx="381000" cy="190500"/></a:xfrm>
+            <a:prstGeom prst="rightArrow"><a:avLst><a:gd name="adj1" fmla="val 25000"/></a:avLst></a:prstGeom>
+            <a:solidFill><a:srgbClr val="FF0000"><a:tint val="40000"/><a:alpha val="50000"/></a:srgbClr></a:solidFill>
+            <a:ln><a:noFill/></a:ln>
+          </diagram:spPr>
+          <diagram:style><a:fontRef idx="minor"><a:srgbClr val="123456"/></a:fontRef></diagram:style>
+          <diagram:txBody><a:p><a:r><a:t>First</a:t></a:r><a:br/><a:r><a:t>Second</a:t></a:r></a:p>
+            <a:p><a:r><a:t>Third</a:t></a:r></a:p>
+          </diagram:txBody>
+        </diagram:sp></diagram:spTree>
+      </diagram:drawing>`);
+    const diagram = {
+      nodes: [],
+      layout: "urn:example/layout/hierarchy1#1",
+      transformation: { width: 914400, height: 457200 },
+      dataModel: {
+        points: [
+          { modelId: "parent", text: "Parent" },
+          { modelId: "child", text: "Child" },
+        ],
+        connections: [{ modelId: "edge", sourceId: "parent", destinationId: "child" }],
+      },
+    };
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [{ smartArt: diagram }, { smartArt: { ...diagram, raw: { drawing } } }],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const pictures = paragraph.inline.filter((item) => item.kind === "picture");
+    expect(pictures[0]?.members).toMatchObject([
+      {
+        kind: "smartArt",
+        layout: "hierarchy1",
+        width: 96,
+        height: 48,
+        nodes: [{ text: "Parent", children: [{ text: "Child" }] }],
+      },
+    ]);
+    expect(pictures[1]?.members).toMatchObject([
+      {
+        kind: "smartArt",
+        drawingShapes: [
+          {
+            x: 2,
+            y: 3,
+            width: 40,
+            height: 20,
+            rotation: 90,
+            preset: "rightArrow",
+            adjustmentValues: [{ name: "adj1", formula: "val 25000" }],
+            fill: "FFCBCB80",
+            lineColor: null,
+            text: "First\nSecond\nThird",
+            textColor: "123456",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("lays out uncached radial SmartArt from its nested points and indexed colors", () => {
+    const { blocks } = oneSection(
+      doc([
+        {
+          paragraph: {
+            children: [
+              {
+                smartArt: {
+                  nodes: [],
+                  layout: "radial5",
+                  transformation: { width: 1905000, height: 1905000 },
+                  color: {
+                    styleLabels: [
+                      {
+                        name: "satellite",
+                        fillColorList: {
+                          meth: "span",
+                          hueDir: "counterClockwise",
+                          colors: [{ value: "FF0000" }, { value: "00FF00" }],
+                        },
+                      },
+                    ],
+                  },
+                  dataModel: {
+                    points: [
+                      { modelId: "center", text: "" },
+                      ...["North", "East", "West"].flatMap((text, index) => [
+                        { modelId: text, text },
+                        {
+                          modelId: `${text}-pres`,
+                          type: "pres" as const,
+                          propertySet: {
+                            presentationAssociationId: text,
+                            presentationStyleLabel: "satellite",
+                            presentationStyleIndex: index,
+                            presentationStyleCount: 3,
+                          },
+                        },
+                      ]),
+                    ],
+                    connections: ["North", "East", "West"].map((destinationId, sourceOrder) => ({
+                      modelId: `edge-${sourceOrder}`,
+                      sourceId: "center",
+                      destinationId,
+                      sourceOrder,
+                    })),
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    );
+    const paragraph = blocks[0];
+    if (paragraph?.kind !== "paragraph") throw new Error("expected paragraph");
+    const picture = paragraph.inline.find((item) => item.kind === "picture");
+    const diagram = picture?.members?.find((item) => item.kind === "smartArt");
+    const shapes = diagram?.drawingShapes ?? [];
+    expect(shapes.slice(0, 3).map(({ preset, rotation }) => ({ preset, rotation }))).toEqual([
+      { preset: "rightArrow", rotation: -90 },
+      { preset: "rightArrow", rotation: 30 },
+      { preset: "rightArrow", rotation: 150 },
+    ]);
+    expect(shapes.slice(3).map(({ preset, text, fill }) => ({ preset, text, fill }))).toEqual([
+      { preset: "ellipse", text: "", fill: "FF0000" },
+      { preset: "ellipse", text: "North", fill: "FF0000" },
+      { preset: "ellipse", text: "East", fill: "FFFF00" },
+      { preset: "ellipse", text: "West", fill: "00FF00" },
+    ]);
+    const [center, north, east, west] = shapes.slice(3);
+    expect(north!.x + north!.width / 2).toBeCloseTo(center!.x + center!.width / 2);
+    expect(north!.y + north!.height).toBeLessThan(center!.y);
+    expect(west!.x + west!.width).toBeLessThan(east!.x);
+  });
+
   it("projects canvas background and whole formatting around its children", () => {
     const { blocks } = oneSection(
       doc([

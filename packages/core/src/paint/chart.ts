@@ -1,13 +1,15 @@
 import type { LayoutDrawingMember } from "@docen/layout";
+import type { View3DOptions } from "@office-open/core/chart";
 import { Ellipse, Group, Path as LeaferPath, Rect, Text, type IGroup } from "leafer-ui";
 
+import { cuboidFaces, projectChartVolume, type PlotPoint } from "./chart-projection";
+import { transformColor } from "./color-transform";
 import type { ChartHitContext, ChartPartHit, ChartPartShape } from "./context";
 
 // ── chart member painter ──
 //
 // Draws a `kind: "chart"` member from its verbatim ChartSpaceOptions payload
-// (the office-open core chart model, consumed structurally — this package
-// holds no office-open types). Word's default look is the target: an Office
+// (the office-open core chart model, consumed structurally). Word's default look is the target: an Office
 // accent palette for series, gray axis text, hairline gridlines, a centered
 // title band and a legend strip outside the plot.
 
@@ -109,14 +111,14 @@ const LABEL_PX = 12;
 const TITLE_PX = 18;
 
 /** Series fill: the explicit solid fill wins; otherwise the accent cycle. */
-function seriesFillOf(series: Rec, index: number): string {
+function seriesFillOf(series: Rec, fallback: string): string {
   const sp = isRecord(series.shapeProperties) ? series.shapeProperties : undefined;
   const fill = sp?.fill;
   if (isRecord(fill) && fill.type === "solid") {
     const color = isRecord(fill.color) ? (str(fill.color.hex) ?? fill.color) : str(fill.color);
     if (typeof color === "string") return color.replace("#", "").toUpperCase();
   }
-  return ACCENTS[index % ACCENTS.length]!;
+  return fallback;
 }
 
 /** Any explicit series fill suppresses Office's varied single-series bars. */
@@ -146,8 +148,8 @@ function strokePxOf(series: Rec): number {
  *  native linear gradient, or the Office accent cycle. */
 function chartFillOf(
   series: Rec,
-  index: number,
-  point = index,
+  fallback: string,
+  point: number,
   width = 1,
   height = 1,
 ): string | Record<string, unknown> {
@@ -196,17 +198,7 @@ function chartFillOf(
       };
     }
   }
-  if (isVariedBarChartModel(series, index)) return ACCENTS[point % ACCENTS.length]!;
-  return ACCENTS[index % ACCENTS.length]!;
-}
-
-function isVariedBarChartModel(series: Rec, index: number): boolean {
-  return (
-    index === 0 &&
-    Array.isArray(series.values) &&
-    series.values.length > 1 &&
-    hasExplicitFill(series) === false
-  );
+  return fallback;
 }
 
 /** Office varies a one-series bar's points through the accent palette, so its
@@ -214,6 +206,7 @@ function isVariedBarChartModel(series: Rec, index: number): boolean {
 function isVariedBarChart(model: ChartModel): boolean {
   return (
     (model.type === "bar" || model.type === "column") &&
+    model.varyColors !== false &&
     model.series.length === 1 &&
     model.categories.length > 1 &&
     !hasExplicitFill(model.series[0]!)
@@ -254,9 +247,18 @@ interface ChartModel {
   legendSizePx?: number;
   /** The verbatim axis records; dual value axes resolve combo scales. */
   axes: Rec[];
+  accents: readonly string[];
+  varyColors?: boolean;
+  barView?: View3DOptions;
+  gapDepth?: number;
+  axisLabelSizePx?: number;
 }
 
-function readModel(chart: Rec): ChartModel | undefined {
+function accentOf(model: ChartModel, index: number): string {
+  return model.accents[index % model.accents.length]!;
+}
+
+function readModel(chart: Rec, accents?: readonly (string | undefined)[]): ChartModel | undefined {
   const type = str(chart.type);
   if (!type) return undefined;
   const series: Rec[] = Array.isArray(chart.series) ? chart.series.filter(isRecord) : [];
@@ -316,13 +318,19 @@ function readModel(chart: Rec): ChartModel | undefined {
         chart.legendTextProperties !== undefined ||
         chart.legendEntries !== undefined;
   const chartTitle = isRecord(chart.title) ? chart.title : undefined;
+  const perspectiveBar =
+    chart.threeD === true &&
+    (type === "column" || type === "bar") &&
+    (chart.shape === undefined || chart.shape === "box");
+  const view = isRecord(chart.view3D) ? chart.view3D : undefined;
+  const axisLabelSizePx = perspectiveBar ? richTextSizePx(chart.textProperties) : undefined;
   const titleSizePx = richTextSizePx(chartTitle?.textProperties);
-  const legendSizePx = richTextSizePx(chart.legendTextProperties);
+  const legendSizePx = richTextSizePx(chart.legendTextProperties) ?? axisLabelSizePx;
   return {
     type,
     categories,
     series,
-    grouping: str(chart.grouping) ?? "clustered",
+    grouping: str(chart.grouping) ?? (perspectiveBar ? "standard" : "clustered"),
     markers: chart.markers === true,
     title:
       typeof chart.title === "string" && chart.title
@@ -345,6 +353,22 @@ function readModel(chart: Rec): ChartModel | undefined {
     secondaryGroups,
     dataLabels: isRecord(chart.dataLabels) ? chart.dataLabels : undefined,
     axes,
+    accents: accents ? ACCENTS.map((color, index) => accents[index] ?? color) : ACCENTS,
+    varyColors: typeof chart.varyColors === "boolean" ? chart.varyColors : undefined,
+    ...(perspectiveBar
+      ? {
+          barView: {
+            rotX: num(view?.rotX),
+            rotY: num(view?.rotY),
+            perspective: num(view?.perspective),
+            depthPercent: num(view?.depthPercent),
+            hPercent: num(view?.hPercent),
+            rAngAx: view?.rAngAx === true,
+          },
+          gapDepth: num(chart.gapDepth),
+          axisLabelSizePx,
+        }
+      : {}),
   };
 }
 
@@ -368,13 +392,17 @@ function numericValues(values: readonly (number | undefined)[]): number[] {
 
 /** Nice axis bounds: a 1/2/5×10^k step covering [min, max], zero-based unless
  *  the data is entirely off zero (Word keeps a zero baseline when it can). */
-function niceBounds(min: number, max: number): { min: number; max: number; step: number } {
+function niceBounds(
+  min: number,
+  max: number,
+  divisions?: number,
+): { min: number; max: number; step: number } {
   if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) {
     return { min: min === max ? min - 1 : min, max: max === min ? max + 1 : max, step: 1 };
   }
   // Office gives short auto axes more divisions: a 0…4 column chart becomes
   // 0, .5, … 4.5 rather than collapsing to whole-number ticks.
-  const raw = (max - min) / (max - min <= 12 ? 10 : 5);
+  const raw = (max - min) / (divisions ?? (max - min <= 12 ? 10 : 5));
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const relative = raw / mag;
   const step =
@@ -385,7 +413,7 @@ function niceBounds(min: number, max: number): { min: number; max: number; step:
   const maxSpan = max - Math.floor(max) === 0 ? max + 1 : max;
   // An automatic scale leaves room above the largest positive value before
   // rounding to the major unit; 4981 → 6000 and 5673 → 7000.
-  const headroom = max > 0 ? max * 1.1 : maxSpan;
+  const headroom = divisions ? max : max > 0 ? max * 1.1 : maxSpan;
   let hi = Math.ceil(headroom / step) * step;
   if (min >= 0 && lo > 0) lo = 0;
   if (max <= 0 && hi < 0) hi = 0;
@@ -407,6 +435,7 @@ function label(
   align: "center" | "left" | "right",
   maxWidth?: number,
   color: string = AXIS_TEXT,
+  singleLine = false,
 ): void {
   if (!text) return;
   // A center-anchored label with no box would leave x at the glyph center.
@@ -432,6 +461,7 @@ function label(
       ...(color === AXIS_TEXT ? {} : { fill: color }),
       textAlign: align,
       verticalAlign: "middle",
+      ...(singleLine ? { textWrap: "none" } : {}),
       ...(maxWidth == null
         ? naturalWidth == null
           ? {}
@@ -457,8 +487,9 @@ function legendWidthOf(model: ChartModel): number {
           ),
         ),
       ];
-  const textWidth = Math.max(0, ...names.map((name) => measureLabelWidth(name, LABEL_PX - 1)));
-  return Math.min(96, Math.max(40, textWidth + 28));
+  const size = model.barView ? (model.legendSizePx ?? LABEL_PX - 1) : LABEL_PX - 1;
+  const textWidth = Math.max(0, ...names.map((name) => measureLabelWidth(name, size)));
+  return Math.min(model.barView ? Math.max(96, size * 6) : 96, Math.max(40, textWidth + 28));
 }
 
 /** The painted width of a label, for centering a legend row — the hidden
@@ -602,14 +633,26 @@ function axisById(model: ChartModel, id: unknown): Rec | undefined {
   return model.axes.find((axis) => num(axis.id) === num(id));
 }
 
+function tickLabelInterval(axis: Rec | undefined): number {
+  return Math.max(1, Math.trunc(num(axis?.tickLabelSkip) ?? 1));
+}
+
+function categoryLabelsOnFarSide(
+  categoryAxis: Rec | undefined,
+  valueAxis: Rec | undefined,
+): boolean {
+  const reversed = fieldOf(valueAxis?.scaling, "orientation") === "descending";
+  return categoryAxis?.tickLabelPosition === "high" ? !reversed : reversed;
+}
+
 /** Explicit axis bounds honor the declared major unit; auto axes use the
  *  painter's 1/2/5 covering scale. */
-function valueBoundsOf(values: (number | undefined)[], axis: Rec | undefined) {
+function valueBoundsOf(values: (number | undefined)[], axis: Rec | undefined, divisions?: number) {
   const numbers = numericValues(values);
   const unit = num(axis?.majorUnit);
   let bounds =
     !unit || unit <= 0
-      ? niceBounds(Math.min(0, ...numbers), Math.max(0, ...numbers))
+      ? niceBounds(Math.min(0, ...numbers), Math.max(0, ...numbers), divisions)
       : (() => {
           const min = Math.min(0, ...numbers);
           const max = Math.max(0, ...numbers);
@@ -705,6 +748,8 @@ function paintValueChart(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: E
       axis.delete !== true &&
       (axis.position === "left" || axis.position === "bottom"),
   );
+  const categoryAxis = model.axes.find((axis) => axis.kind === "category" || axis.kind === "date");
+  const categoryLabelInterval = tickLabelInterval(categoryAxis);
   const valueLabelX = plot.axisLabelX ?? plot.x - 6;
   const valueTickX = plot.axisTickX ?? plot.x - 4;
   let bounds: { min: number; max: number; step: number };
@@ -792,6 +837,7 @@ function paintValueChart(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: E
         AXIS_LINE,
       );
     }
+    if (c % categoryLabelInterval !== 0) continue;
     const text = model.categories[c] ?? String(c + 1);
     if (horizontal) {
       const y = plot.y + (c + 0.5) * band;
@@ -807,11 +853,12 @@ function paintValueChart(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: E
   // OOXML's gapWidth reserves space between category clusters; Excel spreads
   // each cluster across the remainder instead of padding every bar separately.
   const slot = band / (stacked ? 1 : model.series.length + model.gapWidth / 100);
+  const varyColors = isVariedBarChart(model);
   model.series.forEach((series, si) => {
     const vals = all[si]!;
-    const fill = seriesFillOf(series, si);
+    const fill = seriesFillOf(series, accentOf(model, si));
     const pointFill = (point: number, width = 1, height = 1): string | Record<string, unknown> =>
-      chartFillOf(series, si, point, width, height);
+      chartFillOf(series, accentOf(model, varyColors ? point : si), point, width, height);
     const isLine = model.type === "line";
     const isArea = model.type === "area";
     const lineColor = isLine ? strokeColorOf(series, si) : fill;
@@ -985,13 +1032,266 @@ function paintValueChart(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: E
   });
 }
 
+function paintBar3D(
+  tree: IGroup,
+  model: ChartModel,
+  plot: PlotBox,
+  view: View3DOptions,
+  reg?: ElementReg,
+): void {
+  if (plot.width <= 0 || plot.height <= 0) return;
+  const horizontal = model.type === "bar";
+  const seriesAxis = model.axes.find((axis) => axis.kind === "series");
+  const valueAxis = model.axes.find((axis) => axis.kind === "value");
+  const categoryAxis = model.axes.find((axis) => axis.kind === "category" || axis.kind === "date");
+  const seriesDepth = model.grouping === "standard";
+  const percentStack = model.grouping === "percentStacked";
+  const stacked = model.grouping === "stacked" || percentStack;
+  const all = model.series.map(valuesOf);
+  const catCount = Math.max(model.categories.length, ...all.map((series) => series.length), 1);
+  const bars: { series: number; category: number; value: number; start: number; end: number }[] =
+    [];
+  for (let category = 0; category < catCount; category++) {
+    const values = all.map((series) => series[category]);
+    let positive = 0;
+    let negative = 0;
+    const total = percentStack
+      ? values.reduce<number>((sum, value) => sum + Math.abs(value ?? 0), 0)
+      : 1;
+    for (const [series, value] of values.entries()) {
+      if (value === undefined || value === 0) continue;
+      const start = value > 0 ? positive : negative;
+      const end = start + value / total;
+      bars.push({ series, category, value, start, end });
+      if (stacked && value > 0) positive = end;
+      if (stacked && value < 0) negative = end;
+    }
+  }
+  const majorUnit = num(valueAxis?.majorUnit);
+  const categoryLength = horizontal ? plot.height : plot.width;
+  const valueLength = horizontal ? plot.width : plot.height;
+  const divisions = Math.max(2, Math.min(10, Math.floor(valueLength / (axisSize(valueAxis) * 3))));
+  const bounds = percentStack
+    ? declaredBounds(
+        {
+          min: bars.some((bar) => bar.end < 0) ? -1 : 0,
+          max: bars.length > 0 && bars.every((bar) => bar.end < 0) ? 0 : 1,
+          step: majorUnit && majorUnit > 0 ? majorUnit : 0.2,
+        },
+        valueAxis,
+      )
+    : valueBoundsOf(
+        bars.map((bar) => bar.end),
+        valueAxis,
+        divisions,
+      );
+  const categoryBand = categoryLength / catCount;
+  const depthBands = seriesDepth ? all.length : 1;
+  const depth = (categoryBand * depthBands * (view.depthPercent ?? 100)) / 200;
+  const project = projectChartVolume({ ...plot, depth }, view);
+  const valueReversed = fieldOf(valueAxis?.scaling, "orientation") === "descending";
+  const categoryReversed = fieldOf(categoryAxis?.scaling, "orientation") === "descending";
+  const seriesReversed = fieldOf(seriesAxis?.scaling, "orientation") === "descending";
+  function world(category: number, value: number, z: number): PlotPoint {
+    const cat = categoryReversed ? categoryLength - category : category;
+    const fraction = (value - bounds.min) / (bounds.max - bounds.min);
+    const pos = valueLength * (valueReversed ? 1 - fraction : fraction);
+    return horizontal ? [pos, cat, z] : [cat, valueLength - pos, z];
+  }
+  function screen(category: number, value: number, z: number) {
+    return project(world(category, value, z));
+  }
+  function line(
+    from: ReturnType<typeof screen>,
+    to: ReturnType<typeof screen>,
+    color: string,
+  ): void {
+    segment(tree, from.x, from.y, to.x, to.y, color);
+  }
+  function axisSize(axis: Rec | undefined): number {
+    return richTextSizePx(axis?.textProperties) ?? model.axisLabelSizePx ?? LABEL_PX - 1;
+  }
+
+  const zero = Math.min(bounds.max, Math.max(bounds.min, 0));
+  let categoryCrossing = zero;
+  if (valueAxis?.crosses === "min") categoryCrossing = bounds.min;
+  else if (valueAxis?.crosses === "max") categoryCrossing = bounds.max;
+  else {
+    const crossesAt = num(valueAxis?.crossesAt);
+    if (crossesAt !== undefined) {
+      categoryCrossing = Math.min(bounds.max, Math.max(bounds.min, crossesAt));
+    }
+  }
+  if (valueAxis?.delete !== true) {
+    const step = Math.max(bounds.step, (bounds.max - bounds.min) / 1000);
+    const count = Math.floor((bounds.max - bounds.min) / step + 1e-9);
+    for (let index = 0; index <= count; index++) {
+      const value = bounds.min + index * step;
+      const front = screen(0, value, 0);
+      const back = screen(0, value, depth);
+      if (model.gridlines) {
+        line(front, back, GRID_LINE);
+        line(back, screen(categoryLength, value, depth), GRID_LINE);
+      }
+      if (valueAxis?.tickLabelPosition !== "none") {
+        const format = formatOf(valueAxis?.numberFormat) ?? (percentStack ? "0%" : undefined);
+        const text = formatChartValue(value, format);
+        const size = axisSize(valueAxis);
+        label(
+          tree,
+          text,
+          front.x - (horizontal ? 0 : 6),
+          front.y - (horizontal ? 6 : 0),
+          size,
+          horizontal ? "center" : "right",
+          horizontal ? undefined : measureLabelWidth(text, size),
+          undefined,
+          true,
+        );
+      }
+    }
+  }
+  if (categoryAxis?.delete !== true) {
+    line(screen(0, categoryCrossing, 0), screen(categoryLength, categoryCrossing, 0), AXIS_LINE);
+  }
+  line(screen(categoryLength, zero, 0), screen(categoryLength, zero, depth), AXIS_LINE);
+  if (categoryAxis?.delete !== true && categoryAxis?.tickLabelPosition !== "none") {
+    const interval = tickLabelInterval(categoryAxis);
+    const position = categoryAxis?.tickLabelPosition;
+    let labelValue = categoryCrossing;
+    if (position === "low") labelValue = bounds.min;
+    if (position === "high") labelValue = bounds.max;
+    const farSide = categoryLabelsOnFarSide(categoryAxis, valueAxis);
+    for (let category = 0; category < catCount; category += interval) {
+      const at = screen((category + 0.5) * categoryBand, labelValue, 0);
+      const text = model.categories[category] ?? String(category + 1);
+      const size = axisSize(categoryAxis);
+      label(
+        tree,
+        text,
+        at.x + (horizontal ? (farSide ? 6 : -6) : 0),
+        at.y + (horizontal ? 0 : size * (farSide ? -0.6 : 0.6)),
+        size,
+        horizontal ? (farSide ? "left" : "right") : "center",
+        horizontal && !farSide ? measureLabelWidth(text, size) : undefined,
+        undefined,
+        true,
+      );
+    }
+  }
+  const depthBand = depth / depthBands;
+  const depthSize = depthBand / (1 + (model.gapDepth ?? 150) / 100);
+  function lane(series: number): number {
+    if (!seriesDepth) return 0;
+    return seriesReversed ? all.length - 1 - series : series;
+  }
+  if (
+    seriesDepth &&
+    seriesAxis &&
+    seriesAxis.delete !== true &&
+    seriesAxis.tickLabelPosition !== "none"
+  ) {
+    const interval = tickLabelInterval(seriesAxis);
+    for (const [index, series] of model.series.entries()) {
+      if (index % interval !== 0) continue;
+      const at = screen(categoryLength, zero, (lane(index) + 0.5) * depthBand);
+      label(
+        tree,
+        chartText(series.name) ?? `Series ${index + 1}`,
+        at.x + 4,
+        at.y,
+        axisSize(seriesAxis),
+        "left",
+      );
+    }
+  }
+
+  const clusterSize = seriesDepth || stacked ? 1 : all.length;
+  const barWidth = categoryBand / (clusterSize + model.gapWidth / 100);
+  const labels: { x: number; y: number; text: string; color?: string }[] = [];
+  const varyColors = isVariedBarChart(model);
+  const faces = bars.flatMap(({ series, category, value, start, end }) => {
+    const shift = clusterSize > 1 ? (series - (clusterSize - 1) / 2) * barWidth : 0;
+    const center = (category + 0.5) * categoryBand + shift;
+    const z = (lane(series) + 0.5) * depthBand;
+    const first = world(
+      center - barWidth / 2,
+      Math.max(bounds.min, Math.min(start, bounds.max)),
+      z - depthSize / 2,
+    );
+    const last = world(
+      center + barWidth / 2,
+      Math.max(bounds.min, Math.min(end, bounds.max)),
+      z + depthSize / 2,
+    );
+    const min: PlotPoint = [Math.min(first[0], last[0]), Math.min(first[1], last[1]), first[2]];
+    const max: PlotPoint = [Math.max(first[0], last[0]), Math.max(first[1], last[1]), last[2]];
+    if (max[0] === min[0] || max[1] === min[1]) return [];
+    const source = model.series[series]!;
+    const paint = chartFillOf(
+      source,
+      accentOf(model, varyColors ? category : series),
+      category,
+      max[0] - min[0],
+      max[1] - min[1],
+    );
+    if (showsValueLabels(source, model.dataLabels)) {
+      const settings = pointLabelOf(source, category, model.dataLabels);
+      if (!settings.deleted) {
+        const at = screen(
+          center,
+          Math.max(bounds.min, Math.min(end, bounds.max)),
+          z - depthSize / 2,
+        );
+        labels.push({
+          x: at.x,
+          y: at.y - 8,
+          text: settings.custom ?? formatChartValue(value, settings.format),
+          color: settings.color,
+        });
+      }
+    }
+    return cuboidFaces(project, min, max).map((face) => ({ ...face, series, category, paint }));
+  });
+  for (const { points, shade, series, category, paint } of faces.sort(
+    (a, b) => b.depth - a.depth,
+  )) {
+    let fill = paint;
+    if (typeof paint === "string" && /^[\dA-F]{6}$/i.test(paint)) {
+      const transforms = shade > 0 ? { tint: shade } : { shade: 100 + shade };
+      fill = `#${transformColor(paint, transforms).color}`;
+    }
+    tree.add(
+      new LeaferPath({ path: `M ${points.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`, fill }),
+    );
+    if (!reg) continue;
+    const xs = points.map(([x]) => x);
+    const ys = points.map(([, y]) => y);
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    reg(
+      { series, point: category, shape: { kind: "poly", closed: true, pts: points } },
+      left,
+      top,
+      Math.max(...xs) - left,
+      Math.max(...ys) - top,
+    );
+  }
+  for (const entry of labels)
+    label(tree, entry.text, entry.x, entry.y, LABEL_PX - 1, "center", undefined, entry.color);
+}
+
 // ── pie / doughnut ──
 
 function paintPie(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: ElementReg): void {
   const series = model.series[0];
   if (!series) return;
   const piePaintOf = (point: number): string | Record<string, unknown> => {
-    const paint = chartFillOf(series, 0, point);
+    const paint = chartFillOf(
+      series,
+      accentOf(model, model.varyColors === false ? 0 : point),
+      point,
+    );
     return typeof paint === "string" ? `#${paint}` : paint;
   };
   const vals = valuesOf(series);
@@ -1113,7 +1413,7 @@ function paintScatter(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: Elem
   const py = (v: number) => plot.y + plot.height - ((v - by.min) / (by.max - by.min)) * plot.height;
   xyGrid(tree, bx, by, plot, px, py);
   model.series.forEach((series, si) => {
-    const fill = seriesFillOf(series, si);
+    const fill = seriesFillOf(series, accentOf(model, si));
     const pair = pairs[si];
     if (!pair) return;
     pair.x.forEach((xv, pi) => {
@@ -1205,7 +1505,7 @@ function paintRadar(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: Elemen
     if (!vals) return;
     const pts = Array.from({ length: catCount }, (_, c) => pointAt(c, vals[c] ?? bounds.min));
     const d = `M ${pts.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`;
-    const fill = seriesFillOf(series, si);
+    const fill = seriesFillOf(series, accentOf(model, si));
     if (model.radarStyle === "filled") {
       tree.add(new LeaferPath({ path: d, fill: `#${fill}`, opacity: 0.55 }));
     } else {
@@ -1249,7 +1549,7 @@ function paintBubble(tree: IGroup, model: ChartModel, plot: PlotBox, reg?: Eleme
     if (p.x.length === 0) p.x = p.y.map((_, c) => c);
     const raw = chartValuesOf(s.bubbleSize);
     const sizes = p.y.map((_, c) => raw[c] ?? 1);
-    return { p, sizes, fill: seriesFillOf(s, si) };
+    return { p, sizes, fill: seriesFillOf(s, accentOf(model, si)) };
   });
   const pts = series.flatMap((s) => s.p.x.map((x, c) => ({ x, y: s.p.y[c], s: s.sizes[c] })));
   const valid = pts.filter((point) => point.x != null && point.y != null);
@@ -1511,8 +1811,14 @@ function paintLegend(
                 {
                   name,
                   fill: model.series[0]
-                    ? chartFillOf(model.series[0]!, 0, i, 10, 10)
-                    : ACCENTS[i % ACCENTS.length]!,
+                    ? chartFillOf(
+                        model.series[0]!,
+                        accentOf(model, pie && model.varyColors === false ? 0 : i),
+                        i,
+                        10,
+                        10,
+                      )
+                    : accentOf(model, i),
                   line: false,
                   series: 0,
                   point: i,
@@ -1522,7 +1828,7 @@ function paintLegend(
       : [
           ...model.series.map((series, si) => ({
             name: chartText(series.name) ?? `系列${si + 1}`,
-            fill: chartFillOf(series, si, si, 10, 10),
+            fill: chartFillOf(series, accentOf(model, si), si, 10, 10),
             line: model.type === "line",
             series: si,
           })),
@@ -1538,27 +1844,41 @@ function paintLegend(
           ),
         ];
   if (vertical) {
-    const width = Math.min(box.width, 96);
+    const size = model.barView ? (model.legendSizePx ?? LABEL_PX - 1) : LABEL_PX - 1;
+    const width = model.barView ? box.width : Math.min(box.width, 96);
+    const rowHeight = model.barView ? Math.max(20, size * 1.55) : 20;
+    const swatch = model.barView ? Math.max(10, size * 0.55) : 10;
     const x = model.legendPosition === "left" ? box.x : box.x + box.width - width;
     // Word centers the legend block vertically against the plot area.
-    const top = box.y + Math.max(0, (box.height - entries.length * 20) / 2);
+    const top = box.y + Math.max(0, (box.height - entries.length * rowHeight) / 2);
     entries.forEach((entry, i) => {
-      const y = top + i * 20;
+      const y = top + i * rowHeight;
+      const center = y + rowHeight / 2;
       if (entry.line) {
         if (typeof entry.fill !== "string") return;
-        segment(tree, x + 1, y + 10, x + 9, y + 10, `#${entry.fill}`, 2);
+        segment(tree, x + 1, center, x + 9, center, `#${entry.fill}`, 2);
       } else {
         tree.add(
           new Rect({
             x,
-            y: y + 5,
-            width: 10,
-            height: 10,
+            y: center - swatch / 2,
+            width: swatch,
+            height: swatch,
             fill: typeof entry.fill === "string" ? `#${entry.fill}` : entry.fill,
           }),
         );
       }
-      label(tree, entry.name, x + 14, y + 10, LABEL_PX - 1, "left", width - 14);
+      label(
+        tree,
+        entry.name,
+        x + swatch + 4,
+        center,
+        size,
+        "left",
+        width - swatch - 4,
+        undefined,
+        model.barView !== undefined,
+      );
       reg?.(
         {
           series: entry.series,
@@ -1568,7 +1888,7 @@ function paintLegend(
         x,
         y,
         width,
-        20,
+        rowHeight,
       );
     });
     return;
@@ -1633,7 +1953,7 @@ export function paintChartMember(
   m: Extract<LayoutDrawingMember, { kind: "chart" }>,
   hits?: ChartHitContext,
 ): void {
-  const model = isRecord(m.chart) ? readModel(m.chart) : undefined;
+  const model = isRecord(m.chart) ? readModel(m.chart, m.accents) : undefined;
   if (!model || model.series.length === 0) {
     // No model — the honest empty frame the picture branch paints.
     tree.add(
@@ -1769,6 +2089,44 @@ export function paintChartMember(
     plot.axisLabelX = 4;
     plot.axisTickX = 40;
   }
+  if (model.barView) {
+    const axisSize = model.axisLabelSizePx ?? LABEL_PX - 1;
+    const vertical = model.type === "column";
+    const categoryAxis = model.axes.find(
+      (axis) => axis.kind === "category" || axis.kind === "date",
+    );
+    const valueAxis = model.axes.find((axis) => axis.kind === "value");
+    const farSide = !vertical && categoryLabelsOnFarSide(categoryAxis, valueAxis);
+    const categorySize = richTextSizePx(categoryAxis?.textProperties) ?? axisSize;
+    const categoryLabelWidth =
+      vertical || categoryAxis?.delete === true || categoryAxis?.tickLabelPosition === "none"
+        ? 0
+        : Math.max(
+            0,
+            ...model.categories.map((category, index) =>
+              measureLabelWidth(category ?? String(index + 1), categorySize),
+            ),
+          );
+    const seriesLabelWidth =
+      model.grouping === "standard" &&
+      model.axes.some(
+        (axis) =>
+          axis.kind === "series" && axis.delete !== true && axis.tickLabelPosition !== "none",
+      )
+        ? Math.max(
+            0,
+            ...model.series.map((series) =>
+              measureLabelWidth(chartText(series.name) ?? "", axisSize),
+            ),
+          )
+        : 0;
+    const left = vertical ? axisSize * 1.7 : (farSide ? 0 : categoryLabelWidth) + 10;
+    const right = Math.max(seriesLabelWidth + axisSize, farSide ? categoryLabelWidth + 10 : 0);
+    plot.x = left + (model.legendPosition === "left" ? legendSize.w : 0);
+    plot.width = m.width - legendSize.w - left - right;
+    plot.y = top + axisSize + (model.legendPosition === "top" ? legendSize.h : 0);
+    plot.height = m.height - top - legendSize.h - axisSize * 2.5;
+  }
   if (model.title) {
     const titlePx = model.titleSizePx ?? TITLE_PX;
     label(
@@ -1781,6 +2139,10 @@ export function paintChartMember(
     );
   }
   if (legendBox) paintLegend(chart, model, legendBox, reg, powerPointChart);
+  if (model.barView) {
+    paintBar3D(chart, model, plot, model.barView, reg);
+    return;
+  }
   switch (model.type) {
     case "column":
     case "bar":

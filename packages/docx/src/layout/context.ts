@@ -1,4 +1,5 @@
 import type { ProjectedFlowBox } from "@docen/layout";
+import type { FormatSchemeOptions } from "@office-open/core/theme";
 import type { StylesOptions } from "@office-open/docx";
 
 import type { ThemeColors, ThemeFonts } from "../extensions/utils";
@@ -34,6 +35,7 @@ export interface ProjectContext {
   themeFonts?: ThemeFonts;
   /** Parsed theme colors for w:*theme color references; absent for legacy docs. */
   themeColors?: ThemeColors;
+  formatScheme?: FormatSchemeOptions;
   /** Live list counters per numbering reference (level → count), advanced in
    *  document order as numbered paragraphs project. */
   listCounters: Map<string, number[]>;

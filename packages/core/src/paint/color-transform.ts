@@ -84,6 +84,32 @@ function hexOf([red, green, blue]: Rgb): string {
     .toUpperCase();
 }
 
+export function interpolateHsl(from: string, to: string, fraction: number): string {
+  if (fraction <= 0) return from;
+  if (fraction >= 1) return to;
+  const [fromHue, fromSaturation, fromLightness] = rgbToHsl(parseHex(from));
+  const [toHue, toSaturation, toLightness] = rgbToHsl(parseHex(to));
+  const start = fromSaturation === 0 ? toHue : fromHue;
+  const end = toSaturation === 0 ? fromHue : toHue;
+  return hexOf(
+    hslToRgb([
+      start + (end - start) * fraction,
+      fromSaturation + (toSaturation - fromSaturation) * fraction,
+      fromLightness + (toLightness - fromLightness) * fraction,
+    ]),
+  );
+}
+
+export function blendRgb(from: string, to: string, fraction: number): string {
+  const [red, green, blue] = parseHex(from);
+  const [targetRed, targetGreen, targetBlue] = parseHex(to);
+  return hexOf([
+    red + (targetRed - red) * fraction,
+    green + (targetGreen - green) * fraction,
+    blue + (targetBlue - blue) * fraction,
+  ]);
+}
+
 function withRgb(rgb: Rgb, transform: (rgb: Rgb) => Rgb): Rgb {
   return transform(rgb);
 }

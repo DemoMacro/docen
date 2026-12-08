@@ -1,6 +1,7 @@
 // Shape text projection: a bodyPr's paragraphs as the layout paragraphs the
 // painter stacks, with Word-compatible run/paragraph defaults.
 
+import type { ThemeColors } from "@docen/core/geometry";
 import {
   EMU_PER_PX,
   formatNumber,
@@ -18,11 +19,11 @@ import type {
   TextFont,
   TextParagraphPropertiesOptions,
 } from "@office-open/core/drawing";
-import type { ColorMappingOptions } from "@office-open/core/theme";
+import type { ColorMappingOptions, FormatSchemeOptions } from "@office-open/core/theme";
 
 import { mathInline } from "./math";
 import { shapeFillOf } from "./shape-fill";
-import type { TableStyleRegions, ThemeColors } from "./table-style";
+import type { TableStyleRegions } from "./table-style";
 
 // TextAlignment → the layout's align tokens: justify's spellings land on
 // "both", the distributed pair on "distribute".
@@ -87,6 +88,7 @@ export interface TextFieldContext {
   now?: Date;
   /** Theme color slots (accent1…); table styles resolve schemeClr fills. */
   themeColors?: ThemeColors;
+  formatScheme?: FormatSchemeOptions;
   /** The font scheme's faces; +mn/+mj run-font tokens resolve through it. */
   themeFonts?: ThemeFonts;
   /** The master's clrMap; shape fills resolve short scheme tokens through it. */
@@ -118,6 +120,9 @@ export function textBlocks(
   context: TextFieldContext = {},
 ): LayoutParagraph[] {
   const paragraphs = body.paragraphs ?? (body.text != null ? [body.text] : []);
+  const autofit = body.bodyProperties?.normAutofit;
+  const fontScale = (autofit?.fontScale ?? 100000) / 100000;
+  const spacingReduction = (autofit?.lnSpcReduction ?? 0) / 1000;
   // Live autonumbering counters, keyed by scheme; a non-list paragraph
   // breaks every run (PowerPoint restarts the series after plain text).
   const counters = new Map<string, number>();
@@ -128,6 +133,11 @@ export function textBlocks(
       explicit,
       inheritedParagraphProperties(body, explicit?.indentLevel ?? 0),
     );
+    const styleOf = (run?: TextCharacterPropertiesOptions): LayoutTextStyle => {
+      const style = runStyle(run, context, props);
+      return { ...style, sizePx: style.sizePx * fontScale };
+    };
+    const defaultStyle = styleOf();
     const previousParagraph = paragraphIndex === 0 ? undefined : paragraphs[paragraphIndex - 1];
     const previousProperties =
       typeof previousParagraph === "string"
@@ -142,21 +152,21 @@ export function textBlocks(
     const kids = para.children ?? (para.text != null ? [para.text] : []);
     for (const kid of kids) {
       if (typeof kid === "string") {
-        inline.push({ kind: "text", text: kid, style: runStyle(undefined, context, props) });
+        inline.push({ kind: "text", text: kid, style: defaultStyle });
       } else if ("break" in kid) {
         inline.push({ kind: "break" });
       } else if ("type" in kid) {
         inline.push({
           kind: "text",
           text: fieldTextOf(kid.type, kid.text, context),
-          style: runStyle(kid.properties, context, props),
+          style: styleOf(kid.properties),
         });
       } else {
         if ("content" in kid) {
-          inline.push(mathInline(kid.content, runStyle(undefined, context, props)));
+          inline.push(mathInline(kid.content, defaultStyle));
           continue;
         }
-        inline.push({ kind: "text", text: kid.text ?? "", style: runStyle(kid, context, props) });
+        inline.push({ kind: "text", text: kid.text ?? "", style: styleOf(kid) });
       }
     }
     // The bullet/number marker rides the inline stream the docx projection's
@@ -168,9 +178,10 @@ export function textBlocks(
     );
     const marker = markerInline(
       props,
-      firstRun?.style ?? runStyle(undefined, context, props),
+      firstRun?.style ?? defaultStyle,
       counters,
       context,
+      fontScale,
     );
     if (marker) inline.unshift(...marker);
     const level = (props.indentLevel ?? 0) * LEVEL_STEP_EMU;
@@ -179,9 +190,9 @@ export function textBlocks(
       ...inline.flatMap((part) =>
         part.kind === "text" && part.style.sizePx != null ? [part.style.sizePx] : [],
       ),
-      firstRun?.style.sizePx ?? runStyle(undefined, context, props).sizePx ?? DEFAULT_SIZE_PX,
+      firstRun?.style.sizePx ?? defaultStyle.sizePx,
     );
-    const lineSpacingPercent = props.lineSpacingPercent ?? 100;
+    const lineSpacingPercent = Math.max(0, (props.lineSpacingPercent ?? 100) - spacingReduction);
     const listEmu = marker ? BULLET_MARL_EMU + level : null;
     const leftEmu = props.marginIndent ?? listEmu;
     const firstEmu = props.indent ?? (listEmu != null ? -listEmu : undefined);
@@ -193,6 +204,7 @@ export function textBlocks(
       props.spaceAfter != null ||
       props.lineSpacingPoints != null ||
       props.lineSpacingPercent != null ||
+      spacingReduction !== 0 ||
       inline.length > 0
         ? {
             spacing: {
@@ -206,7 +218,12 @@ export function textBlocks(
                 paragraphIndex === 0 ? 0 : previousSpaceAfterPx + ptToPx(props.spaceBefore ?? 0),
               afterPx: paragraphIndex === paragraphs.length - 1 ? spaceAfterPx : 0,
               ...(props.lineSpacingPoints != null
-                ? { lineHeight: { rule: "exact", px: ptToPx(props.lineSpacingPoints) } }
+                ? {
+                    lineHeight: {
+                      rule: "exact",
+                      px: ptToPx(props.lineSpacingPoints),
+                    },
+                  }
                 : {
                     lineHeight: {
                       rule: "exact",
@@ -226,7 +243,7 @@ export function textBlocks(
         : {}),
       // An empty paragraph renders as a blank line — the strut keeps its
       // height (the default style supplies the measuring font).
-      ...(inline.length === 0 ? { defaultTextStyle: runStyle(undefined, context, props) } : {}),
+      ...(inline.length === 0 ? { defaultTextStyle: defaultStyle } : {}),
     };
   });
 }
@@ -279,6 +296,7 @@ function markerInline(
   runStyle: LayoutTextStyle,
   counters: Map<string, number>,
   context: TextFieldContext,
+  fontScale: number,
 ): LayoutInline[] | null {
   const bullet: BulletOptions | undefined = props?.bullet;
   if (!bullet) {
@@ -309,7 +327,7 @@ function markerInline(
     const src = sourceKey ? context.pictureBulletSources?.get(sourceKey) : undefined;
     const bulletSizePx =
       bullet.sizePoints != null
-        ? ptToPx(bullet.sizePoints)
+        ? ptToPx(bullet.sizePoints) * fontScale
         : bullet.size != null
           ? (runStyle.sizePx * bullet.size) / 100
           : runStyle.sizePx * 0.7;
@@ -340,7 +358,7 @@ function markerInline(
     ...runStyle,
     ...(family ? { family } : {}),
     ...(bullet.sizePoints != null
-      ? { sizePx: ptToPx(bullet.sizePoints) }
+      ? { sizePx: ptToPx(bullet.sizePoints) * fontScale }
       : bullet.size != null
         ? { sizePx: (runStyle.sizePx * bullet.size) / 100 }
         : {}),

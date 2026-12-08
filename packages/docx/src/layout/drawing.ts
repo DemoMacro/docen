@@ -11,6 +11,7 @@ import {
   outerShadowOf,
   presetShapePaths,
   presetShapeTextRect,
+  projectSmartArt,
   solidFillOf,
 } from "@docen/core/geometry";
 import { resolveChartColors } from "@docen/core/paint";
@@ -26,11 +27,10 @@ import {
   type LayoutDrawingLine,
   type LayoutDrawingShadow,
   type LayoutParagraph,
-  type LayoutSmartArtNode,
 } from "@docen/layout";
 import type { GeometryGuide } from "@office-open/core";
 import type { CustomGeometryOptions } from "@office-open/core/drawing";
-import type { GroupChildMediaData, MediaTransformation } from "@office-open/docx";
+import type { GroupChildMediaData, MediaTransformation, SmartArtOptions } from "@office-open/docx";
 
 import type { ProjectContext } from "./context";
 import { isRecord, measureEmu, num, str, type BodyParagraph, type Rec } from "./guards";
@@ -57,40 +57,23 @@ type GroupDrawingData = {
   childExtentHeight?: number;
 };
 
-function smartArtNodesOf(nodes: readonly unknown[]): LayoutSmartArtNode[] {
-  return nodes.flatMap((value) => {
-    if (!isRecord(value) || typeof value.text !== "string") return [];
-    const children = Array.isArray(value.children) ? smartArtNodesOf(value.children) : undefined;
-    return [{ text: value.text, ...(children?.length ? { children } : {}) }];
-  });
-}
-
-function smartArtLayoutOf(layout: unknown): string | undefined {
-  if (typeof layout === "string") return layout;
-  if (isRecord(layout) && typeof layout.uniqueId === "string") {
-    return layout.uniqueId.split("/").pop() || undefined;
-  }
-  return undefined;
+export function isSmartArt(value: unknown): value is SmartArtOptions {
+  return isRecord(value) && Array.isArray(value.nodes) && isRecord(value.transformation);
 }
 
 export function smartArtMemberOf(
-  value: unknown,
+  value: SmartArtOptions,
   width: number,
   height: number,
-  childPath?: readonly number[],
-): LayoutDrawingMember | undefined {
-  if (!isRecord(value) || !Array.isArray(value.nodes)) return undefined;
-  const layout = smartArtLayoutOf(value.layout);
-  return {
-    kind: "smartArt",
-    x: 0,
-    y: 0,
-    width,
-    height,
-    ...(layout ? { layout } : {}),
-    ...(childPath ? { childPath } : {}),
-    nodes: smartArtNodesOf(value.nodes),
-  };
+  context: Pick<ProjectContext, "themeColors" | "formatScheme">,
+): LayoutDrawingMember {
+  return projectSmartArt(
+    value,
+    { x: 0, y: 0, width, height },
+    context.themeColors,
+    undefined,
+    context.formatScheme,
+  );
 }
 
 function isGroupChildMediaData(value: unknown): value is GroupChildMediaData {
@@ -1255,10 +1238,10 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
       const d = projectDrawing(run.wordprocessingCanvas, ctx);
       if (d) out.push(d);
     }
-    if (isRecord(run.smartArt)) {
+    if (isSmartArt(run.smartArt)) {
       if (drawingHidden(run.smartArt)) return;
       const smartArt = run.smartArt;
-      const transformation = isRecord(smartArt.transformation) ? smartArt.transformation : {};
+      const { transformation } = smartArt;
       const width = measureEmu(transformation.width);
       const height = measureEmu(transformation.height);
       if (width != null && height != null && isRecord(smartArt.floating)) {
@@ -1273,9 +1256,7 @@ export function projectDrawings(runs: readonly unknown[], ctx: ProjectContext): 
           anchor,
           width: widthPx,
           height: heightPx,
-          members: [smartArtMemberOf(smartArt, widthPx, heightPx)].filter(
-            (member): member is LayoutDrawingMember => member != null,
-          ),
+          members: [smartArtMemberOf(smartArt, widthPx, heightPx, ctx)],
           wrap,
           wrapSide,
           ...(contour ? { contour } : {}),

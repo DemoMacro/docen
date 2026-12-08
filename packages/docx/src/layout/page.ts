@@ -322,6 +322,7 @@ export function projectPageFurniture(
       doc.settings?.themeFontLang?.eastAsia ?? "zh-CN",
     ),
     themeColors: themeColorsOf(doc.theme?.colorScheme),
+    formatScheme: doc.theme?.formatScheme,
     listCounters: new Map(),
     openComments: new Set(),
     defaultTabStopPx:
