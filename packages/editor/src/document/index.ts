@@ -44,6 +44,7 @@ import {
   computePageNumberOffsets,
   EMU_PER_CM,
   EMU_PER_PX,
+  flowBoxForPage,
   layoutFlowSections,
   layoutSectionsIncremental,
   PX_PER_CM,
@@ -62,7 +63,6 @@ import { descendGroupChild, drawingNodePos, drawingSelectionKind } from "../draw
 import {
   AddinHost,
   applyTheme,
-  mergeRibbonSchema,
   notifyLocaleChange,
   observeLang,
   registerComponents,
@@ -72,7 +72,7 @@ import {
   type RibbonMenuItem,
   type RibbonTab,
 } from "../ui";
-import { buildContextualTab, renderRibbonFromSchema } from "../ui/components/ribbon/render";
+import { buildContextualTab } from "../ui/components/ribbon/render";
 import { syncCommandSearchAvailability } from "../ui/components/workspace/command-search";
 import type { DrawingPropertiesState } from "../ui/components/workspace/drawing-properties-dialog";
 import type { FontDialogPatch } from "../ui/components/workspace/font-dialog";
@@ -577,6 +577,8 @@ class DocenDocument extends AddinHost<Editor> {
    *  save/autosave/getJSON call. */
   #cachedJSON?: JSONContent;
   #jsonDirty = true;
+  #connectionGeneration = 0;
+  #connectionEvents?: AbortController;
   /** The header/footer story under edit (null = none). `#storyPage` is the
    *  anchor page the story edits in place on. */
   #storyKind: StoryKind | null = null;
@@ -1443,6 +1445,7 @@ class DocenDocument extends AddinHost<Editor> {
 
   async connectedCallback(): Promise<void> {
     super.connectedCallback();
+    const generation = ++this.#connectionGeneration;
     // Forward this host's `lang` attribute to the internal <docen-workspace>
     // so resolveLang (scoped to docen-workspace) honors <docen-document lang>,
     // not just <html lang>. See #syncLang for why MutationObserver, not @attr.
@@ -1450,6 +1453,10 @@ class DocenDocument extends AddinHost<Editor> {
     this.#langObserver.observe(this, { attributes: true, attributeFilter: ["lang"] });
     this.#syncLang();
     await registerComponents();
+    await this.ownerDocument.fonts?.ready;
+    if (!this.isConnected || generation !== this.#connectionGeneration) return;
+    const connectionEvents = (this.#connectionEvents = new AbortController());
+    const listeners = { signal: connectionEvents.signal };
     applyTheme(resolveTheme(this.getAttribute("theme")));
 
     this.#fileInput = this.shadowRoot!.querySelector<HTMLInputElement>("#file-input")!;
@@ -1472,26 +1479,35 @@ class DocenDocument extends AddinHost<Editor> {
     // actions (replace/ignore/add/step) come back as events.
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-status-bar")
-      ?.addEventListener("spellcheck:open", () =>
-        this.#onCommand(new CustomEvent("command", { detail: { event: "spell-check" } })),
+      ?.addEventListener(
+        "spellcheck:open",
+        () => this.#onCommand(new CustomEvent("command", { detail: { event: "spell-check" } })),
+        listeners,
       );
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-spelling-pane")
-      ?.addEventListener("spelling:replace", ((event: CustomEvent<string>) =>
-        this.#spelling.replace(event.detail)) as EventListener);
+      ?.addEventListener(
+        "spelling:replace",
+        ((event: CustomEvent<string>) => this.#spelling.replace(event.detail)) as EventListener,
+        listeners,
+      );
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-spelling-pane")
-      ?.addEventListener("spelling:ignore-once", () => this.#spelling.ignore("once"));
+      ?.addEventListener("spelling:ignore-once", () => this.#spelling.ignore("once"), listeners);
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-spelling-pane")
-      ?.addEventListener("spelling:ignore-all", () => this.#spelling.ignoreAll());
+      ?.addEventListener("spelling:ignore-all", () => this.#spelling.ignoreAll(), listeners);
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-spelling-pane")
-      ?.addEventListener("spelling:add", () => this.#spelling.ignore("add"));
+      ?.addEventListener("spelling:add", () => this.#spelling.ignore("add"), listeners);
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-spelling-pane")
-      ?.addEventListener("spelling:nav", ((event: CustomEvent<number>) =>
-        this.#spelling.goto(this.#spelling.activeIndex() + event.detail)) as EventListener);
+      ?.addEventListener(
+        "spelling:nav",
+        ((event: CustomEvent<number>) =>
+          this.#spelling.goto(this.#spelling.activeIndex() + event.detail)) as EventListener,
+        listeners,
+      );
 
     this.#stageHost = this.shadowRoot!.querySelector<HTMLElement>(".docen-canvas") ?? undefined;
     this.#stageHost?.addEventListener("wheel", this.#onWheel as EventListener, {
@@ -1500,17 +1516,13 @@ class DocenDocument extends AddinHost<Editor> {
     });
     if (!this.#stageHost) return;
 
-    // Fonts must be loaded before the pipeline measures, else the layout
-    // drifts from the browser's actual font metrics.
-    await document.fonts?.ready;
-
     const contentAttr = this.getAttribute("content");
     // Declarative section-properties / styles (JSON) seed doc-level attrs so a
     // host can bootstrap page setup + named styles without openDOCX/setJSON.
     const initAttrs = this.#readInitAttrs();
     // The content attribute accepts Tiptap JSON only; a malformed string
     // mounts an empty document rather than throwing mid-connection.
-    let baseDoc = {} as JSONContent;
+    let baseDoc: JSONContent = { type: "doc", content: [{ type: "paragraph" }] };
     if (contentAttr) {
       try {
         baseDoc = JSON.parse(contentAttr) as JSONContent;
@@ -1527,9 +1539,10 @@ class DocenDocument extends AddinHost<Editor> {
     // what export produces. Host-declared initAttrs win — normalizeDocument
     // shallow-merges user attrs over the defaults.
     const initialDoc =
-      (seeded.attrs as { sectionProperties?: unknown } | undefined)?.sectionProperties == null
+      this.#cachedJSON ??
+      ((seeded.attrs as { sectionProperties?: unknown } | undefined)?.sectionProperties == null
         ? normalizeDocument(seeded)
-        : seeded;
+        : seeded);
     // The default document add-in contributes the engine extensions + every
     // wired ribbon command. Registered before the editor mounts so its
     // extensions seed the schema. Ribbon events route straight to the engine
@@ -1544,8 +1557,6 @@ class DocenDocument extends AddinHost<Editor> {
 
     this.#bridge = mountEditBridge({
       host: this.#stageHost,
-      // The textarea must live outside docen-context-menu (fluent-menu eats
-      // Space/Enter) — the input layer at the shadow root is menu-free.
       inputHost: this.shadowRoot!.querySelector<HTMLElement>(".input-layer")!,
       content: initialDoc,
       onDoc: (json) => this.#renderDoc(json),
@@ -1662,6 +1673,7 @@ class DocenDocument extends AddinHost<Editor> {
         }
       },
     });
+    this.#jsonDirty = true;
     if (this.getAttribute("editable") === "false") this.#bridge.editor.setEditable(false);
     // First paint + caret map feed (transactions re-render via the bridge's
     // raf-merged onDoc from here on).
@@ -1718,19 +1730,28 @@ class DocenDocument extends AddinHost<Editor> {
     this.addEventListener("clipboard:clear", this.#clipboard.onPaneClear as EventListener);
     // Styles pane → apply a style / open Modify Style / switch to the
     // inspector view (which pushes fresh data back).
-    this.shadowRoot!.querySelector("docen-styles-pane")?.addEventListener("style-apply", ((
-      event: CustomEvent<string>,
-    ) => {
-      (this.#bridge?.activeEditor() ?? this.editor)?.commands.style(event.detail);
-      this.#bridge?.focus();
-    }) as EventListener);
-    this.shadowRoot!.querySelector("docen-styles-pane")?.addEventListener("modify-style", ((
-      event: CustomEvent<string>,
-    ) => this.#openModifyStyle(event.detail)) as EventListener);
-    this.shadowRoot!.querySelector("docen-styles-pane")?.addEventListener("view", ((event) => {
-      if ((event as CustomEvent<string>).detail === "inspector") this.#renderStylesInspector();
-      else this.#renderStylesPane();
-    }) as EventListener);
+    const stylesPane = this.shadowRoot!.querySelector("docen-styles-pane");
+    stylesPane?.addEventListener(
+      "style-apply",
+      ((event: CustomEvent<string>) => {
+        (this.#bridge?.activeEditor() ?? this.editor)?.commands.style(event.detail);
+        this.#bridge?.focus();
+      }) as EventListener,
+      listeners,
+    );
+    stylesPane?.addEventListener(
+      "modify-style",
+      ((event: CustomEvent<string>) => this.#openModifyStyle(event.detail)) as EventListener,
+      listeners,
+    );
+    stylesPane?.addEventListener(
+      "view",
+      (event) => {
+        if ((event as CustomEvent<string>).detail === "inspector") this.#renderStylesInspector();
+        else this.#renderStylesPane();
+      },
+      listeners,
+    );
     // Modify Style dialog — stamp the patched definition (the modify-style
     // command rides the undo history) and re-render the pane so the row
     // previews follow the new formatting.
@@ -1741,6 +1762,7 @@ class DocenDocument extends AddinHost<Editor> {
         this.#renderStylesPane();
         this.#bridge?.focus();
       }) as EventListener,
+      listeners,
     );
     // Modify Style dialog's Format > Font/Paragraph — open that dialog
     // against the style being modified (the detail carries its id).
@@ -1748,6 +1770,7 @@ class DocenDocument extends AddinHost<Editor> {
       "modify-style:format",
       ((event: CustomEvent<{ id: string; target: "font" | "paragraph" }>) =>
         this.#openStyleFormat(event.detail.id, event.detail.target)) as EventListener,
+      listeners,
     );
     // Click a Results entry → jump to that match (delegated on the container).
     this.shadowRoot!.querySelector(".search-results")?.addEventListener(
@@ -2669,8 +2692,10 @@ class DocenDocument extends AddinHost<Editor> {
     sections: readonly (ProjectedSection & CanvasStageSection)[],
     sectionOfPage: readonly number[],
   ): (page: number) => { contentLeftPx: number; contentTopPx: number } {
-    return (page) =>
-      sections[sectionOfPage[page] ?? 0]?.flow ?? { contentLeftPx: 0, contentTopPx: 0 };
+    return (page) => {
+      const flow = sections[sectionOfPage[page] ?? 0]?.flow;
+      return flow ? flowBoxForPage(flow, page) : { contentLeftPx: 0, contentTopPx: 0 };
+    };
   }
 
   /** The canvas pipeline — the single render entry the bridge's transactions
@@ -2823,12 +2848,17 @@ class DocenDocument extends AddinHost<Editor> {
     background?: ProjectedPageBackground;
     viewMode: "print" | "web" | "draft" | "read";
   }): CanvasStage {
-    this.#stage ??= new CanvasStage(this.#stageHost!, {
-      metrics: browserFontMetrics,
-      sections: p.sections,
-      sectionOfPage: [],
-      background: p.background,
-    });
+    const host = this.#stageHost!;
+    this.#stage ??= new CanvasStage(
+      host,
+      {
+        metrics: browserFontMetrics,
+        sections: p.sections,
+        sectionOfPage: [],
+        background: p.background,
+      },
+      host.closest<HTMLElement>("docen-document-area") ?? host.parentElement,
+    );
     // A debug attribute stamped before the first render lands here.
     if (this.debug) this.#stage.setDebug(this.debug);
     this.#stage.setMarksLabels({
@@ -2884,7 +2914,11 @@ class DocenDocument extends AddinHost<Editor> {
   #renderSeq = 0;
 
   disconnectedCallback(): void {
-    this.#bridge?.exitStory();
+    this.#connectionGeneration++;
+    this.#connectionEvents?.abort();
+    this.#connectionEvents = undefined;
+    this.#renderSeq++;
+    if (this.#bridge) this.getJSON();
     this.#clipboard.hidePasteOptions();
     this.#langObserver?.disconnect();
     this.#unobserveLang?.();
@@ -3038,6 +3072,8 @@ class DocenDocument extends AddinHost<Editor> {
     this.#bridge = undefined;
     this.#stage?.destroy();
     this.#stage = undefined;
+    this.#stageHost = undefined;
+    this.#lastRun = undefined;
     super.disconnectedCallback();
   }
 
@@ -3224,37 +3260,10 @@ class DocenDocument extends AddinHost<Editor> {
     if (!root || !titleBar) return;
     const styles = this.editor?.state.doc.attrs?.styles ?? null;
     titleBar.innerHTML = this.#renderHeader();
-    // Built-in tabs (Home/Insert/… with the live style gallery) come from
-    // ribbonTabs; external add-ins layer their own tabs on top via
-    // mergeRibbonSchema. The default add-in contributes no ribbon, so without
-    // extra add-ins this is just the built-in set.
-    const tabs = [
-      ...ribbonTabs(styles, { revisionAuthors: this.#revisionAuthors() }),
-      ...mergeRibbonSchema(this.addins),
-    ];
-    const ribbonEl = root.querySelector("docen-ribbon")!;
-    // Pass the workspace as the i18n scope so labels resolve against
-    // `<docen-workspace lang>` (forwarded from `<docen-document lang>`)
-    // rather than `<html lang>`. `closest()` can't reach the workspace from
-    // inside this fragment (shadow boundary + not yet inserted), so the
-    // workspace element must be handed in explicitly.
-    ribbonEl.replaceChildren(
-      renderRibbonFromSchema(
-        tabs,
-        ribbonActions(),
-        root.querySelector("docen-workspace") ?? document.documentElement,
-      ),
+    this.renderRibbon(
+      ribbonTabs(styles, { revisionAuthors: this.#revisionAuthors() }),
+      ribbonActions(),
     );
-    // Feed the full ribbon schema (built-in tabs + addin contributions) to the
-    // command search so it can flatten and index every command. Re-runs on
-    // lang/addin change since #renderChrome is the single chrome re-stamp.
-    const searchEl = root.querySelector("docen-command-search") as
-      | (HTMLElement & { setTabs(tabs: readonly unknown[], scope: Element | null): void })
-      | null;
-    // Pass the workspace as the i18n scope so command labels resolve against
-    // `<docen-workspace lang>` (forwarded from `<docen-document lang>`) — the
-    // same scope the ribbon uses just above.
-    searchEl?.setTabs(tabs, root.querySelector("docen-workspace"));
     this.#applyRibbonGreying();
     this.#syncEditModeMenu();
     this.#syncStoryMenus();
@@ -6828,7 +6837,7 @@ class DocenDocument extends AddinHost<Editor> {
   getJSON(): JSONContent {
     this.#bridge?.exitStory();
     const editor = this.editor;
-    if (!editor) return { type: "doc", content: [] };
+    if (!editor) return this.#cachedJSON ?? { type: "doc", content: [] };
     if (this.#jsonDirty || this.#cachedJSON === undefined) {
       this.#cachedJSON = editor.getJSON();
       this.#jsonDirty = false;
@@ -6862,7 +6871,10 @@ class DocenDocument extends AddinHost<Editor> {
   #loadDoc(doc: JSONContent): void {
     if (this.#bridge?.storyKind() != null) this.#bridge.exitStory();
     const editor = this.editor;
-    if (!editor) return;
+    if (!editor) {
+      this.#cachedJSON = doc;
+      return;
+    }
     // New document — invalidate the JSON cache.
     this.#jsonDirty = true;
     editor.view.updateState(

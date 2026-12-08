@@ -40,7 +40,7 @@ apply a theme, and drop it in.
 <script type="module">
   import { registerComponents, applyTheme } from "@docen/editor";
 
-  registerComponents(); // register all custom elements
+  await registerComponents();
   applyTheme("light"); // "light" | "dark"
 </script>
 ```
@@ -297,11 +297,29 @@ const output = await workbook.saveXLSX(); // Uint8Array
 ```
 
 The host also exposes `getContent()`, `setContent(workbook)`, `activeSheet`,
-`setZoom`, `getZoom`, and `saveAs(filename)`. Double-click a cell or press `F2`
-to edit it; the formula bar accepts values and formulas, and `Ctrl+Z`/`Ctrl+Y`
-undo or redo cell edits. The grid supports merged cells, hidden rows and
-columns, worksheet visibility, cell styles, and zoom/gridline view controls
-while preserving the canonical workbook model for round-trip.
+`setZoom`, `getZoom`, and `saveAs(filename)`. Set the host's `lang` attribute to
+change the workbook interface language. Double-click a cell or press `F2`
+to edit it. The formula bar accepts values and formulas, and `Ctrl+Z`/`Ctrl+Y`
+undo or redo cell edits. Press `End` and then an arrow key to jump across data
+boundaries, or `Ctrl+End` to jump to the last used cell. The grid supports
+merged cells, hidden rows and columns, worksheet visibility, cell styles, and
+zoom/gridline view controls while preserving the canonical workbook model for round-trip.
+
+### Canvas surfaces
+
+Import `@docen/editor/surface` in the browser to mount the LeaferJS rendering
+surfaces in DOM containers. The host owns custom element registration, content,
+editing interactions and commands, and calls `destroy()` at unmount.
+
+- `CanvasStage` renders laid-out Word pages and accepts the host's scroll container.
+- `SlideSurface` renders a projected presentation as slides or thumbnails.
+  `pointAt(clientX, clientY)` gives slide-local coordinates for pointer events,
+  `hitTest(point)` gives the source child index for selection, and `frame(index)`
+  gives the viewport origin, slide dimensions in pixels at 100% zoom, and scale
+  for positioning an overlay.
+- `WorksheetSurface` manages the scroll viewport and canvas lifecycle.
+  `paintWorksheetGrid` draws cells using the supplied worksheet metrics, styles,
+  and selection.
 
 ### Internationalization
 
@@ -350,7 +368,7 @@ read-only `displayLanguage` getter mirrors `Office.context.displayLanguage`.
 ```typescript
 import { registerComponents, applyTheme } from "@docen/editor";
 
-registerComponents(); // registers <docen-document>
+await registerComponents();
 applyTheme("light"); // "light" | "dark"
 ```
 

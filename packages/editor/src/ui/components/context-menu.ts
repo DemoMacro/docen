@@ -1,3 +1,5 @@
+import type { Menu } from "@fluentui/web-components";
+
 import { appendMenuItems } from "./ribbon/command-helpers";
 import type { RibbonMenuItem } from "./ribbon/ribbon-menu";
 
@@ -11,13 +13,13 @@ const menuTemplate = (): HTMLTemplateElement => {
     template.innerHTML = `
   <style>
     :host { display: flex; flex-direction: column; }
-    /* The trigger wraps the slotted workspace and fills the host so it stays a
-       valid anchor/ARIA owner for fluent-menu. */
     [part="trigger"] { flex: 1; min-height: 0; display: flex; }
+    fluent-menu { display: contents; }
   </style>
+  <div part="trigger"><slot></slot></div>
   <fluent-menu part="menu" open-on-context style="--menu-max-height: auto;">
-    <div part="trigger" slot="trigger"><slot></slot></div>
-    <fluent-menu-list focusgroup="menu" part="list"></fluent-menu-list>
+    <span slot="trigger" hidden></span>
+    <fluent-menu-list focusgroup="menu" part="list" tabindex="-1"></fluent-menu-list>
   </fluent-menu>`;
   }
   return template;
@@ -25,12 +27,8 @@ const menuTemplate = (): HTMLTemplateElement => {
 
 /**
  * `<docen-context-menu items='[{...}]'>…editor content…</docen-context-menu>` —
- * wraps `<fluent-menu>` so right-clicking the slotted workspace opens a Fluent
- * menu at the cursor. fluent-menu's built-in `open-on-context` ignores the
- * cursor (it anchors the popover to the trigger's top-left), so this component
- * listens for `contextmenu` itself, pins the menu-list to the cursor, then
- * calls the menu's `openMenu()`. Items become `<fluent-menu-item>`s; selecting
- * one emits `command` with `{ event, value }`. Fluent owns focus and keyboard.
+ * Opens a Fluent menu at the cursor on `contextmenu`. The slotted workspace
+ * handles its own keyboard input. Menu items emit `command` with `{ event, value }`.
  */
 class DocenContextMenu extends HTMLElement {
   static get observedAttributes(): string[] {
@@ -41,12 +39,15 @@ class DocenContextMenu extends HTMLElement {
     if (name === "items") this.#renderItems();
   }
 
-  #menu?: HTMLElement;
+  #menu?: Menu;
   #list?: HTMLElement;
+  #previousFocus?: HTMLElement;
   /** The document-level click listener that closes the menu (see #armDismiss). */
   #dismiss?: (event: Event) => void;
 
   disconnectedCallback(): void {
+    this.removeEventListener("contextmenu", this.#onContextMenu, true);
+    this.#list?.removeEventListener("keydown", this.#onMenuKeyDown);
     this.#disarmDismiss();
   }
 
@@ -54,48 +55,52 @@ class DocenContextMenu extends HTMLElement {
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" }).append(menuTemplate().content.cloneNode(true));
     }
-    this.#menu = this.shadowRoot!.querySelector("fluent-menu")!;
+    this.#menu = this.shadowRoot!.querySelector<Menu>("fluent-menu")!;
     this.#list = this.shadowRoot!.querySelector("fluent-menu-list")!;
-    // The whole workspace is the right-click target. We open the menu ourselves
-    // and pin the list to the cursor. open-on-context is set on the menu only so
-    // fluent takes its contextmenu branch (and does NOT add the default
-    // trigger-click -> toggleMenu listener, which would open on a left click).
-    // We capture + stopPropagation so the menu's own contextmenu handler doesn't
-    // also fire and fight our cursor positioning.
-    this.addEventListener(
-      "contextmenu",
-      (event) => {
-        event.preventDefault();
-        if (!this.#list || !this.#menu) return;
-        this.#list.style.top = `${event.clientY}px`;
-        this.#list.style.left = `${event.clientX}px`;
-        event.stopPropagation();
-        (this.#menu as unknown as { openMenu: () => void }).openMenu();
-        this.#armDismiss();
-      },
-      true,
-    );
+    this.addEventListener("contextmenu", this.#onContextMenu, true);
+    this.#list.addEventListener("keydown", this.#onMenuKeyDown);
     this.#renderItems();
   }
 
-  /** Close on any click outside the menu list. Fluent's own light dismiss
-   *  exempts the slotted trigger — which here wraps the WHOLE workspace — so
-   *  a click on the document would never close the menu. Capture phase, so a
-   *  stopPropagation deeper in the tree (canvas bridge, other menus) can't
-   *  keep the stale menu up; a click INSIDE the list keeps it open. */
-  #armDismiss(): void {
+  #onContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (!this.#list || !this.#menu) return;
+    if (!this.#list.matches(":popover-open")) {
+      const root = this.getRootNode();
+      const active =
+        root instanceof ShadowRoot ? root.activeElement : this.ownerDocument.activeElement;
+      this.#previousFocus = active instanceof HTMLElement ? active : undefined;
+    }
+    this.#list.style.top = `${event.clientY}px`;
+    this.#list.style.left = `${event.clientX}px`;
+    event.stopPropagation();
+    this.#menu.openMenu();
+    this.#armDismiss();
+  };
+
+  #onMenuKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    this.#menu?.closeMenu();
+    this.#previousFocus?.focus({ preventScroll: true });
     this.#disarmDismiss();
+  };
+
+  /** Dismiss before workspace click handlers can stop propagation. */
+  #armDismiss(): void {
+    if (this.#dismiss) return;
     this.#dismiss = (event) => {
       if (!this.#list || event.composedPath().includes(this.#list)) return;
       this.#disarmDismiss();
-      (this.#menu as unknown as { closeMenu: () => void }).closeMenu();
+      this.#menu?.closeMenu();
     };
-    document.addEventListener("click", this.#dismiss, true);
+    this.ownerDocument.addEventListener("click", this.#dismiss, true);
   }
 
   #disarmDismiss(): void {
-    if (this.#dismiss) document.removeEventListener("click", this.#dismiss, true);
+    if (this.#dismiss) this.ownerDocument.removeEventListener("click", this.#dismiss, true);
     this.#dismiss = undefined;
+    this.#previousFocus = undefined;
   }
 
   get items(): RibbonMenuItem[] {

@@ -90,6 +90,7 @@ export class ShapeDrawer {
     } satisfies Partial<CSSStyleDeclaration>);
     this.#svg.append(this.#path);
     this.el.append(this.#rect, this.#line, this.#svg);
+    this.hide();
     surface.append(this.el);
   }
 
@@ -103,18 +104,18 @@ export class ShapeDrawer {
   }
 
   disarm(): void {
-    this.#preset = null;
-    this.#surface.style.cursor = "";
-    this.hide();
-  }
-
-  destroy(): void {
     if (this.#draw) {
       this.#draw = null;
       document.removeEventListener("pointermove", this.#onPointerMove);
       document.removeEventListener("pointerup", this.#onPointerUp);
       document.removeEventListener("pointercancel", this.#onPointerUp);
     }
+    this.#preset = null;
+    this.#surface.style.cursor = "";
+    this.hide();
+  }
+
+  destroy(): void {
     this.disarm();
     this.el.remove();
   }
@@ -125,6 +126,9 @@ export class ShapeDrawer {
     if (!this.#preset || event.button !== 0) return false;
     const frame = this.#host.frameAt(event.clientX, event.clientY);
     if (!frame) return false;
+    const surface = this.#surface.getBoundingClientRect();
+    this.el.style.left = `${frame.left - surface.left}px`;
+    this.el.style.top = `${frame.top - surface.top}px`;
     this.#draw = {
       frame,
       sx: event.clientX,
@@ -149,6 +153,7 @@ export class ShapeDrawer {
     )
       return;
     draw.moved = true;
+    this.el.style.display = "";
     const px = this.#pointerX(event, draw);
     const py = this.#pointerY(event, draw);
     if (this.#isLine) this.#showLine(px, py);
@@ -157,13 +162,9 @@ export class ShapeDrawer {
 
   #finish(event: PointerEvent): void {
     const draw = this.#draw;
-    if (!draw) return;
-    this.#draw = null;
-    document.removeEventListener("pointermove", this.#onPointerMove);
-    document.removeEventListener("pointerup", this.#onPointerUp);
-    document.removeEventListener("pointercancel", this.#onPointerUp);
-    this.hide();
-    const preset = this.#preset ?? "rect";
+    const preset = this.#preset;
+    if (!draw || !preset) return;
+    if (event.type === "pointercancel") return this.disarm();
     const px = this.#pointerX(event, draw);
     const py = this.#pointerY(event, draw);
     const rect =
@@ -178,8 +179,8 @@ export class ShapeDrawer {
             ...(this.#isLine && py < draw.ay ? { flipV: true } : {}),
           }
         : this.#defaultRect(draw, px, py);
-    this.#host.apply(preset, rect);
     this.disarm();
+    this.#host.apply(preset, rect);
   }
 
   get #isLine(): boolean {
@@ -233,8 +234,8 @@ export class ShapeDrawer {
     if (!draw) return;
     const dx = (px - draw.ax) * draw.frame.scale;
     const dy = (py - draw.ay) * draw.frame.scale;
-    this.#line.style.left = `${draw.frame.left + draw.ax * draw.frame.scale}px`;
-    this.#line.style.top = `${draw.frame.top + draw.ay * draw.frame.scale}px`;
+    this.#line.style.left = `${draw.ax * draw.frame.scale}px`;
+    this.#line.style.top = `${draw.ay * draw.frame.scale}px`;
     this.#line.style.width = `${Math.hypot(dx, dy)}px`;
     this.#line.style.transform = `rotate(${(Math.atan2(dy, dx) * 180) / Math.PI}deg)`;
     this.#line.style.display = "block";
@@ -249,8 +250,8 @@ export class ShapeDrawer {
     const h = Math.abs(py - draw.ay);
     const paths = presetShapePaths(this.#preset ?? "rect", w, h);
     if (!paths?.length) return false;
-    this.#svg.style.left = `${draw.frame.left + x * draw.frame.scale}px`;
-    this.#svg.style.top = `${draw.frame.top + y * draw.frame.scale}px`;
+    this.#svg.style.left = `${x * draw.frame.scale}px`;
+    this.#svg.style.top = `${y * draw.frame.scale}px`;
     this.#svg.style.width = `${w * draw.frame.scale}px`;
     this.#svg.style.height = `${h * draw.frame.scale}px`;
     this.#svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -262,14 +263,15 @@ export class ShapeDrawer {
   #place(el: HTMLElement, x: number, y: number, w: number, h: number): void {
     const draw = this.#draw;
     if (!draw) return;
-    el.style.left = `${draw.frame.left + x * draw.frame.scale}px`;
-    el.style.top = `${draw.frame.top + y * draw.frame.scale}px`;
+    el.style.left = `${x * draw.frame.scale}px`;
+    el.style.top = `${y * draw.frame.scale}px`;
     el.style.width = `${w * draw.frame.scale}px`;
     el.style.height = `${h * draw.frame.scale}px`;
     el.style.display = "block";
   }
 
   hide(): void {
+    this.el.style.display = "none";
     this.#rect.style.display = "none";
     this.#line.style.display = "none";
     this.#svg.style.display = "none";

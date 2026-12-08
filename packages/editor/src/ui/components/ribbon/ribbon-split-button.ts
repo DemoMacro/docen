@@ -127,9 +127,9 @@ const template = html<DocenRibbonSplitButton>`
     ></fluent-menu-button>
     <fluent-menu-list focusgroup="menu" popover part="list" ${ref("list")}></fluent-menu-list>
   </fluent-menu>
-  <fluent-tooltip anchor="target" positioning="top" ${ref("tooltipEl")}>
+  <docen-ribbon-tooltip anchor="target" positioning="top" ${ref("tooltipEl")}>
     <span class="rb-tip">${(x) => x.tooltipText}</span>
-  </fluent-tooltip>
+  </docen-ribbon-tooltip>
 `;
 
 /**

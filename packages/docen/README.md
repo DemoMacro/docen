@@ -79,7 +79,7 @@ The same `docen` package also re-exports the turnkey web-component editor. Impor
 
 <script type="module">
   import { registerComponents, applyTheme } from "docen/editor";
-  registerComponents();
+  await registerComponents();
   applyTheme("light");
 </script>
 ```

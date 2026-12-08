@@ -81,7 +81,7 @@ import {
 import "./components"; // side-effect: registers docen-* custom elements
 import { injectOfficeTokens } from "./tokens";
 
-let registered = false;
+let registration: Promise<void> | undefined;
 
 /**
  * fluent-tab pins its `--textContent` placeholder — a hidden bold clone of the
@@ -133,16 +133,34 @@ async function defineElement<T extends Constructable<HTMLElement>>(
   );
 }
 
+class RibbonTooltip extends Tooltip {
+  override showPopover(options?: ShowPopoverOptions): void {
+    if (!this.isConnected) return;
+    const root = this.getRootNode();
+    const anchor = (root instanceof ShadowRoot ? root : this.ownerDocument).getElementById(
+      this.anchor,
+    );
+    if (!anchor?.getClientRects().length) {
+      this.setAttribute("aria-hidden", "true");
+      return;
+    }
+    super.showPopover?.(options);
+  }
+
+  override hidePopover(): void {
+    if (this.isConnected) super.hidePopover?.();
+  }
+}
+
 /**
- * Register the Fluent UI components docen wraps, plus a docen-named alias of
- * `fluent-tab` (`docen-ribbon-tab`). Call once at app bootstrap.
- *
- * `docen-ribbon-tab` is the fluent `Tab` implementation (same template/styles,
- * native indicator) registered under a docen name — not a hand-rolled tab.
+ * Register the shared UI components. Concurrent callers wait for the same
+ * registration to finish before mounting the editor's chrome.
  */
-export async function registerComponents(): Promise<void> {
-  if (registered) return;
-  registered = true;
+export function registerComponents(): Promise<void> {
+  return (registration ??= registerEditorComponents());
+}
+
+async function registerEditorComponents(): Promise<void> {
   // Fluent UI's Tablist calls `rootNode.getElementById(...)` in setTabs/
   // changeTab, where `rootNode = this.getRootNode()`. While the tablist is still
   // connecting, getRootNode() resolves to the tablist element ITSELF (an
@@ -427,6 +445,7 @@ export async function registerComponents(): Promise<void> {
     `,
   });
   await defineElement(Tooltip, TooltipDefinition);
+  await defineElement(RibbonTooltip, { ...TooltipDefinition, name: "docen-ribbon-tooltip" });
   // docen alias of fluent Tab — fluent's Tab implementation (same template/
   // styles, native indicator) under a docen name. Mirrors how fluent builds
   // TabDefinition.

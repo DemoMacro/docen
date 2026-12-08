@@ -71,14 +71,14 @@ const template = html<DocenRibbonButton>`
     <span class="rb-icon" ${ref("iconSlot")}></span>
     <span class="rb-label">${(x) => x.visibleLabel}</span>
   </fluent-button>
-  <fluent-tooltip anchor="target" positioning="top">
+  <docen-ribbon-tooltip anchor="target" positioning="top">
     <span class="rb-tip">${(x) => x.tooltipText}</span>
-  </fluent-tooltip>
+  </docen-ribbon-tooltip>
 `;
 
 /**
  * `<docen-ribbon-button icon="cut" label="Cut" event="cut">` — a command that
- * wraps `<fluent-button appearance="subtle">` with a built-in `<fluent-tooltip>`
+ * wraps `<fluent-button appearance="subtle">` with a built-in tooltip
  * (label, or a `tooltip` attr override). The icon (a known Office name) goes
  * into `slot="start"`; with `icon-only` the label is hidden but still surfaces
  * as the tooltip. Click emits `command` with `{ event }`.

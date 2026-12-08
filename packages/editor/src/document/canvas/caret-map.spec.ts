@@ -296,15 +296,23 @@ describe("CaretMap continuous-section segments", () => {
       ],
       segments: [
         { section: 0, topPx: 0, bottomPx: 20, startItem: 0, endItemExclusive: 1 },
-        { section: 1, topPx: 40, bottomPx: 60, startItem: 1, endItemExclusive: 3 },
+        {
+          section: 1,
+          topPx: 40,
+          bottomPx: 60,
+          startItem: 1,
+          endItemExclusive: 3,
+          contentLeftPx: 40,
+        },
       ],
     };
     const map = new CaretMap([page] as never, doc, () => ({
       contentLeftPx: 0,
       contentTopPx: 0,
     }));
-    expect(map.posAtPoint(0, 15, 45)).toBe(6);
-    expect(map.posAtPoint(0, 165, 45)).toBe(10);
+    expect(map.caretRect(5)?.xPx).toBe(40);
+    expect(map.posAtPoint(0, 55, 45)).toBe(6);
+    expect(map.posAtPoint(0, 205, 45)).toBe(10);
   });
 });
 

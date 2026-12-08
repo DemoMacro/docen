@@ -2,33 +2,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { defineConfig } from "vite-plus";
 
-const OFFICE_OPEN_PACKAGES = [
-  "@office-open/core",
-  "@office-open/docx",
-  "@office-open/formula",
-  "@office-open/pptx",
-  "@office-open/xlsx",
-  "office-open",
-] as const;
-
-function browserOfficeOpenPlugin(): {
-  name: string;
-  transform(code: string, id: string): string | undefined;
-} {
-  const nativeZlibImport =
-    /await import\(\[\s*["']node["']\s*,\s*["']zlib["']\s*\]\.join\(["']:["']\)\)/;
-  return {
-    name: "docen-browser-office-open",
-    transform(code, id) {
-      if (!id.includes("@office-open") && !id.includes("office-open")) return undefined;
-      if (!nativeZlibImport.test(code)) return undefined;
-      return code.replace(
-        /await import\(\[\s*["']node["']\s*,\s*["']zlib["']\s*\]\.join\(["']:["']\)\)/g,
-        "await Promise.resolve({})",
-      );
-    },
-  };
-}
+import { browserOfficeOpenPlugin, officeOpenPackages } from "../../scripts/browser-office-open";
 
 export default defineConfig({
   test: {
@@ -43,6 +17,7 @@ export default defineConfig({
   pack: {
     entry: [
       "src/index.ts",
+      "src/surface.ts",
       "src/ui/**/*",
       "src/document/**/*",
       "src/workbook.ts",
@@ -76,11 +51,12 @@ export default defineConfig({
       // its layout/ subpath — this alias resolves both without pre-bundling.
       "@docen/layout": fileURLToPath(new URL("../layout/src/index.ts", import.meta.url)),
       "@docen/pptx": fileURLToPath(new URL("../pptx/src/index.ts", import.meta.url)),
+      "@docen/editor/surface": fileURLToPath(new URL("./src/surface.ts", import.meta.url)),
       "@docen/editor": fileURLToPath(new URL("./src/index.ts", import.meta.url)),
     },
   },
   optimizeDeps: {
-    exclude: [...OFFICE_OPEN_PACKAGES],
+    exclude: [...officeOpenPackages],
   },
   plugins: [browserOfficeOpenPlugin()],
   // The production demo bundle (vp build) only picks up index.html by

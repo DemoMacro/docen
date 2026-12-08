@@ -55,9 +55,9 @@ const template = html<DocenRibbonToggleButton>`
     <span class="rb-icon" ${ref("iconSlot")}></span>
     <span class="rb-label">${(x) => x.visibleLabel}</span>
   </fluent-toggle-button>
-  <fluent-tooltip anchor="target" positioning="top">
+  <docen-ribbon-tooltip anchor="target" positioning="top">
     <span class="rb-tip">${(x) => x.tooltipText}</span>
-  </fluent-tooltip>
+  </docen-ribbon-tooltip>
 `;
 
 /**

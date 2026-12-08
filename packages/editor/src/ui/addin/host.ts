@@ -1,7 +1,9 @@
 import { FASTElement } from "@microsoft/fast-element";
 
+import { renderRibbonFromSchema } from "../components/ribbon/render";
+import type DocenCommandSearch from "../components/workspace/command-search";
 import { registerLocalization } from "../i18n";
-import type { DocenAddin, DocenHost, RibbonTab } from "./types";
+import type { DocenAddin, DocenHost, RibbonControl, RibbonTab } from "./types";
 
 /**
  * Pure merge of every addin's ribbon contributions into the tab order.
@@ -13,9 +15,10 @@ import type { DocenAddin, DocenHost, RibbonTab } from "./types";
  */
 export function mergeRibbonSchema<THost extends DocenHost>(
   addins: readonly DocenAddin<THost>[],
+  builtInTabs: readonly RibbonTab[] = [],
 ): RibbonTab[] {
-  const tabs: RibbonTab[] = [];
-  const index = new Map<string, RibbonTab>();
+  const tabs = builtInTabs.map((tab) => ({ ...tab, groups: [...tab.groups] }));
+  const index = new Map(tabs.map((tab) => [tab.id, tab]));
   for (const addin of addins) {
     for (const contribution of addin.ribbon ?? []) {
       let tab = index.get(contribution.tab);
@@ -106,8 +109,22 @@ export class AddinHost<TEditor = unknown> extends FASTElement implements DocenHo
   // ── Contribution accessors ──────────────────────────────────────────────
 
   /** The merged ribbon schema — every addin ribbon contribution, in order. */
-  mergedRibbonSchema(): RibbonTab[] {
-    return mergeRibbonSchema(this.#addins);
+  mergedRibbonSchema(builtInTabs: readonly RibbonTab[] = []): RibbonTab[] {
+    return mergeRibbonSchema(this.#addins, builtInTabs);
+  }
+
+  protected renderRibbon(
+    builtInTabs: readonly RibbonTab[],
+    actions: readonly RibbonControl[] = [],
+  ): void {
+    const root = this.shadowRoot;
+    const ribbon = root?.querySelector("docen-ribbon");
+    if (!root || !ribbon) return;
+    const tabs = this.mergedRibbonSchema(builtInTabs);
+    const workspace = root.querySelector("docen-workspace") ?? this;
+    const activeTab = ribbon.querySelector("fluent-tablist")?.getAttribute("activeid");
+    ribbon.replaceChildren(renderRibbonFromSchema(tabs, actions, workspace, activeTab));
+    root.querySelector<DocenCommandSearch>("docen-command-search")?.setTabs(tabs, workspace);
   }
 
   /** Route `type` to the first registered addin that declares it. Returns

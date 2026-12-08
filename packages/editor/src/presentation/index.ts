@@ -54,7 +54,7 @@ import type { RunFont, TextFont } from "@office-open/core/drawing";
 // Leafer ships animate() as a stub that only logs — the show's entrance
 // tweens need the real plugin registered.
 import "@leafer-in/animate";
-import { App, type IGroup, type ILeaf } from "leafer-ui";
+import type { IGroup, ILeaf } from "leafer-ui";
 
 import { applyChartDataPatch, type ChartDataOptions, type ChartDataPatch } from "../chart-data";
 import {
@@ -69,16 +69,17 @@ import { ShapeDrawer, type ShapeDrawRect } from "../drawing/shape-drawer";
 import {
   AddinHost,
   applyTheme,
-  mergeRibbonSchema,
   notifyLocaleChange,
   observeLang,
   registerComponents,
   resolveTheme,
   t,
 } from "../ui";
-import { buildContextualTab, renderRibbonFromSchema } from "../ui/components/ribbon/render";
+import { buildContextualTab } from "../ui/components/ribbon/render";
 import { syncCommandSearchAvailability } from "../ui/components/workspace/command-search";
 import type { LinkValues } from "../ui/components/workspace/link-dialog";
+import "../ui/components/workspace/task-pane";
+import type DocenTaskPane from "../ui/components/workspace/task-pane";
 import { escapeHtml, presentationStyles, presentationTemplate } from "./chrome";
 import {
   bodyParagraphsOf,
@@ -131,7 +132,6 @@ import {
 } from "./find-replace";
 import {
   canRotateChild,
-  hitSlide,
   offsetChild,
   presentationOwnsKeyboardEvent,
   projectedMemberAt,
@@ -155,13 +155,8 @@ import {
 import { findShowAnimationSource } from "./show-animation";
 import { hasVisibleSlideAfter, visibleSlideAt } from "./show-navigation";
 import { changedSlides, memberBatches } from "./slide-diff";
-import {
-  paintSlideDeck,
-  SLIDE_GAP_PX,
-  repaintSlide,
-  THUMB_GAP_PX,
-  THUMB_WIDTH_PX,
-} from "./slide-paint";
+import { SLIDE_GAP_PX, THUMB_GAP_PX, THUMB_WIDTH_PX } from "./slide-paint";
+import { SlideSurface, type SlidePoint } from "./surface";
 import { TableSelectionOverlay } from "./table-overlay";
 import {
   tableGripAt,
@@ -490,14 +485,8 @@ class DocenPresentation extends AddinHost {
   /** The parsed deck — the editable model the gestures write back into. */
   #presJson: PresentationOptions | null = null;
   #pres: ProjectedPresentation | null = null;
-  /** The projection backing the current main-strip nodes; member diffs pair
-   *  old and new batches against it. */
-  #renderedMainPres: ProjectedPresentation | null = null;
-  /** The thumbnail projection backing its current nodes; thumbnail repaints
-   *  use it to pair source-child batches just like the main strip. */
-  #renderedThumbPres: ProjectedPresentation | null = null;
-  #app: App | null = null;
-  #thumbApp: App | null = null;
+  #slideSurface?: SlideSurface;
+  #thumbSurface?: SlideSurface;
   #thumbScale = 1;
   #zoom = 100;
   #overlay: DrawingOverlay | null = null;
@@ -547,7 +536,6 @@ class DocenPresentation extends AddinHost {
   readonly #history = new DeckHistory();
   /** Changed projected slides since the previous paint; undefined forces a
    *  full paint. The next render consumes and clears it. */
-  #changedSlides?: Set<number>;
   /** The find session: the query the hit list was scanned for and the cursor
    *  in it — the dialog-level highlight PowerPoint's find keeps. */
   #findQuery = "";
@@ -717,24 +705,9 @@ class DocenPresentation extends AddinHost {
     this.#shapeDrawer = new ShapeDrawer(
       {
         frameAt: (clientX, clientY) => {
-          const pres = this.#pres;
-          const point = this.#stagePointOf({ clientX, clientY } as PointerEvent);
-          if (!pres || !point) return null;
-          const surfaceRect = this.#canvasHost().getBoundingClientRect();
-          const stageRect = this.#stage.getBoundingClientRect();
-          if (stageRect.width === 0 || stageRect.height === 0) return null;
-          const scale = stageRect.width / pres.widthPx;
-          return {
-            slide: point.slide,
-            left: stageRect.left - surfaceRect.left,
-            top:
-              stageRect.top -
-              surfaceRect.top +
-              (point.slide * (pres.heightPx + SLIDE_GAP_PX) + SLIDE_GAP_PX) * scale,
-            width: pres.widthPx,
-            height: pres.heightPx,
-            scale,
-          };
+          const point = this.#stagePointOf({ clientX, clientY });
+          const frame = point && this.#slideSurface?.frame(point.slide);
+          return point && frame ? { ...frame, slide: point.slide } : null;
         },
         apply: (preset, rect) => this.#insertDrawnShape(preset, rect),
       },
@@ -752,6 +725,7 @@ class DocenPresentation extends AddinHost {
 
   disconnectedCallback(): void {
     this.#stopShow(false);
+    if (this.#textEditor) this.#exitTextEditing(true);
     super.disconnectedCallback();
     this.#shapeDrawer?.destroy();
     this.#shapeDrawer = null;
@@ -802,10 +776,8 @@ class DocenPresentation extends AddinHost {
     this.#mediaPlayer?.destroy();
     this.#mediaPlayer = null;
     if (this.#scrollRaf != null) cancelAnimationFrame(this.#scrollRaf);
-    this.#app?.destroy();
-    this.#app = null;
-    this.#thumbApp?.destroy();
-    this.#thumbApp = null;
+    this.#scrollRaf = undefined;
+    this.#destroySurfaces();
     if (this.#presJson) this.#readyPending = true;
     this.#connectionGeneration++;
   }
@@ -860,11 +832,7 @@ class DocenPresentation extends AddinHost {
     if (this.notesEditor) this.notesEditor.value = "";
     this.#notesSlideIndex = 0;
     if (!this.shadowRoot?.querySelector(".stage")) return;
-    this.#app?.destroy();
-    this.#app = null;
-    this.#thumbApp?.destroy();
-    this.#thumbApp = null;
-    this.#stage.replaceChildren();
+    this.#destroySurfaces();
     this.shadowRoot.querySelector<HTMLElement>(".slides-panel")?.setAttribute("hidden", "");
     const bar = this.#statusBar();
     if (bar) {
@@ -910,7 +878,6 @@ class DocenPresentation extends AddinHost {
     this.#spellDialog = null;
     this.#syncNotesPane(0);
     this.#pres = projectPresentation(pres);
-    this.#changedSlides = undefined;
     // The base class attaches an empty shadowRoot ahead of connect, so
     // shadowRoot presence does not mean the template stamped — same bail
     // #renderChrome does until connectedCallback renders the stored deck.
@@ -993,21 +960,7 @@ class DocenPresentation extends AddinHost {
     const titleBar = root?.querySelector("docen-title-bar");
     if (!root || !titleBar) return;
     titleBar.innerHTML = this.#renderHeader();
-    // Built-in PowerPoint tabs come from presentationRibbonTabs; external
-    // add-ins layer their own tabs on top via mergeRibbonSchema.
-    const tabs = [...presentationRibbonTabs(), ...mergeRibbonSchema(this.addins)];
-    const ribbonEl = root.querySelector("docen-ribbon")!;
-    // The workspace is the i18n scope — labels resolve against
-    // <docen-workspace lang> (forwarded from <docen-presentation lang>).
-    // closest() can't reach it from the detached fragment, so it's handed in.
-    const workspace = root.querySelector("docen-workspace") ?? document.documentElement;
-    ribbonEl.replaceChildren(renderRibbonFromSchema(tabs, [], workspace));
-    // Feed the ribbon schema to the command search (re-runs per chrome render,
-    // the same cadence as the document editor).
-    const searchEl = root.querySelector("docen-command-search") as
-      | (HTMLElement & { setTabs(tabs: readonly unknown[], scope: Element | null): void })
-      | null;
-    searchEl?.setTabs(tabs, root.querySelector("docen-workspace"));
+    this.renderRibbon(presentationRibbonTabs());
     this.#contextTabIds.clear();
     this.notesEditor?.setAttribute("placeholder", t("ppt.notes.placeholder", this));
     this.#applyRibbonGreying();
@@ -1192,7 +1145,7 @@ class DocenPresentation extends AddinHost {
     else if (name === "set-up-show") this.#openShowSetup();
     else if (name === "animate") this.#applyAnimation(event.detail?.value, "replace");
     else if (name === "add-animation") this.#applyAnimation(event.detail?.value, "add");
-    else if (name === "animation-pane") this.#toggleAnimationPane();
+    else if (name === "animation-pane") this.#toggleRightPane("animation");
     else if (name === "slide-number" || name === "date-time") this.#insertFieldBox(name);
     else if (name === "smartart") this.#insertSmartArt();
     else if (name === "symbol") this.#openSymbolDialog();
@@ -1206,8 +1159,7 @@ class DocenPresentation extends AddinHost {
     else if (name === "reset") this.#resetSlideToLayout();
     else if (name === "video" || name === "audio") this.#pickMedia();
     else if (name === "object") this.#pickObject();
-    else if (name === "select") this.#toggleSelectionPane();
-    else if (name === "selection-pane") this.#toggleSelectionPane();
+    else if (name === "select" || name === "selection-pane") this.#toggleRightPane("select");
     else if (name === "align-objects") this.#alignSelectedObject(event.detail?.value);
     else if (name === "rotate") {
       const value = event.detail?.value;
@@ -1259,12 +1211,7 @@ class DocenPresentation extends AddinHost {
    *  editor's zoom model). */
   #applyZoom(): void {
     const s = this.#zoom / 100;
-    const pres = this.#pres;
-    const strip = pres ? pres.slides.length * (pres.heightPx + SLIDE_GAP_PX) + SLIDE_GAP_PX : 0;
-    this.#stage.style.width = `${pres ? pres.widthPx * s : 0}px`;
-    this.#stage.style.height = `${strip * s}px`;
-    const tree = this.#app?.tree as IGroup | undefined;
-    if (tree) tree.scale = { x: s, y: s };
+    this.#slideSurface?.setScale(s);
     // PowerPoint's 0.5" grid, in slide px, scaled with the zoom.
     this.gridlines?.style.setProperty(
       "background-size",
@@ -1325,41 +1272,18 @@ class DocenPresentation extends AddinHost {
     const pres = this.#pres;
     if (!pres) return;
     this.#mediaPlayer?.hide();
-    // One Leafer app per connection; deck repaints clear the tree in place —
-    // destroy + recreate blanks the canvas for a frame on every gesture.
-    this.#app ??= new App({
-      view: this.#stage,
-      fill: "transparent",
-      tree: { type: "design" },
-      move: { disabled: true },
-      wheel: { disabled: true },
-    });
-    const tree = this.#app.tree as unknown as IGroup;
-    const slideChanged = slide === undefined || this.#consumeSlideChange(slide);
-    if (slideChanged && slide !== undefined && tree.children.length === pres.slides.length) {
-      repaintSlide(
-        tree,
-        pres,
-        slide,
-        () => this.#app?.forceRender(),
-        SLIDE_GAP_PX + slide * (pres.heightPx + SLIDE_GAP_PX),
-        this.#renderedMainPres?.slides[slide],
-      );
-    } else {
-      tree.clear();
-      paintSlideDeck(tree, pres, () => this.#app?.forceRender());
-    }
+    this.#slideSurface ??= new SlideSurface(this.#stage);
+    this.#slideSurface.render(pres, this.#zoom / 100, slide);
     this.#applyZoom();
-    this.#renderThumbnails(slideChanged ? slide : undefined);
+    this.#renderThumbnails(slide);
     this.#syncSlideIndicator();
-    if (slideChanged || slide === undefined) this.#renderedMainPres = pres;
   }
 
-  /** Whether slide `index` needs a repaint; first paints consume an undefined
-   *  diff as “all changed”. */
-  #consumeSlideChange(index: number): boolean {
-    const changed = this.#changedSlides;
-    return !changed || changed.has(index);
+  #destroySurfaces(): void {
+    this.#slideSurface?.destroy();
+    this.#slideSurface = undefined;
+    this.#thumbSurface?.destroy();
+    this.#thumbSurface = undefined;
   }
 
   /** The projected children that selection and hit tests address. Source JSON
@@ -2476,9 +2400,10 @@ class DocenPresentation extends AddinHost {
     if (!this.#presJson) return;
     const previous = this.#pres;
     this.#pres = projectPresentation(this.#presJson);
-    this.#changedSlides = changedSlides(previous, this.#pres);
-    this.#renderDeck(slide);
-    this.#changedSlides = undefined;
+    const changed = slide === undefined ? undefined : changedSlides(previous, this.#pres);
+    this.#renderDeck(
+      slide !== undefined && changed?.size === 1 && changed.has(slide) ? slide : undefined,
+    );
     // The paint restarted under the same selection — the table highlights or
     // transform frame snaps to the current geometry (and rejects itself if
     // the box vanished).
@@ -3832,24 +3757,23 @@ class DocenPresentation extends AddinHost {
    *  shape; the preview is a throwaway SVG over the canvas, while the model
    *  only sees the real vector freeform at pointer-up. */
   #startPen(event: PointerEvent): void {
-    const pres = this.#pres;
     const start = this.#stagePointOf(event);
-    if (!pres || !start) return;
+    const frame = start && this.#slideSurface?.frame(start.slide);
+    if (!start || !frame) return;
     event.preventDefault();
     const points = [{ x: start.x, y: start.y }];
     const host = this.#canvasHost();
-    const stageRect = this.#stage.getBoundingClientRect();
     const hostRect = host.getBoundingClientRect();
-    const scale = stageRect.width / pres.widthPx;
+    const { scale } = frame;
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     svg.append(path);
     Object.assign(svg.style, {
       position: "absolute",
-      left: `${stageRect.left - hostRect.left}px`,
-      top: `${stageRect.top - hostRect.top + (start.slide * (pres.heightPx + SLIDE_GAP_PX) + SLIDE_GAP_PX) * scale}px`,
-      width: `${pres.widthPx * scale}px`,
-      height: `${pres.heightPx * scale}px`,
+      left: `${frame.left - hostRect.left}px`,
+      top: `${frame.top - hostRect.top}px`,
+      width: `${frame.width * scale}px`,
+      height: `${frame.height * scale}px`,
       overflow: "visible",
       pointerEvents: "none",
       zIndex: "30",
@@ -3899,7 +3823,7 @@ class DocenPresentation extends AddinHost {
     const eraseAt = (x: number, y: number): void => {
       const slide = presJson.slides?.[point.slide];
       if (!slide) return;
-      const hit = hitSlide(this.#slideHits(point.slide), x, y);
+      const hit = this.#slideSurface?.hitTest({ slide: point.slide, x, y }) ?? -1;
       if (hit < 0) return;
       const selection = this.#selection;
       const children = slide.children;
@@ -4821,9 +4745,7 @@ class DocenPresentation extends AddinHost {
   #playShowAnimations(index: number): void {
     const slide = this.#presJson?.slides?.[index];
     const entries = slide?.animations;
-    const slideGroup = (this.#app?.tree as unknown as IGroup | undefined)?.children[index] as
-      | IGroup
-      | undefined;
+    const slideGroup = this.#slideSurface?.slide(index);
     if (
       !this.#showSetup.animations ||
       !slide ||
@@ -5001,29 +4923,21 @@ class DocenPresentation extends AddinHost {
 
   // ── Selection pane ───────────────────────────────────────────────────────
 
-  #selectionPane(): HTMLElement | null {
+  #selectionPane(): DocenTaskPane | null {
     return this.shadowRoot?.querySelector(".select-pane") ?? null;
   }
 
-  /** Show/hide the pane (a view state — the list re-stamps when it shows). */
-  #toggleSelectionPane(): void {
+  #toggleRightPane(kind: "select" | "animation"): void {
     const pane = this.#selectionPane();
     if (!pane) return;
-    const show = pane.hidden || this.#rightPane !== "select";
-    this.#rightPane = show ? "select" : null;
-    pane.hidden = !show;
-    if (show) this.#renderSelectionPane();
-  }
-
-  /** PowerPoint's Animation Pane: the active slide's effects in play order,
-   * with target selection and order/delete operations. */
-  #toggleAnimationPane(): void {
-    const pane = this.#selectionPane();
-    if (!pane) return;
-    const show = pane.hidden || this.#rightPane !== "animation";
-    this.#rightPane = show ? "animation" : null;
-    pane.hidden = !show;
-    if (show) this.#renderAnimationPane();
+    if (pane.open && this.#rightPane === kind) {
+      this.#rightPane = null;
+      pane.hide();
+      return;
+    }
+    this.#rightPane = kind;
+    pane.show();
+    this.#renderSelectionPane();
   }
 
   /** The selection pane's row label: the cNvPr name when the child carries
@@ -5069,10 +4983,9 @@ class DocenPresentation extends AddinHost {
   #renderSelectionPane(): void {
     const pane = this.#selectionPane();
     const list = this.selectList;
-    if (!pane || pane.hidden || !list) return;
+    if (!pane?.open || !list) return;
     if (this.#rightPane === "animation") return this.#renderAnimationPane();
-    const head = pane.querySelector<HTMLElement>(".select-head");
-    if (head) head.textContent = t("ppt.select.title", this);
+    pane.paneTitle = t("ppt.select.title", this);
     const slide = this.#activeSlideIndex();
     const children = this.#presJson?.slides?.[slide]?.children ?? [];
     const row = (child: SlideChild, root: number, path: readonly number[]): string => {
@@ -5101,9 +5014,8 @@ class DocenPresentation extends AddinHost {
   #renderAnimationPane(): void {
     const pane = this.#selectionPane();
     const list = this.selectList;
-    if (!pane || pane.hidden || !list) return;
-    const head = pane.querySelector<HTMLElement>(".select-head");
-    if (head) head.textContent = t("ppt.animation.title", this);
+    if (!pane?.open || !list) return;
+    pane.paneTitle = t("ppt.animation.title", this);
     const slide = this.#activeSlideIndex();
     const host = this.#presJson?.slides?.[slide];
     const children = host?.children ?? [];
@@ -6285,51 +6197,21 @@ class DocenPresentation extends AddinHost {
     URL.revokeObjectURL(link.href);
   }
 
-  /** The pointer position as slide-local coordinates — which slide, x/y in
-   *  slide px — or null when the pointer is outside the deck strip. */
-  #stagePointOf(event: PointerEvent | MouseEvent): { slide: number; x: number; y: number } | null {
-    const pres = this.#pres;
-    if (!pres) return null;
-    const rect = this.#stage.getBoundingClientRect();
-    if (rect.width === 0) return null;
-    const x = ((event.clientX - rect.left) / rect.width) * pres.widthPx;
-    const stripY =
-      ((event.clientY - rect.top) / rect.height) *
-      (pres.slides.length * (pres.heightPx + SLIDE_GAP_PX) + SLIDE_GAP_PX);
-    const slide = Math.floor(stripY / (pres.heightPx + SLIDE_GAP_PX));
-    if (slide < 0 || slide >= pres.slides.length) return null;
-    return { slide, x, y: stripY - slide * (pres.heightPx + SLIDE_GAP_PX) - SLIDE_GAP_PX };
+  #stagePointOf({ clientX, clientY }: Pick<MouseEvent, "clientX" | "clientY">): SlidePoint | null {
+    return this.#slideSurface?.pointAt(clientX, clientY) ?? null;
   }
 
-  /** The visible object under a slide point. A group's bounding box is not
-   *  itself paint: skip it when no member is under the pointer so earlier
-   *  text and background objects stay selectable through its empty canvas. */
-  #hitChildAt(slideIndex: number, x: number, y: number): number {
-    const hits = this.#slideHits(slideIndex);
-    for (let index = hits.length - 1; index >= 0; index -= 1) {
-      const hit = hits[index]!;
-      if (hitSlide([hit], x, y) !== hit.child) continue;
-      const child = this.#pres?.slides[slideIndex]?.children?.[hit.child];
-      if (
-        child &&
-        "group" in child &&
-        !memberAt(child, x, y) &&
-        !(
-          this.#selection?.slide === slideIndex &&
-          this.#selection.child === hit.child &&
-          !this.#selection.member
-        )
-      )
-        continue;
-      return hit.child;
-    }
-    return -1;
+  #hitChildAt(point: SlidePoint): number {
+    const selection = this.#selection;
+    const group =
+      selection?.slide === point.slide && !selection.member ? selection.child : undefined;
+    return this.#slideSurface?.hitTest(point, group) ?? -1;
   }
 
   /** The playable media frame under the slide point, resolved to the screen
    * box its overlay player docks at — null when the point hits nothing
    * playable. */
-  #mediaPlaybackAt(point: { slide: number; x: number; y: number }): MediaPlayback | null {
+  #mediaPlaybackAt(point: SlidePoint): MediaPlayback | null {
     const pres = this.#pres;
     if (!pres) return null;
     const member = pres.slides[point.slide]?.members.find(
@@ -6342,10 +6224,10 @@ class DocenPresentation extends AddinHost {
         point.y <= m.y + m.height,
     );
     if (!member || member.kind !== "mediaFrame" || !member.playable) return null;
+    const frame = this.#slideSurface?.frame(point.slide);
+    if (!frame) return null;
     const surfaceRect = this.#canvasHost().getBoundingClientRect();
-    const stageRect = this.#stage.getBoundingClientRect();
-    if (stageRect.width === 0) return null;
-    const scale = stageRect.width / pres.widthPx;
+    const { scale } = frame;
     return {
       media: member.media,
       src: member.playable.src,
@@ -6354,12 +6236,8 @@ class DocenPresentation extends AddinHost {
       ...(member.playback?.volume !== undefined ? { volume: member.playback.volume } : {}),
       ...(member.playback?.trim !== undefined ? { trim: member.playback.trim } : {}),
       ...(member.crop ? { crop: member.crop } : {}),
-      x: stageRect.left - surfaceRect.left + member.x * scale,
-      y:
-        stageRect.top -
-        surfaceRect.top +
-        (point.slide * (pres.heightPx + SLIDE_GAP_PX) + SLIDE_GAP_PX) * scale +
-        member.y * scale,
+      x: frame.left - surfaceRect.left + member.x * scale,
+      y: frame.top - surfaceRect.top + member.y * scale,
       width: member.width * scale,
       height: member.height * scale,
     };
@@ -6402,7 +6280,7 @@ class DocenPresentation extends AddinHost {
       this.#selectTableGrip(grip.kind, grip.index);
       return;
     }
-    const child = this.#hitChildAt(point.slide, point.x, point.y);
+    const child = this.#hitChildAt(point);
     const sourceChild = presJson.slides?.[point.slide]?.children?.[child];
     const extend = event.ctrlKey || event.metaKey;
     if (!this.#textEditor && child >= 0 && sourceChild && (extend || event.shiftKey)) {
@@ -6516,35 +6394,22 @@ class DocenPresentation extends AddinHost {
 
   readonly #onStageDblClick = (event: MouseEvent): void => {
     if (this.#textEditor) return;
-    const point = this.#presJson ? this.#stagePointOf(event) : null;
-    // A table under the pointer opens its cell edit; anything else opens the
-    // shape text edit (the first click of the double-click selected it).
-    if (point) {
-      // Double-click on a playable media frame opens native playback (the
-      // canvas poster keeps painting beneath the floating controls).
-      const playback = this.#mediaPlaybackAt(point);
-      if (playback) return this.#mediaPlayer?.show(playback);
-      const child = hitSlide(this.#slideHits(point.slide), point.x, point.y);
-      const target =
-        child >= 0 ? this.#presJson!.slides?.[point.slide]?.children?.[child] : undefined;
-      if (child >= 0 && target && "table" in target)
-        return this.#enterTableCellEditing(point.x, point.y, undefined, {
-          clientX: event.clientX,
-          clientY: event.clientY,
-        });
-      // A group's table member opens its cell edit — the first click of the
-      // double-click already descended into the member.
-      if (child >= 0 && target && "group" in target) {
-        const hit = memberAt(target, point.x, point.y);
-        const leaf = hit && this.#childAt(target, hit.path);
-        if (hit && leaf && "table" in leaf)
-          return this.#enterTableCellEditing(point.x, point.y, undefined, {
-            clientX: event.clientX,
-            clientY: event.clientY,
-          });
-      }
+    const point = this.#stagePointOf(event);
+    if (!point || !this.#presJson) return;
+    const playback = this.#mediaPlaybackAt(point);
+    if (playback) return this.#mediaPlayer?.show(playback);
+    const child = this.#hitChildAt(point);
+    const target = this.#presJson.slides?.[point.slide]?.children?.[child];
+    if (!target) return;
+    const caret = { clientX: event.clientX, clientY: event.clientY };
+    if ("table" in target) return this.#enterTableCellEditing(point.x, point.y, undefined, caret);
+    if ("group" in target) {
+      const hit = memberAt(target, point.x, point.y);
+      const leaf = hit && this.#childAt(target, hit.path);
+      if (leaf && "table" in leaf)
+        return this.#enterTableCellEditing(point.x, point.y, undefined, caret);
     }
-    this.#enterTextEditing({ clientX: event.clientX, clientY: event.clientY });
+    this.#enterTextEditing(caret);
   };
 
   readonly #onKeyDown = (event: KeyboardEvent): void => {
@@ -6650,43 +6515,8 @@ class DocenPresentation extends AddinHost {
     panel.removeAttribute("hidden");
     const scale = THUMB_WIDTH_PX / pres.widthPx;
     this.#thumbScale = scale;
-    // Screen-space gaps stay outside the scale: the pitch passes the thumbnail
-    // gap divided by the scale so spacing survives the coordinate shrink.
-    const pitch = pres.heightPx + THUMB_GAP_PX / scale;
-    if (
-      slide !== undefined &&
-      this.#thumbApp &&
-      (this.#thumbApp.tree as unknown as IGroup).children.length === pres.slides.length
-    ) {
-      repaintSlide(
-        this.#thumbApp.tree as unknown as IGroup,
-        pres,
-        slide,
-        () => this.#thumbApp?.forceRender(),
-        slide * pitch,
-        this.#renderedThumbPres?.slides[slide],
-      );
-      this.#renderedThumbPres = pres;
-      return;
-    }
-    this.#thumbApp?.destroy();
-    this.#renderedThumbPres = null;
-    stage.replaceChildren();
-    const thumbHeight = pres.heightPx * scale;
-    stage.style.width = `${THUMB_WIDTH_PX}px`;
-    stage.style.height = `${pres.slides.length * thumbHeight + (pres.slides.length - 1) * THUMB_GAP_PX}px`;
-    const app = new App({
-      view: stage,
-      fill: "transparent",
-      tree: { type: "design" },
-      move: { disabled: true },
-      wheel: { disabled: true },
-    });
-    this.#thumbApp = app;
-    const tree = app.tree as unknown as IGroup;
-    tree.scale = { x: scale, y: scale };
-    paintSlideDeck(tree, pres, () => app.forceRender(), pitch, 0);
-    this.#renderedThumbPres = pres;
+    this.#thumbSurface ??= new SlideSurface(stage, "thumbnails");
+    this.#thumbSurface.render(pres, scale, slide);
   }
 
   /** Click a thumbnail → bring that slide to the top of the viewport. */

@@ -68,7 +68,7 @@ const emu = (v: number): number => Math.round(v * EMU_PER_PX);
 
 /** The hit boxes for a slide's paintable children, in source order. */
 export function slideHits(
-  slide: SlideOptions,
+  slide: Pick<SlideOptions, "children">,
   members: readonly ProjectedSlideMember[] = [],
 ): SlideHit[] {
   const hits: SlideHit[] = [];
@@ -127,13 +127,18 @@ export function slideHits(
 
 /** The topmost child whose box contains the slide-local point, or -1 —
  *  later children paint on top, so the scan runs tail-first. */
-export function hitSlide(hits: readonly SlideHit[], x: number, y: number): number {
+export function hitSlide(
+  hits: readonly SlideHit[],
+  x: number,
+  y: number,
+  accepts?: (child: number) => boolean,
+): number {
   for (let i = hits.length - 1; i >= 0; i--) {
     const hit = hits[i]!;
     const contains = hit.segment
       ? segmentContains(hit.segment, hit.rotation, hit.tolerance ?? 6, x, y)
       : hitContains(hit.box, hit.rotation, x, y);
-    if (contains) return hit.child;
+    if (contains && (!accepts || accepts(hit.child))) return hit.child;
   }
   return -1;
 }

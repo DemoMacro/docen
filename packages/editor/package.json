@@ -54,8 +54,12 @@
       "import": "./dist/workbook.mjs"
     },
     "./presentation": {
-      "types": "./dist/presentation.d.mts",
-      "import": "./dist/presentation.mjs"
+      "types": "./dist/presentation/index.d.mts",
+      "import": "./dist/presentation/index.mjs"
+    },
+    "./surface": {
+      "types": "./dist/surface.d.mts",
+      "import": "./dist/surface.mjs"
     }
   },
   "scripts": {

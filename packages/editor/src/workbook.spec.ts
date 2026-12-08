@@ -1,14 +1,61 @@
 import { formulaFunctions } from "@office-open/formula";
-import { generateWorkbook, parseWorkbook } from "@office-open/xlsx";
+import { generateWorkbook, parseWorkbook, type WorksheetOptions } from "@office-open/xlsx";
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 
-import { notifyLocaleChange } from "./ui/i18n";
 import DocenWorkbook from "./workbook";
 import { workbookRibbonTabs } from "./workbook/ribbon";
 import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
 
 describe("DocenWorkbook", () => {
+  it("extends the built-in workbook ribbon through the shared add-in host", () => {
+    const editor = new DocenWorkbook();
+    const run = vi.fn();
+    document.body.append(editor);
+    try {
+      editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+      editor.addAddin({
+        id: "sheet-tools",
+        ribbon: [
+          {
+            tab: "home",
+            groups: [
+              {
+                id: "sheet-tools",
+                label: "Sheet tools",
+                controls: [
+                  { type: "button", event: "sheet-tool", label: "Sheet tool", value: "check" },
+                ],
+              },
+            ],
+          },
+        ],
+        commands: { "sheet-tool": run },
+      });
+
+      const root = editor.shadowRoot!;
+      expect(root.querySelectorAll('docen-ribbon-panel[value="home"]')).toHaveLength(1);
+      const panel = root.querySelector('docen-ribbon-panel[value="home"]')!;
+      expect(panel.querySelector('[event="auto-sum"]')).toBeTruthy();
+      const tool = panel.querySelector('[event="sheet-tool"]')!;
+      tool.dispatchEvent(
+        new CustomEvent("command", {
+          bubbles: true,
+          detail: { event: "sheet-tool", value: "check" },
+        }),
+      );
+      expect(run).toHaveBeenCalledExactlyOnceWith(editor, "check");
+
+      root.querySelector("fluent-tablist")?.setAttribute("activeid", "formulas");
+      editor.removeAddin("sheet-tools");
+      expect(root.querySelector('[event="sheet-tool"]')).toBeNull();
+      expect(root.querySelector('[event="auto-sum"]')).toBeTruthy();
+      expect(root.querySelector("fluent-tablist")?.getAttribute("activeid")).toBe("formulas");
+    } finally {
+      editor.remove();
+    }
+  });
+
   it("coalesces worksheet scroll rendering to one frame", () => {
     const callbacks: FrameRequestCallback[] = [];
     const requestFrame = vi.fn((callback: FrameRequestCallback) => {
@@ -29,6 +76,33 @@ describe("DocenWorkbook", () => {
     } finally {
       editor.remove();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("returns focus to the grid after applying or cancelling a name box edit", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+      const root = editor.shadowRoot!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      name.focus();
+      name.value = "Q450";
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(root.activeElement).toBe(canvas);
+      expect(name.value).toBe("Q450");
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+      const input = root.querySelector<HTMLInputElement>('input.editor[data-reference="Q450"]')!;
+      expect(root.activeElement).toBe(input);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      name.focus();
+      name.value = "A1";
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(root.activeElement).toBe(canvas);
+      expect(name.value).toBe("Q450");
+    } finally {
+      editor.remove();
     }
   });
 
@@ -67,6 +141,37 @@ describe("DocenWorkbook", () => {
     } finally {
       editor.remove();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("discards an uncommitted in-cell input when the workbook is remounted", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "saved" }] }] }],
+      });
+      const root = editor.shadowRoot!;
+      function startEdit(): HTMLInputElement {
+        root
+          .querySelector('[data-role="canvas"]')!
+          .dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+        return root.querySelector<HTMLInputElement>("input.editor")!;
+      }
+      const draft = startEdit();
+      draft.value = "abandoned";
+      editor.remove();
+      document.body.append(editor);
+
+      expect(root.querySelector(".editor")).toBeNull();
+      expect(root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')?.value).toBe("saved");
+      const next = startEdit();
+      expect(next.value).toBe("saved");
+      next.value = "updated";
+      next.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe("updated");
+    } finally {
+      editor.remove();
     }
   });
 
@@ -155,10 +260,13 @@ describe("DocenWorkbook", () => {
     name.value = "A1:B2";
     name.dispatchEvent(new Event("change", { bubbles: true }));
     const openMenu = vi.fn();
-    const fluentMenu = root
-      .querySelector("docen-context-menu")
-      ?.shadowRoot?.querySelector<HTMLElement>("fluent-menu");
-    Object.assign(fluentMenu!, { openMenu });
+    const closeMenu = vi.fn();
+    const menuRoot = root.querySelector("docen-context-menu")!.shadowRoot!;
+    const fluentMenu = menuRoot.querySelector("fluent-menu")!;
+    const menuList = fluentMenu.querySelector<HTMLElement>("fluent-menu-list")!;
+    Object.assign(fluentMenu, { openMenu, closeMenu });
+    expect(menuRoot.querySelector("[part='trigger'] slot")?.closest("fluent-menu")).toBeNull();
+    canvas.focus();
 
     const event = new MouseEvent("contextmenu", {
       bubbles: true,
@@ -180,6 +288,23 @@ describe("DocenWorkbook", () => {
       { text: "-" },
       { text: "Clear", event: "clear-cell" },
     ]);
+    menuList.focus();
+    menuList.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(closeMenu).toHaveBeenCalledOnce();
+    expect(root.activeElement).toBe(canvas);
+    editor.remove();
+  });
+
+  it("opens the workbook context menu once after reconnecting", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.remove();
+    document.body.append(editor);
+    const menu = editor.shadowRoot!.querySelector("docen-context-menu")!;
+    const openMenu = vi.fn();
+    Object.assign(menu.shadowRoot!.querySelector("fluent-menu")!, { openMenu });
+    menu.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    expect(openMenu).toHaveBeenCalledOnce();
     editor.remove();
   });
 
@@ -1018,6 +1143,151 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("restores and saves each worksheet's scroll origin independently of the freeze boundary", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      await editor.openXLSX(
+        await generateWorkbook({
+          worksheets: [
+            {
+              name: "Frozen",
+              freezePanes: { row: 2, col: 2, topLeftCell: "H16", state: "frozen" },
+            },
+            { name: "Scrolled", sheetView: { topLeftCell: "D10", zoomScale: 200 } },
+            { name: "Start" },
+          ],
+        }),
+      );
+      const root = editor.shadowRoot!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      const select = (index: number): void => {
+        root.querySelector<HTMLButtonElement>(`[data-sheet="${index}"]`)!.click();
+      };
+      const click = (clientX: number, clientY: number): void => {
+        canvas.dispatchEvent(new MouseEvent("pointerdown", { clientX, clientY }));
+      };
+
+      click(74, 30);
+      expect(name.value).toBe("A1");
+      click(230, 75);
+      expect(name.value).toBe("H16");
+      const frozenScroll = grid.scrollTop;
+      grid.scrollTop += 100;
+      click(230, 75);
+      const scrolledReference = name.value;
+      expect(scrolledReference).not.toBe("H16");
+
+      select(1);
+      click(140, 52);
+      expect(name.value).toBe("D10");
+      expect(editor.getZoom()).toBe(200);
+      select(2);
+      expect(grid.scrollTop).toBe(0);
+      expect(grid.scrollLeft).toBe(0);
+      select(0);
+      expect(grid.scrollTop).toBeGreaterThan(frozenScroll);
+      click(230, 75);
+      expect(name.value).toBe(scrolledReference);
+
+      const reopened = await parseWorkbook(await editor.saveXLSX());
+      expect(reopened.worksheets?.[0]?.freezePanes).toMatchObject({
+        row: 2,
+        col: 2,
+        topLeftCell: scrolledReference,
+      });
+      expect(reopened.worksheets?.[1]?.sheetView?.topLeftCell).toBe("D10");
+      expect(reopened.worksheets?.[2]?.sheetView?.topLeftCell).toBeUndefined();
+
+      root.dispatchEvent(
+        new CustomEvent("command", { detail: { event: "freeze-panes", value: "unfreeze" } }),
+      );
+      expect(grid.scrollTop).toBe(0);
+      expect(grid.scrollLeft).toBe(0);
+      root.querySelector<HTMLButtonElement>('[data-action="undo"]')!.click();
+      canvas.focus();
+      click(230, 75);
+      expect(name.value).toBe(scrolledReference);
+      root.querySelector<HTMLButtonElement>('[data-action="redo"]')!.click();
+      canvas.focus();
+      canvas.blur();
+      const unfrozen = await parseWorkbook(await editor.saveXLSX());
+      expect(unfrozen.worksheets?.[0]?.freezePanes).toBeUndefined();
+      expect(grid.scrollTop).toBe(0);
+      expect(grid.scrollLeft).toBe(0);
+    } finally {
+      editor.remove();
+    }
+  });
+
+  it("restores and saves the active cell and disjoint ranges of the active pane", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    const root = editor.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const formula = root.querySelector<HTMLInputElement>('[data-role="formula"]')!;
+    try {
+      const frozenSelection = [
+        { pane: "topLeft" as const, activeCell: "A1", sqref: "A1" },
+        { pane: "bottomRight" as const, activeCell: "H7", activeCellId: 1, sqref: "D4:E5 G6:I8" },
+      ];
+      await editor.openXLSX(
+        await generateWorkbook({
+          worksheets: [
+            {
+              name: "Frozen",
+              freezePanes: { row: 2, col: 2, state: "frozen", activePane: "bottomRight" },
+              selection: frozenSelection,
+              rows: [{ rowNumber: 7, cells: [{ reference: "H7", value: "active" }] }],
+            },
+            { name: "Other", selection: [{ activeCell: "C4", sqref: "B2:D5" }] },
+          ],
+        }),
+      );
+      expect(name.value).toBe("G6:I8,D4:E5");
+      expect(formula.value).toBe("active");
+      expect(editor.getContent()?.worksheets?.[0]?.selection).toEqual(frozenSelection);
+
+      canvas.focus();
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      root.querySelector<HTMLButtonElement>('[data-sheet="1"]')!.click();
+      expect(name.value).toBe("B2:D5");
+      name.value = "D5,E6:F7";
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      canvas.focus();
+      root.querySelector<HTMLButtonElement>('[data-sheet="0"]')!.click();
+      expect(name.value).toBe("G6:I8,D4:E5");
+
+      const output = await editor.saveXLSX();
+      const reopened = await parseWorkbook(output);
+      expect(reopened.worksheets?.[0]?.selection).toEqual([
+        frozenSelection[0],
+        { pane: "bottomRight", activeCell: "I7", sqref: "G6:I8 D4:E5" },
+      ]);
+      expect(reopened.worksheets?.[1]?.selection).toEqual([
+        { activeCell: "D5", sqref: "D5 E6:F7" },
+      ]);
+      await editor.openXLSX(output);
+      expect(name.value).toBe("G6:I8,D4:E5");
+      expect(formula.value).toBe("");
+
+      root.dispatchEvent(
+        new CustomEvent("command", { detail: { event: "freeze-panes", value: "unfreeze" } }),
+      );
+      const unfrozen = await parseWorkbook(await editor.saveXLSX());
+      expect(unfrozen.worksheets?.[0]?.selection).toEqual([
+        { activeCell: "I7", sqref: "G6:I8 D4:E5" },
+      ]);
+    } finally {
+      canvas.focus();
+      canvas.blur();
+      editor.remove();
+    }
+  });
+
   it("inserts an XLSX table from the selected data range and preserves it on round-trip", async () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -1549,6 +1819,40 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("returns to the active cell with Ctrl+Backspace and keeps the selection", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({ worksheets: [{ name: "Data" }] });
+    const root = editor.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    Object.defineProperties(grid, {
+      clientWidth: { configurable: true, value: 800 },
+      clientHeight: { configurable: true, value: 600 },
+      scrollLeft: { configurable: true, writable: true, value: 0 },
+      scrollTop: { configurable: true, writable: true, value: 0 },
+    });
+    name.value = "A1:B3,D5";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    grid.scrollTop = 3000;
+    grid.scrollLeft = 3000;
+
+    const back = new KeyboardEvent("keydown", {
+      key: "Backspace",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    canvas.dispatchEvent(back);
+
+    expect(back.defaultPrevented).toBe(true);
+    expect(name.value).toBe("A1:B3,D5");
+    expect(grid.scrollTop).toBe(0);
+    expect(grid.scrollLeft).toBe(0);
+    editor.remove();
+  });
+
   it("selects rows, columns, and the worksheet with Excel shortcuts", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -1790,9 +2094,45 @@ describe("DocenWorkbook", () => {
       "Data · A1:A3",
     );
     expect(editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="formula"]')?.value).toBe(
-      "3",
+      "1",
     );
+    canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    expect(name?.value).toBe("A1:A3");
+    expect(editor.shadowRoot?.querySelector('[data-role="formula"]')).toHaveProperty("value", "2");
     editor.remove();
+  });
+
+  it("leaves a multi-area selection when navigating with an unmodified arrow key", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        worksheets: [
+          {
+            rows: [
+              { cells: [{ reference: "A1", value: "keep" }] },
+              { cells: [{ reference: "B2", value: "clear" }] },
+              { cells: [{ reference: "B3", value: "keep" }] },
+            ],
+          },
+        ],
+      });
+      const root = editor.shadowRoot!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      name.value = "B3,A1";
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      expect(name.value).toBe("B2");
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      const cells = editor.getContent()?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? []);
+      expect(cells?.find((cell) => cell.reference === "A1")?.value).toBe("keep");
+      expect(cells?.find((cell) => cell.reference === "B2")?.value).toBeUndefined();
+      expect(cells?.find((cell) => cell.reference === "B3")?.value).toBe("keep");
+    } finally {
+      editor.remove();
+    }
   });
 
   it("selects the current region before the whole worksheet with Ctrl+A", () => {
@@ -2491,23 +2831,21 @@ describe("DocenWorkbook", () => {
     );
   });
 
-  it("localizes workbook ribbon labels when the workspace language changes", () => {
+  it("localizes the workbook when its host language changes", async () => {
     const editor = new DocenWorkbook();
+    editor.lang = "en";
     document.body.append(editor);
-    const workspace = editor.shadowRoot?.querySelector("docen-workspace");
-    workspace?.setAttribute("lang", "en");
-    notifyLocaleChange();
     const home = editor.shadowRoot?.querySelector('docen-ribbon-panel[value="home"]');
     expect(home?.querySelector('[event="auto-sum"]')?.getAttribute("label")).toBe("AutoSum");
     expect(editor.shadowRoot?.querySelectorAll(".rb-col > [size=large]")).toHaveLength(0);
-    workspace?.setAttribute("lang", "zh-CN");
-    notifyLocaleChange();
-
-    expect(
-      editor.shadowRoot
-        ?.querySelector<HTMLElement>('docen-ribbon-button[event="auto-sum"]')
-        ?.getAttribute("label"),
-    ).toBe("自动求和");
+    editor.lang = "zh-CN";
+    await vi.waitFor(() => {
+      expect(
+        editor.shadowRoot
+          ?.querySelector<HTMLElement>('docen-ribbon-button[event="auto-sum"]')
+          ?.getAttribute("label"),
+      ).toBe("自动求和");
+    });
     const insert = editor.shadowRoot?.querySelector<HTMLButtonElement>(
       '[data-action="insert-function"]',
     );
@@ -2518,6 +2856,9 @@ describe("DocenWorkbook", () => {
     expect(
       editor.shadowRoot?.querySelector('[data-role="formula"]')?.getAttribute("placeholder"),
     ).toBe("输入值或公式");
+    expect(
+      editor.shadowRoot?.querySelector('[data-action="add-sheet"]')?.getAttribute("aria-label"),
+    ).toBe("添加工作表");
     const panel = editor.shadowRoot?.querySelector('docen-ribbon-panel[value="data"]');
     editor.filename = "<new>.xlsx";
     expect(editor.shadowRoot?.querySelector(".filename")?.textContent).toBe("<new>.xlsx");
@@ -2588,6 +2929,62 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("uses End mode for one data jump and supports extending and cancelling the selection", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: 1 },
+                { reference: "D1", value: 4 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    const status = root.querySelector("docen-status-bar")!;
+    function press(key: string, modifiers: KeyboardEventInit = {}): void {
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...modifiers }));
+    }
+
+    press("End");
+    press("End", { repeat: true });
+    expect(name.value).toBe("A1");
+    expect(status.getAttribute("message")).toBe("End Mode · Data · A1");
+    press("Shift");
+    press("ArrowRight", { shiftKey: true });
+    expect(name.value).toBe("A1:D1");
+    expect(status.getAttribute("message")).toBe("Data · A1:D1");
+    press("ArrowRight");
+    expect(name.value).toBe("B1");
+    press("ArrowRight");
+    press("ArrowRight");
+    press("ArrowRight");
+    expect(name.value).toBe("E1");
+
+    press("End");
+    press("Escape");
+    press("ArrowLeft");
+    expect(name.value).toBe("D1");
+    press("End");
+    press("End");
+    press("ArrowLeft");
+    expect(name.value).toBe("C1");
+    press("End");
+    canvas.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: name }));
+    press("ArrowLeft");
+    expect(name.value).toBe("B1");
+    editor.remove();
+  });
+
   it("moves PageDown by the visible page at the current zoom", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -2596,11 +2993,73 @@ describe("DocenWorkbook", () => {
     const canvas = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
     Object.defineProperty(grid!, "clientHeight", { configurable: true, value: 400 });
+    grid!.scrollTop = 0;
     editor.setZoom(200);
 
     canvas?.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
 
     expect(name?.value).toBe("A10");
+    expect(grid?.scrollTop).toBeGreaterThan(60);
+    editor.remove();
+  });
+
+  it("pages horizontally through the scrollable pane and skips hidden columns", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [
+        {
+          name: "Data",
+          freezePanes: { col: 1, state: "frozen" },
+          columns: [{ min: 3, max: 3, hidden: true }],
+          rows: [{ cells: [{ reference: "B1", value: "active" }] }],
+        },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    Object.defineProperty(grid, "clientWidth", { configurable: true, value: 400 });
+    editor.setZoom(200);
+    name.value = "B1";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    const start = grid.scrollLeft;
+
+    canvas.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "PageDown",
+        altKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(name.value).toBe("B1:D1");
+    expect(root.querySelector('[data-role="formula"]')).toHaveProperty("value", "active");
+    expect(grid.scrollLeft).toBeGreaterThan(start + 100);
+    expect(grid.scrollTop).toBe(0);
+
+    canvas.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "PageUp", altKey: true, shiftKey: true, bubbles: true }),
+    );
+    expect(name.value).toBe("B1");
+    expect(grid.scrollLeft).toBeCloseTo(start);
+    editor.remove();
+  });
+
+  it("clamps a final page jump to the last visible row", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    editor.setContent({
+      worksheets: [{ name: "Data", rows: [{ rowNumber: 1_048_576, hidden: true }] }],
+    });
+    const root = editor.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    name.value = "A1048574";
+    name.dispatchEvent(new Event("change", { bubbles: true }));
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
+    expect(name.value).toBe("A1048575");
     editor.remove();
   });
 
@@ -4186,6 +4645,327 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("keeps in-cell pointer selection local and restores the formula bar on cancel", () => {
+    const workbook = new DocenWorkbook();
+    document.body.append(workbook);
+    workbook.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "Before" }] }] }],
+    });
+    const root = workbook.shadowRoot!;
+    root
+      .querySelector('[data-role="canvas"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const input = root.querySelector<HTMLInputElement>("input.editor")!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    input.value = "Draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    const contextMenu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    input.dispatchEvent(contextMenu);
+    expect(contextMenu.defaultPrevented).toBe(false);
+    expect(input.isConnected).toBe(true);
+    expect(formula.value).toBe("Draft");
+    expect(workbook.activeSheet?.rows?.[0]?.cells?.[0]?.value).toBe("Before");
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(formula.value).toBe("Before");
+    expect(input.isConnected).toBe(false);
+    workbook.remove();
+  });
+
+  it("commits a formula bar draft once to the original cell before a grid click", () => {
+    const workbook = new DocenWorkbook();
+    document.body.append(workbook);
+    workbook.setContent({
+      worksheets: [{ name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "Before" }] }] }],
+    });
+    const root = workbook.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 200));
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    const changed = vi.fn();
+    workbook.addEventListener("docen:change", changed);
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const input = root.querySelector<HTMLInputElement>("input.editor")!;
+    input.value = "Draft";
+    formula.focus();
+    expect(input.isConnected).toBe(false);
+    expect(formula.value).toBe("Draft");
+
+    formula.value = "=1+2";
+    canvas.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 160, clientY: 30 }),
+    );
+    formula.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe("B1");
+    expect(formula.value).toBe("");
+    expect(workbook.activeSheet?.rows?.[0]?.cells).toMatchObject([
+      { reference: "A1", formula: "1+2", value: 3 },
+    ]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    workbook.remove();
+  });
+
+  it("commits a transferred cell draft when leaving the formula bar without typing", () => {
+    const workbook = new DocenWorkbook();
+    document.body.append(workbook);
+    workbook.setContent({ worksheets: [{ name: "Sheet1" }] });
+    const root = workbook.shadowRoot!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    root.querySelector<HTMLInputElement>("input.editor")!.value = "Draft";
+    formula.focus();
+    formula.blur();
+    expect(workbook.activeSheet?.rows?.[0]?.cells?.[0]?.value).toBe("Draft");
+    workbook.remove();
+  });
+
+  it.each(["cell", "formula bar"])("picks a range inside a formula from the %s", (source) => {
+    const workbook = new DocenWorkbook();
+    document.body.append(workbook);
+    workbook.setContent({
+      worksheets: [
+        {
+          name: "Sheet1",
+          rows: [
+            {
+              cells: [
+                { reference: "A1", value: "Before" },
+                { reference: "B1", value: 7 },
+              ],
+            },
+            { cells: [{ reference: "B2", value: 4 }] },
+          ],
+        },
+      ],
+    });
+    const root = workbook.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 200));
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    if (source === "cell")
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+    const field = root.querySelector<HTMLInputElement>("input.editor") ?? formula;
+    field.focus();
+    field.value = "=SUM(X99)";
+    field.setSelectionRange(5, 8);
+
+    const pointer = (kind: string, clientY: number): void => {
+      canvas.dispatchEvent(
+        new PointerEvent(kind, { bubbles: true, button: 0, pointerId: 1, clientX: 160, clientY }),
+      );
+    };
+    pointer("pointerdown", 50);
+    pointer("pointermove", 30);
+    pointer("pointerup", 30);
+    canvas.click();
+    expect(field.value).toBe("=SUM(B1:B2)");
+    expect(formula.value).toBe(field.value);
+    expect(root.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe("A1");
+    expect(workbook.activeSheet?.rows?.[0]?.cells?.[0]?.value).toBe("Before");
+
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(workbook.activeSheet?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      formula: "SUM(B1:B2)",
+      value: 11,
+    });
+    workbook.remove();
+  });
+
+  it.each(["cell", "formula bar"])(
+    "uses arrows and F2 to select formula references from the %s",
+    (source) => {
+      const workbook = new DocenWorkbook();
+      document.body.append(workbook);
+      workbook.setContent({
+        worksheets: [
+          {
+            name: "Sheet1",
+            rows: [
+              {
+                cells: [
+                  { reference: "A1", value: "Before" },
+                  { reference: "B1", value: 7 },
+                ],
+              },
+              { cells: [{ reference: "B2", value: 4 }] },
+            ],
+          },
+        ],
+      });
+      const root = workbook.shadowRoot!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+      if (source === "cell")
+        canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "=", bubbles: true }));
+      const field = root.querySelector<HTMLInputElement>("input.editor") ?? formula;
+      field.focus();
+      field.value = "=SUM()";
+      field.setSelectionRange(5, 5);
+      const press = (key: string, shiftKey = false): boolean =>
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }),
+        );
+
+      expect(press("F2")).toBe(false);
+      expect(press("ArrowRight")).toBe(true);
+      expect(field.value).toBe("=SUM()");
+      expect(press("F2")).toBe(false);
+      expect(press("ArrowRight")).toBe(false);
+      expect(field.value).toBe("=SUM(B1)");
+      expect(press("ArrowDown", true)).toBe(false);
+      expect(field.value).toBe("=SUM(B1:B2)");
+      expect(press("ArrowUp", true)).toBe(false);
+      expect(field.value).toBe("=SUM(B1)");
+      expect(press("ArrowDown", true)).toBe(false);
+      expect(formula.value).toBe("=SUM(B1:B2)");
+      expect(root.querySelector<HTMLInputElement>('[data-role="name"]')?.value).toBe("A1");
+      expect(workbook.activeSheet?.rows?.[0]?.cells?.[0]?.value).toBe("Before");
+
+      press("Enter");
+      expect(workbook.activeSheet?.rows?.[0]?.cells?.[0]).toMatchObject({
+        reference: "A1",
+        formula: "SUM(B1:B2)",
+        value: 11,
+      });
+      workbook.remove();
+    },
+  );
+
+  it.each(["cell", "formula bar"])(
+    "picks references on another worksheet from the %s",
+    (source) => {
+      const workbook = new DocenWorkbook();
+      document.body.append(workbook);
+      workbook.setContent({
+        worksheets: [
+          { name: "Sheet1", rows: [{ cells: [{ reference: "A1", value: "Before" }] }] },
+          {
+            name: "Bob's Data",
+            rows: [
+              { cells: [{ reference: "B1", value: 7 }] },
+              { cells: [{ reference: "B2", value: 4 }] },
+            ],
+          },
+        ],
+      });
+      const root = workbook.shadowRoot!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 200));
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+      const start = (): void => {
+        if (source === "cell")
+          canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "=", bubbles: true }));
+        const field = root.querySelector<HTMLInputElement>("input.editor") ?? formula;
+        field.focus();
+        field.value = "=SUM()";
+        field.setSelectionRange(5, 5);
+        const tab = root.querySelector<HTMLButtonElement>('[data-sheet="1"]')!;
+        expect(
+          tab.dispatchEvent(
+            new PointerEvent("pointerdown", { bubbles: true, button: 0, cancelable: true }),
+          ),
+        ).toBe(false);
+        tab.click();
+        expect(workbook.activeSheet?.name).toBe("Bob's Data");
+        expect(root.activeElement).toBe(formula);
+        expect(formula.value).toBe("=SUM()");
+        for (const [type, clientY] of [
+          ["pointerdown", 30],
+          ["pointermove", 50],
+          ["pointerup", 50],
+        ] as const) {
+          canvas.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              button: 0,
+              pointerId: 1,
+              clientX: 160,
+              clientY,
+            }),
+          );
+        }
+        canvas.click();
+        expect(formula.value).toBe("=SUM('Bob''s Data'!B1:B2)");
+        expect(workbook.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe("Before");
+      };
+      start();
+      formula.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(workbook.activeSheet?.name).toBe("Sheet1");
+      expect(formula.value).toBe("Before");
+      start();
+      formula.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(workbook.activeSheet?.name).toBe("Sheet1");
+      expect(workbook.activeSheet?.rows?.[0]?.cells?.[0]).toMatchObject({
+        reference: "A1",
+        formula: "SUM('Bob''s Data'!B1:B2)",
+        value: 11,
+      });
+      expect(workbook.getContent()?.worksheets?.[1]?.rows?.[0]?.cells).toEqual([
+        { reference: "B1", value: 7 },
+      ]);
+      workbook.remove();
+    },
+  );
+
+  it("commits a non-formula draft to the original cell when switching worksheets", () => {
+    const workbook = new DocenWorkbook();
+    document.body.append(workbook);
+    workbook.setContent({ worksheets: [{ name: "Sheet1" }, { name: "Sheet2" }] });
+    const root = workbook.shadowRoot!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    formula.focus();
+    formula.value = "Draft";
+    const tab = root.querySelector<HTMLButtonElement>('[data-sheet="1"]')!;
+    expect(
+      tab.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, cancelable: true }),
+      ),
+    ).toBe(false);
+    tab.click();
+
+    expect(workbook.activeSheet?.name).toBe("Sheet2");
+    expect(workbook.activeSheet?.rows).toBeUndefined();
+    expect(workbook.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      value: "Draft",
+    });
+    workbook.remove();
+  });
+
+  it("saves a pending cross-sheet formula in its original cell", async () => {
+    const workbook = new DocenWorkbook();
+    document.body.append(workbook);
+    workbook.setContent({
+      worksheets: [
+        { name: "Sheet1" },
+        { name: "Sheet2", rows: [{ cells: [{ reference: "B1", value: 7 }] }] },
+      ],
+    });
+    const root = workbook.shadowRoot!;
+    const formula = root.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+    formula.focus();
+    formula.value = "=";
+    formula.setSelectionRange(1, 1);
+    root.querySelector<HTMLButtonElement>('[data-sheet="1"]')!.click();
+    formula.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    expect(formula.value).toBe("='Sheet2'!B1");
+
+    const saved = await parseWorkbook(await workbook.saveXLSX());
+    expect(saved.worksheets?.[0]?.rows?.[0]?.cells?.[0]).toMatchObject({
+      reference: "A1",
+      formula: { formula: "'Sheet2'!B1" },
+      value: 7,
+    });
+    expect(workbook.activeSheet?.name).toBe("Sheet1");
+    workbook.remove();
+  });
+
   it("starts multiline editing with Alt+Enter in an empty cell", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -4316,14 +5096,16 @@ describe("DocenWorkbook", () => {
     const input = editor.shadowRoot?.querySelector<HTMLTextAreaElement>(".editor");
     expect(input?.value).toBe("first\nsecond");
     input!.value = "updated\ntext";
+    input!.setSelectionRange(8, 8);
     input!.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }),
     );
     expect(editor.shadowRoot?.querySelector(".editor")).toBe(input);
+    expect(input?.value).toBe("updated\n\ntext");
     input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 
     expect(editor.getContent()?.worksheets?.[0]?.rows?.[0]?.cells?.[0]?.value).toBe(
-      "updated\ntext",
+      "updated\n\ntext",
     );
     editor.remove();
   });
@@ -4696,6 +5478,77 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
+  it("removes and adds cells with Ctrl-click and Ctrl-drag without editing deselected cells", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        worksheets: [
+          {
+            rows: [
+              { cells: [{ reference: "A1", value: "clear" }] },
+              { cells: [{ reference: "B2", value: "keep" }] },
+              { cells: [{ reference: "A3", value: "keep" }] },
+            ],
+          },
+        ],
+      });
+      const canvas = editor.shadowRoot!.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      const grid = editor.shadowRoot!.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const name = editor.shadowRoot!.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      const formula =
+        editor.shadowRoot!.querySelector<HTMLTextAreaElement>('[data-role="formula"]')!;
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+
+      function pointer(type: string, clientX: number, clientY: number, ctrlKey = false): void {
+        canvas.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            buttons: type === "pointerup" ? 0 : 1,
+            clientX,
+            clientY,
+            ctrlKey,
+          }),
+        );
+      }
+
+      pointer("pointerdown", 64, 35);
+      pointer("pointermove", 245, 77);
+      pointer("pointerup", 245, 77);
+      expect(name.value).toBe("A1:C3");
+      expect(formula.value).toBe("clear");
+
+      pointer("pointerdown", 150, 57, true);
+      pointer("pointerup", 150, 57, true);
+      expect(name.value).toBe("A1:C1,A2,C2,A3:C3");
+      expect(formula.value).toBe("clear");
+
+      pointer("pointerdown", 64, 77, true);
+      pointer("pointermove", 150, 77, true);
+      expect(name.value).toBe("A1:C1,A2,C2,C3");
+      pointer("pointermove", 64, 77, true);
+      expect(name.value).toBe("A1:C1,A2,C2,B3:C3");
+      pointer("pointerup", 64, 77, true);
+
+      pointer("pointerdown", 150, 57, true);
+      pointer("pointermove", 245, 57, true);
+      pointer("pointerup", 245, 57, true);
+      expect(name.value).toBe("B2:C2,A1:C1,A2,B3:C3");
+      expect(formula.value).toBe("keep");
+
+      pointer("pointerdown", 150, 57, true);
+      pointer("pointerup", 150, 57, true);
+      canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+      const cells = editor.getContent()?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? []);
+      expect(cells?.find((cell) => cell.reference === "A1")?.value).toBeUndefined();
+      expect(cells?.find((cell) => cell.reference === "B2")?.value).toBe("keep");
+      expect(cells?.find((cell) => cell.reference === "A3")?.value).toBe("keep");
+    } finally {
+      editor.remove();
+    }
+  });
+
   it("preserves discontiguous rows when Ctrl-dragging a row header", () => {
     const editor = new DocenWorkbook();
     document.body.append(editor);
@@ -4738,6 +5591,433 @@ describe("DocenWorkbook", () => {
 
     expect(name?.value).toBe("A3:XFD4,A1:XFD1");
     editor.remove();
+  });
+
+  it.each([
+    {
+      points: [
+        [20, 30],
+        [20, 50],
+        [20, 70],
+      ],
+      expected: "A1:XFD1,A3:XFD3",
+    },
+    {
+      points: [
+        [74, 10],
+        [138, 10],
+        [202, 10],
+      ],
+      expected: "A1:A1048576,C1:C1048576",
+    },
+  ])(
+    "subtracts a header from a larger row or column selection ($expected)",
+    ({ points, expected }) => {
+      const editor = new DocenWorkbook();
+      document.body.append(editor);
+      try {
+        editor.setContent({ worksheets: [{ name: "Sheet1" }] });
+        const root = editor.shadowRoot!;
+        const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+        const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+        const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+        vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+
+        function pointer(type: string, [clientX, clientY]: number[], ctrlKey = false): void {
+          canvas.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              buttons: type === "pointerup" ? 0 : 1,
+              clientX,
+              clientY,
+              ctrlKey,
+            }),
+          );
+        }
+
+        const [first, middle, last] = points;
+        pointer("pointerdown", first!);
+        pointer("pointermove", last!);
+        pointer("pointerup", last!);
+        pointer("pointerdown", middle!, true);
+        pointer("pointerup", middle!, true);
+
+        expect(name.value).toBe(expected);
+      } finally {
+        editor.remove();
+      }
+    },
+  );
+
+  it.each([
+    { adjacentColumn: "A", stop: "gap" },
+    { adjacentColumn: "C", stop: "content" },
+  ])(
+    "double-clicks the fill handle next to $adjacentColumn and stops at $stop",
+    async ({ adjacentColumn, stop }) => {
+      const editor = new DocenWorkbook();
+      document.body.append(editor);
+      try {
+        editor.setContent({
+          worksheets: [
+            {
+              name: "Sheet1",
+              rows: [
+                {
+                  rowNumber: 1,
+                  cells: [
+                    { reference: `${adjacentColumn}1`, value: 10 },
+                    { reference: "B1", formula: `${adjacentColumn}1+$E$1` },
+                    { reference: "E1", value: 1 },
+                  ],
+                },
+                { rowNumber: 5, cells: [{ reference: `${adjacentColumn}5`, value: 30 }] },
+                { rowNumber: 3, cells: [{ reference: `${adjacentColumn}3`, value: 0 }] },
+                {
+                  rowNumber: 4,
+                  cells:
+                    stop === "content"
+                      ? [
+                          { reference: `${adjacentColumn}4`, value: 20 },
+                          { reference: "B4", value: "keep" },
+                        ]
+                      : [{ reference: `${adjacentColumn}4`, style: { font: { bold: true } } }],
+                },
+                { rowNumber: 2, cells: [{ reference: `${adjacentColumn}2`, value: 11 }] },
+              ],
+            },
+          ],
+        });
+        const root = editor.shadowRoot!;
+        const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+        const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+        const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+        vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+        name.value = "B1";
+        name.dispatchEvent(new Event("change", { bubbles: true }));
+        grid.scrollLeft = 0;
+        grid.scrollTop = 0;
+        const change = vi.fn();
+        editor.addEventListener("docen:change", change);
+        const cells = () =>
+          editor.getContent()?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? []);
+        const filled = [
+          { reference: "B2", formula: `${adjacentColumn}2+$E$1`, value: 12 },
+          { reference: "B3", formula: `${adjacentColumn}3+$E$1`, value: 1 },
+        ];
+
+        canvas.dispatchEvent(new MouseEvent("dblclick", { clientX: 187, clientY: 40 }));
+        expect(cells()).toEqual(expect.arrayContaining(filled));
+        expect(cells()?.find((cell) => cell.reference === "B4")?.value).toBe(
+          stop === "content" ? "keep" : undefined,
+        );
+        expect(cells()?.some((cell) => cell.reference === "B5")).toBe(false);
+        expect(root.querySelector("input.editor")).toBeNull();
+        expect(name.value).toBe("B1:B3");
+        expect(change).toHaveBeenCalledTimes(1);
+
+        canvas.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+        );
+        expect(cells()?.some((cell) => cell.reference === "B2" || cell.reference === "B3")).toBe(
+          false,
+        );
+        expect(name.value).toBe("B1");
+        canvas.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true }),
+        );
+        expect(cells()).toEqual(expect.arrayContaining(filled));
+        expect(name.value).toBe("B1:B3");
+
+        await editor.openXLSX(await editor.saveXLSX());
+        expect(cells()).toEqual(
+          expect.arrayContaining(
+            filled.map((cell) =>
+              expect.objectContaining({ ...cell, formula: { formula: cell.formula } }),
+            ),
+          ),
+        );
+      } finally {
+        editor.remove();
+      }
+    },
+  );
+
+  it.each([
+    { source: "B1", target: "C1", startY: 40, targetX: 236, targetY: 30, formula: "B1+$D$1" },
+    { source: "B2", target: "B3", startY: 60, targetX: 166, targetY: 70, formula: "A3+$D$1" },
+  ])("fills from shared formula cell $source as an independent formula", async (example) => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Data",
+            rows: [
+              {
+                cells: [
+                  { reference: "A1", value: 10 },
+                  {
+                    reference: "B1",
+                    formula: {
+                      formula: "A1+$D$1",
+                      type: "shared",
+                      reference: "B1:B2",
+                      sharedIndex: 4,
+                    },
+                  },
+                  { reference: "D1", value: 1 },
+                ],
+              },
+              {
+                cells: [
+                  { reference: "A2", value: 20 },
+                  { reference: "B2", formula: { formula: "", type: "shared", sharedIndex: 4 } },
+                ],
+              },
+              { cells: [{ reference: "A3", value: 30 }] },
+            ],
+          },
+        ],
+      });
+      const root = editor.shadowRoot!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+      name.value = example.source;
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", { clientX: 187, clientY: example.startY, buttons: 1 }),
+      );
+      canvas.dispatchEvent(
+        new PointerEvent("pointermove", {
+          clientX: example.targetX,
+          clientY: example.targetY,
+          buttons: 1,
+        }),
+      );
+      canvas.dispatchEvent(
+        new PointerEvent("pointerup", { clientX: example.targetX, clientY: example.targetY }),
+      );
+      const cell = (reference: string) =>
+        editor
+          .getContent()
+          ?.worksheets?.[0]?.rows?.flatMap((row) => row.cells ?? [])
+          .find((entry) => entry.reference === reference);
+      expect(cell(example.target)?.formula).toBe(example.formula);
+      await editor.openXLSX(await editor.saveXLSX());
+      expect(cell(example.target)?.formula).toEqual({ formula: example.formula });
+      expect(cell("B1")?.formula).toMatchObject({
+        type: "shared",
+        sharedIndex: 4,
+        reference: "B1:B2",
+      });
+      expect(cell("B2")?.formula).toMatchObject({ type: "shared", sharedIndex: 4 });
+    } finally {
+      editor.remove();
+    }
+  });
+
+  it("leaves every target unchanged when a fill cannot resolve a shared formula", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Data",
+            rows: [
+              {
+                cells: [
+                  { reference: "A1", value: 10 },
+                  { reference: "B1", formula: { formula: "", type: "shared", sharedIndex: 4 } },
+                ],
+              },
+              { cells: [{ reference: "A2", value: 20 }] },
+            ],
+          },
+        ],
+      });
+      const root = editor.shadowRoot!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+      name.value = "A1:B1";
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      const before = editor.getContent();
+      const change = vi.fn();
+      editor.addEventListener("docen:change", change);
+
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", { clientX: 187, clientY: 40, buttons: 1 }),
+      );
+      canvas.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 166, clientY: 50, buttons: 1 }),
+      );
+      canvas.dispatchEvent(new PointerEvent("pointerup", { clientX: 166, clientY: 50 }));
+
+      expect(editor.getContent()).toEqual(before);
+      expect(change).not.toHaveBeenCalled();
+      expect(root.querySelector("docen-status-bar")?.getAttribute("message")).toBe(
+        "Cannot fill a cell with an unsupported formula.",
+      );
+    } finally {
+      editor.remove();
+    }
+  });
+
+  it.each<{ reason: string; sheet: WorksheetOptions; message: string }>([
+    {
+      reason: "a locked target on a protected worksheet",
+      sheet: {
+        name: "Data",
+        protection: { sheet: true },
+        rows: [
+          { cells: [{ reference: "A1", value: 10 }] },
+          { cells: [{ reference: "A2", value: 20, style: { protection: { locked: false } } }] },
+          { cells: [{ reference: "A3", value: 30 }] },
+        ],
+      },
+      message: "Cannot change a locked cell on a protected worksheet.",
+    },
+    {
+      reason: "an array formula follower",
+      sheet: {
+        name: "Data",
+        rows: [
+          { cells: [{ reference: "A1", value: 10 }] },
+          {
+            cells: [
+              {
+                reference: "A2",
+                formula: { formula: "{20;30}", type: "array", reference: "A2:A3" },
+              },
+            ],
+          },
+          { cells: [{ reference: "A3", value: 30 }] },
+        ],
+      },
+      message: "Cannot change part of an array formula.",
+    },
+  ])("rejects an entire fill that intersects $reason", ({ sheet, message }) => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({ worksheets: [sheet] });
+      const root = editor.shadowRoot!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+      const before = editor.getContent();
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", { clientX: 123, clientY: 40, buttons: 1 }),
+      );
+      canvas.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 100, clientY: 70, buttons: 1 }),
+      );
+      canvas.dispatchEvent(new PointerEvent("pointerup", { clientX: 100, clientY: 70 }));
+      expect(editor.getContent()).toEqual(before);
+      expect(root.querySelector("docen-status-bar")?.getAttribute("message")).toBe(message);
+    } finally {
+      editor.remove();
+    }
+  });
+
+  it("fills across continuous adjacent rows whose data starts below and switches sides", () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Sheet1",
+            rows: [
+              { cells: [{ reference: "B1", value: 100 }] },
+              { cells: [{ reference: "A2", value: false }] },
+              { cells: [{ reference: "C3", value: 3 }] },
+              { cells: [{ reference: "C4", formula: '""' }] },
+              { cells: [{ reference: "D5", value: 5 }] },
+            ],
+          },
+        ],
+      });
+      const root = editor.shadowRoot!;
+      const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+      const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+      const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+      vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+      name.value = "B1";
+      name.dispatchEvent(new Event("change", { bubbles: true }));
+      canvas.dispatchEvent(new MouseEvent("dblclick", { clientX: 187, clientY: 40 }));
+      expect(name.value).toBe("B1:B4");
+      expect(
+        editor.activeSheet?.rows
+          ?.flatMap((row) => row.cells ?? [])
+          .filter((cell) => cell.reference?.startsWith("B")),
+      ).toEqual([
+        { reference: "B1", value: 100 },
+        { reference: "B2", value: 100 },
+        { reference: "B3", value: 100 },
+        { reference: "B4", value: 100 },
+      ]);
+    } finally {
+      editor.remove();
+    }
+  });
+
+  it("writes XLSX cells in coordinate order without moving implicit coordinates", async () => {
+    const editor = new DocenWorkbook();
+    document.body.append(editor);
+    try {
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Sheet1",
+            rows: [
+              { rowNumber: 7, cells: [{ reference: "D7", value: 4 }, { value: 2 }] },
+              { cells: [{ value: "second row" }] },
+              {
+                rowNumber: 6,
+                cells: [
+                  { reference: "AA6", value: "AA" },
+                  { reference: "Z6", value: "Z" },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      const source = editor.getContent();
+      const reopened = await parseWorkbook(await editor.saveXLSX());
+      expect(
+        reopened.worksheets?.[0]?.rows?.map((row) => [
+          row.rowNumber,
+          row.cells?.map((cell) => [cell.reference, cell.value]),
+        ]),
+      ).toEqual([
+        [2, [[undefined, "second row"]]],
+        [
+          6,
+          [
+            ["Z6", "Z"],
+            ["AA6", "AA"],
+          ],
+        ],
+        [
+          7,
+          [
+            ["B7", 2],
+            ["D7", 4],
+          ],
+        ],
+      ]);
+      expect(editor.getContent()).toEqual(source);
+    } finally {
+      editor.remove();
+    }
   });
 
   it("fills a numeric series through the worksheet fill handle", () => {
@@ -5251,34 +6531,68 @@ describe("DocenWorkbook", () => {
     editor.remove();
   });
 
-  it("positions the cell editor in the scrolled frozen-pane viewport", () => {
-    const editor = new DocenWorkbook();
-    document.body.append(editor);
-    editor.setContent({
-      worksheets: [
-        {
-          name: "Frozen",
-          freezePanes: { row: 2, col: 2, state: "frozen" },
-          rows: [{ rowNumber: 100, cells: [{ reference: "H100", value: "visible" }] }],
-        },
-      ],
-    });
-    const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    Object.defineProperties(grid!, {
-      clientWidth: { configurable: true, value: 800 },
-      clientHeight: { configurable: true, value: 600 },
-    });
-    const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
-    name!.value = "H100";
-    name!.dispatchEvent(new Event("change", { bubbles: true }));
-    editor.shadowRoot
-      ?.querySelector<HTMLElement>('[data-role="canvas"]')
-      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
+  it.each([100, 150])(
+    "positions the cell editor in the scrolled frozen pane at %i%% zoom",
+    (zoom) => {
+      const editor = new DocenWorkbook();
+      document.body.append(editor);
+      editor.setContent({
+        worksheets: [
+          {
+            name: "Frozen",
+            freezePanes: { row: 2, col: 2, state: "frozen" },
+            rows: [{ rowNumber: 100, cells: [{ reference: "H100", value: "visible" }] }],
+          },
+        ],
+      });
+      const grid = editor.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+      Object.defineProperties(grid!, {
+        clientWidth: { configurable: true, value: 800 },
+        clientHeight: { configurable: true, value: 600 },
+      });
+      editor.setZoom(zoom);
+      const name = editor.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
+      name!.value = "H100";
+      name!.dispatchEvent(new Event("change", { bubbles: true }));
+      editor.shadowRoot
+        ?.querySelector<HTMLElement>('[data-role="canvas"]')
+        ?.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true }));
 
-    const input = editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor");
-    expect(Number.parseFloat(input?.style.left ?? "NaN") - grid!.scrollLeft).toBeLessThan(800);
-    expect(Number.parseFloat(input?.style.top ?? "NaN") - grid!.scrollTop).toBeLessThan(600);
-    editor.remove();
+      const input = editor.shadowRoot?.querySelector<HTMLInputElement>("input.editor");
+      const left = (Number.parseFloat(input?.style.left ?? "NaN") * zoom) / 100 - grid!.scrollLeft;
+      const top = (Number.parseFloat(input?.style.top ?? "NaN") * zoom) / 100 - grid!.scrollTop;
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(left).toBeLessThan(800);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(600);
+      editor.remove();
+    },
+  );
+
+  it("hits the visible scrolled column at the frozen pane boundary", () => {
+    const workbook = new DocenWorkbook();
+    document.body.append(workbook);
+    workbook.setContent({
+      worksheets: [{ name: "Frozen", freezePanes: { col: 1, state: "frozen" } }],
+    });
+    const root = workbook.shadowRoot!;
+    const grid = root.querySelector<HTMLElement>('[data-role="grid"]')!;
+    const canvas = root.querySelector<HTMLElement>('[data-role="canvas"]')!;
+    const name = root.querySelector<HTMLInputElement>('[data-role="name"]')!;
+    vi.spyOn(grid, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 200));
+    grid.scrollLeft = 1000;
+    const select = (clientX: number): string => {
+      canvas.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX, clientY: 30 }),
+      );
+      return name.value;
+    };
+
+    expect(select(122)).toBe("A1");
+    const visibleColumn = select(124);
+    expect(visibleColumn).not.toMatch(/^[AB]1$/);
+    expect(select(123)).toBe(visibleColumn);
+    workbook.remove();
   });
 
   it("edits merged cells through their top-left cell and moves past the merged range", () => {

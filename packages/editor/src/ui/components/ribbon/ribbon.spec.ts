@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import DocenRibbon from "./ribbon";
+import DocenRibbonGroup from "./ribbon-group";
+import DocenRibbonPanel from "./ribbon-panel";
 
 it("collapses the current workspace ribbon and lets tabs temporarily reveal commands", async () => {
   const workspace = document.createElement("docen-workspace");
@@ -28,5 +30,57 @@ it("collapses the current workspace ribbon and lets tabs temporarily reveal comm
     expect(ribbon.currentMode).toBe("always");
   } finally {
     workspace.remove();
+  }
+});
+
+it("compacts trailing groups without recreating controls and restores them on resize", () => {
+  const panel = new DocenRibbonPanel();
+  const leading = new DocenRibbonGroup();
+  const trailing = new DocenRibbonGroup();
+  const control = document.createElement("button");
+  trailing.append(control);
+  panel.append(leading, trailing);
+  let width = 320;
+  vi.spyOn(leading, "expandedWidth").mockReturnValue(150);
+  vi.spyOn(trailing, "expandedWidth").mockReturnValue(160);
+  let resize: (() => void) | undefined;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
+  const showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "showPopover");
+  Object.defineProperty(HTMLElement.prototype, "showPopover", {
+    configurable: true,
+    value: vi.fn(),
+  });
+  try {
+    document.body.append(panel);
+    Object.defineProperty(panel, "clientWidth", { configurable: true, get: () => width });
+    expect(resize).toBeDefined();
+    resize?.();
+    expect(panel.querySelector("[data-compact]")).toBeNull();
+
+    width = 240;
+    resize?.();
+    expect(leading.hasAttribute("data-compact")).toBe(false);
+    expect(trailing.hasAttribute("data-compact")).toBe(true);
+    expect(trailing.shadowRoot?.querySelector("[popover]")).not.toBeNull();
+
+    width = 320;
+    resize?.();
+    expect(trailing.hasAttribute("data-compact")).toBe(false);
+    expect(trailing.shadowRoot?.querySelector("[popover]")).toBeNull();
+    expect(trailing.firstElementChild).toBe(control);
+  } finally {
+    panel.remove();
+    if (showPopover) Object.defineProperty(HTMLElement.prototype, "showPopover", showPopover);
+    else Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+    vi.unstubAllGlobals();
   }
 });

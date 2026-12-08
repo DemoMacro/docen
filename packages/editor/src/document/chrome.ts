@@ -191,10 +191,6 @@ export const documentTemplate = html`
     </docen-task-pane>
     <docen-status-bar slot="status" part="status"></docen-status-bar>
   </docen-workspace>
-  <!-- The edit bridge's textarea lives here, at the shadow root: inside the
-       workspace it would sit under docen-context-menu, whose fluent-menu
-       treats Space/Enter as menu keys and preventDefaults them — killing the
-       textarea's beforeinput (spaces and Enter silently dropped). -->
   <div class="input-layer" part="input-layer"></div>
   <docen-options-dialog part="options"></docen-options-dialog>
   <docen-word-count-dialog part="word-count"></docen-word-count-dialog>

@@ -360,15 +360,29 @@ export class CaretMap {
           })),
         );
       }
-      collectLayoutParas(
-        p.items,
-        page,
-        origin.contentLeftPx,
-        origin.contentTopPx,
-        laid,
-        boxDrafts,
-        this.tableZones,
-      );
+      if (p.segments) {
+        for (const segment of p.segments) {
+          collectLayoutParas(
+            p.items.slice(segment.startItem, segment.endItemExclusive),
+            page,
+            segment.contentLeftPx ?? origin.contentLeftPx,
+            origin.contentTopPx,
+            laid,
+            boxDrafts,
+            this.tableZones,
+          );
+        }
+      } else {
+        collectLayoutParas(
+          p.items,
+          page,
+          origin.contentLeftPx,
+          origin.contentTopPx,
+          laid,
+          boxDrafts,
+          this.tableZones,
+        );
+      }
     });
     // PM side: every textblock, document order (descendants).
     const tbs: { node: PmNode; pos: number }[] = [];

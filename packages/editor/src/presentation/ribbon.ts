@@ -164,7 +164,7 @@ const shapesGallery = (): RibbonControlOrLayout => {
     label: cmd("shapes"),
     icon: "shapes",
     size: "large",
-    visibleCount: 6,
+    visibleCount: 4,
     items: SHAPE_GROUPS.flatMap(({ header, shapes }) => [
       { text: header, header: true },
       ...shapes.map((token) => ({
@@ -567,14 +567,15 @@ export function presentationRibbonTabs(): RibbonTab[] {
         group("clipboard", [btn("paste", cmd("paste"), { icon: "paste", size: "large" })]),
         group("slides", [
           btn("new-slide", cmd("new-slide"), { icon: "new", size: "large" }),
-          btn("delete-slide", cmd("delete-slide"), { icon: "delete-slide", size: "large" }),
-          btn("duplicate-slide", cmd("duplicate-slide"), {
-            icon: "duplicate-slide",
-            size: "large",
-          }),
-          btn("layout", cmd("layout"), { icon: "page-size", size: "large" }),
-          btn("reset", cmd("reset"), { icon: "sync", size: "large" }),
-          btn("section", cmd("section"), { icon: "columns", size: "large" }),
+          columnOf(
+            btn("layout", cmd("layout"), { icon: "page-size" }),
+            btn("reset", cmd("reset"), { icon: "sync" }),
+            btn("section", cmd("section"), { icon: "columns" }),
+          ),
+          columnOf(
+            btn("duplicate-slide", cmd("duplicate-slide"), { icon: "duplicate-slide" }),
+            btn("delete-slide", cmd("delete-slide"), { icon: "delete-slide" }),
+          ),
         ]),
         group("font", [
           columnOf(
@@ -629,13 +630,17 @@ export function presentationRibbonTabs(): RibbonTab[] {
         ]),
         group("drawing", [
           shapesGallery(),
-          btn("bring-front", cmd("bring-front"), { icon: "bring-front", size: "large" }),
-          btn("send-back", cmd("send-back"), { icon: "send-back", size: "large" }),
+          columnOf(
+            btn("bring-front", cmd("bring-front"), { icon: "bring-front" }),
+            btn("send-back", cmd("send-back"), { icon: "send-back" }),
+          ),
         ]),
         group("editing", [
-          btn("find", cmd("find"), { icon: "search", size: "large" }),
-          btn("replace", cmd("replace"), { icon: "replace", size: "large" }),
-          btn("select", cmd("select"), { icon: "selection-pane", size: "large" }),
+          columnOf(
+            btn("find", cmd("find"), { icon: "search" }),
+            btn("replace", cmd("replace"), { icon: "replace" }),
+            btn("select", cmd("select"), { icon: "selection-pane" }),
+          ),
         ]),
       ],
     },

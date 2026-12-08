@@ -172,23 +172,9 @@ export const presentationStyles = css`
   }
   /* The selection pane (PowerPoint's Selection pane): the active slide's
      object list, one row per child with an eye toggle and a name. */
-  .select-pane {
-    width: 224px;
-    display: flex;
-    flex-direction: column;
-    background: var(--docen-color-bg, #fff);
-    border-inline-start: 1px solid var(--docen-color-divider, #e1e1e1);
-  }
-  .select-pane[hidden] {
-    display: none;
-  }
-  .select-head {
-    padding: 10px 12px 6px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--docen-color-fg-muted, #616161);
-  }
   .select-list {
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     padding: 0 6px 12px;
   }
@@ -729,10 +715,9 @@ export const presentationTemplate = html<PresentationTemplateRefs>`
         <div class="thumb-selection" ${ref("thumbSelection")}></div>
       </div>
     </div>
-    <aside class="select-pane" slot="task-pane-end" part="select-pane" hidden>
-      <div class="select-head"></div>
+    <docen-task-pane class="select-pane" slot="task-pane-end" part="select-pane" position="end">
       <div class="select-list" ${ref("selectList")}></div>
-    </aside>
+    </docen-task-pane>
     <docen-document-area>
       <div class="docen-canvas" part="page">
         <div class="stage"></div>

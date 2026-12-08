@@ -13,17 +13,18 @@ export function renderRibbonFromSchema(
   tabs: readonly RibbonTab[],
   actions: readonly RibbonControl[] = [],
   scope: Element = document.documentElement,
+  activeTab?: string | null,
 ): DocumentFragment {
   const fragment = document.createDocumentFragment();
   const tabList = document.createElement("fluent-tablist");
   tabList.setAttribute("slot", "tabs");
   tabList.setAttribute("appearance", "transparent");
-  const activeId = tabs[0]?.id ?? "";
+  const visibleTabs = tabs.filter((tab) => !tab.contextual);
+  const activeId = visibleTabs.find((tab) => tab.id === activeTab)?.id ?? visibleTabs[0]?.id;
   if (activeId) tabList.setAttribute("activeid", activeId);
   fragment.append(tabList);
 
-  for (const tab of tabs) {
-    if (tab.contextual) continue;
+  for (const tab of visibleTabs) {
     const built = buildContextualTab(tab, scope);
     tabList.append(built.tab);
     fragment.append(built.panel);

@@ -1,3 +1,63 @@
+import type { WorksheetOptions } from "@office-open/xlsx";
+
+export const MAX_ROWS = 1_048_576;
+export const MAX_COLUMNS = 16_384;
+export const SHEET_BOUNDS = { rows: MAX_ROWS, columns: MAX_COLUMNS } as const;
+
+export function frozenPaneOf(
+  sheet: WorksheetOptions,
+  bounds: { rows: number; columns: number },
+): { rows: number; columns: number } {
+  const pane = sheet.freezePanes;
+  if (pane?.split === true || pane?.state === "split") return { rows: 0, columns: 0 };
+  return {
+    rows: Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0))),
+    columns: Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0))),
+  };
+}
+
+export function indexAtOffset(
+  offset: number,
+  start: (index: number) => number,
+  size: (index: number) => number,
+  max: number,
+): number | undefined {
+  let low = 1;
+  let high = max;
+  while (low <= high) {
+    const index = Math.floor((low + high) / 2);
+    const begin = start(index);
+    const width = size(index);
+    const end = begin + width;
+    if (offset < begin) high = index - 1;
+    else if (width === 0 || offset >= end) low = index + 1;
+    else return index;
+  }
+  return undefined;
+}
+
+export function* visibleAxisIndices(
+  first: number,
+  last: number,
+  start: (index: number) => number,
+  size: (index: number) => number,
+  limit = Infinity,
+): IterableIterator<number> {
+  let index = first;
+  while (index <= last) {
+    const offset = start(index);
+    if (offset >= limit) return;
+    if (size(index) > 0) {
+      yield index;
+      index += 1;
+    } else {
+      const next = indexAtOffset(offset, start, size, last);
+      if (next === undefined || next <= index) return;
+      index = next;
+    }
+  }
+}
+
 export interface AxisOverride {
   start: number;
   end: number;

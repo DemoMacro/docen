@@ -690,14 +690,14 @@ const template = html<DocenColorPicker>`
       </div>
     </div>
   </div>
-  <fluent-tooltip
+  <docen-ribbon-tooltip
     anchor="target"
     positioning="top"
     ?hidden="${(x) => !x.tooltipText}"
     ${ref("tooltipEl")}
   >
     <span class="rb-tip">${(x) => x.tooltipText}</span>
-  </fluent-tooltip>
+  </docen-ribbon-tooltip>
 `;
 
 /**

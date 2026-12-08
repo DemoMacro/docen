@@ -37,6 +37,7 @@ if (typeof HTMLCanvasElement !== "undefined") {
       rotate: () => undefined,
       save: () => undefined,
       scale: () => undefined,
+      setLineDash: () => undefined,
       setTransform: () => undefined,
       stroke: () => undefined,
       strokeText: () => undefined,

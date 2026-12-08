@@ -35,17 +35,16 @@ import type {
  * off the per-sync path. App, not the bare Leafer class: `editor` in the
  * config triggers the tree+sky layer creation (without it no canvas appears).
  *
- * Demo-isolated for now: this module mounts into a plain container the demo
- * owns and injects its own page styles; it wires into <docen-document> only
- * after the editing milestones (M-R2+) land.
+ * Mounts into a DOM container supplied by the editor or its host application.
  */
 import type { FlowPage, FontMetrics, LaidOutParagraph, LaidOutStackItem } from "@docen/layout";
-import { flowBoxForPage, stackBlocks, TextMeasurer } from "@docen/layout";
+import { flowBoxForPage, flowBoxForSegment, stackBlocks, TextMeasurer } from "@docen/layout";
 import { App, Debug, Group, Line, Rect, Text, type IGroup } from "leafer-ui";
 
 import { collectPageParas } from "./caret-map";
 import { diffFlowItems } from "./item-diff";
 import { computeLineNumbers } from "./line-numbers";
+import { deepEq } from "./page-eq";
 
 const PAGE_GAP = 24;
 
@@ -85,6 +84,7 @@ interface PageLayers {
   overlay: Group;
   /** The flow items the item groups were painted from (the diff's old side). */
   lastItems: readonly FlowItem[];
+  itemGeometry?: { width: number; columns?: ProjectedColumns }[];
   /** Each item's hit-box / text-stack counts, in item order — how the
    *  incremental path carries the kept items' boxes over. */
   itemHitCounts: number[];
@@ -244,16 +244,12 @@ export class CanvasStage {
   constructor(
     stage: HTMLElement,
     private readonly ctx: CanvasStageContext,
+    scrollRoot = stage.parentElement,
   ) {
-    // The scroll container the continuous-view window renderer tracks. The
-    // stage host's parent is NOT it — the scrolling surface is the document
-    // area above (scroll doesn't bubble, so the listener must sit on the
-    // real scroller). The IO root below shares the immediate parent, whose
-    // moving rect keeps the intersection math honest while scrolling.
-    this.#scrollRoot = stage.closest("docen-document-area") ?? stage.parentElement;
+    this.#scrollRoot = scrollRoot;
     // The page layer: a fit-content centered stack inside the host's scroll
     // container. NOT a scroll surface itself.
-    this.shell = document.createElement("div");
+    this.shell = stage.ownerDocument.createElement("div");
     this.shell.className = "canvas-pages";
     Object.assign(this.shell.style, {
       width: "fit-content",
@@ -290,16 +286,8 @@ export class CanvasStage {
           }
         }
       },
-      // The IO root is the SCROLL CONTAINER (the stage host's parent), not the
-      // viewport: rootMargin only widens the root's clip rect, and an
-      // intermediate overflow:auto box re-clips it — pages below the scroller's
-      // visible area would never pre-render against a viewport root. The
-      // margins (order top/right/bottom/left) pre-render ahead of BOTH scroll
-      // directions: downward for fast scrolls, and upward because deletion
-      // pulls content up — the viewport effectively scans upward through the
-      // doc, and a one-sided margin there shows blank pages while holding
-      // Backspace.
-      { root: stage.parentElement, rootMargin: "150% 0px 150% 0px" },
+      // Expand the scroll container's clip rect so pages pre-render in both directions.
+      { root: this.#scrollRoot, rootMargin: "150% 0px 150% 0px" },
     );
     // Leafer samples devicePixelRatio at App creation and misses a cross-
     // monitor / browser-zoom change, leaving the canvas CSS-stretched (blurry
@@ -690,7 +678,7 @@ export class CanvasStage {
           `${CanvasStage.BORDER_STYLE[side.style] ?? "solid"} ` +
           `#${side.color && side.color !== "auto" ? side.color : "000000"}`
         : "none";
-    const div = document.createElement("div");
+    const div = this.shell.ownerDocument.createElement("div");
     div.className = "page-borders";
     Object.assign(div.style, {
       position: "absolute",
@@ -724,7 +712,7 @@ export class CanvasStage {
     let div = frame.querySelector<HTMLDivElement>(":scope > .crop-marks");
     if (!div) {
       const c = "var(--docen-color-crop, #c0c0c0)";
-      div = document.createElement("div");
+      div = this.shell.ownerDocument.createElement("div");
       div.className = "crop-marks";
       Object.assign(div.style, {
         position: "absolute",
@@ -806,7 +794,7 @@ export class CanvasStage {
       );
     };
     const mount = (cls: string, style: Partial<CSSStyleDeclaration>, svg: string): void => {
-      const div = document.createElement("div");
+      const div = this.shell.ownerDocument.createElement("div");
       div.className = cls;
       // Two assign targets, not one spread object: the linter flags spreading
       // a CSSStyleDeclaration-typed value (index-signature interface) into an
@@ -878,14 +866,14 @@ export class CanvasStage {
       const flow = this.sectionAt(this.slots.length).flow;
       const w = this.pageCss(flow.pageWidthPx);
       const h = this.pageCss(flow.pageHeightPx);
-      const frame = document.createElement("div");
+      const frame = this.shell.ownerDocument.createElement("div");
       Object.assign(frame.style, {
         position: "relative",
         width: `${w}px`,
         height: `${h}px`,
       } satisfies Partial<CSSStyleDeclaration>);
       // Pristine inner div the App takes over as its view.
-      const el = document.createElement("div");
+      const el = this.shell.ownerDocument.createElement("div");
       el.style.width = `${w}px`;
       el.style.height = `${h}px`;
       frame.append(el);
@@ -1197,7 +1185,13 @@ export class CanvasStage {
       pageNumbering,
     } = this.sectionAt(index);
     const flow = flowBoxForPage(sectionFlow, index);
+    const segments = this.pages[index]?.segments;
     const marks = this.lineNumberMarks.get(index);
+    const lineNumberConfig =
+      lineNumbers ??
+      segments
+        ?.map((segment) => this.ctx.sections[segment.section]?.lineNumbers)
+        .find((config) => config !== undefined);
     const ctx: PaintContext = {
       metrics: this.ctx.metrics,
       flow,
@@ -1216,7 +1210,9 @@ export class CanvasStage {
       // its last paragraph (Word stacks them above ALL text).
       deferredDrawings: [],
       columns,
-      ...(lineNumbers && marks?.length ? { lineNumbers: { config: lineNumbers, marks } } : {}),
+      ...(lineNumberConfig && marks?.length
+        ? { lineNumbers: { config: lineNumberConfig, marks } }
+        : {}),
       ...(pageNumbering
         ? {
             pageNumber: {
@@ -1327,7 +1323,10 @@ export class CanvasStage {
       paintScene(tree, items, ctx, this.pages[index]?.segments);
       paintLineNumbers(tree, ctx);
       paintColumnSeparators(tree, ctx, this.pages[index]?.segments);
-      paintFootnotes(tree, this.pages[index]?.footnotes, ctx);
+      paintFootnotes(tree, this.pages[index]?.footnotes, {
+        ...ctx,
+        flow: flowBoxForSegment(ctx.flow, segments?.at(-1)),
+      });
       // Under the story-edit veil like the rest of the body — the story being
       // edited paints above (opaque) on top.
       this.#flushDrawings(ctx);
@@ -1391,68 +1390,62 @@ export class CanvasStage {
     hitBoxes: DrawingHitBox[],
     shapeTextStacks: ShapeTextStack[],
   ): void {
-    const { flow } = ctx;
-    const ops = diffFlowItems(layers.lastItems, items);
-    if (!ops || layers.items.length !== items.length) {
-      // A full rebuild also recovers the incremental fallback below (its
-      // carried-over boxes would otherwise double with these).
-      hitBoxes.length = 0;
-      shapeTextStacks.length = 0;
+    const ops =
+      layers.items.length === items.length ? diffFlowItems(layers.lastItems, items) : null;
+    const stale = hitBoxes.splice(0, hitBoxes.length);
+    const staleStacks = shapeTextStacks.splice(0, shapeTextStacks.length);
+    if (!ops) {
       layers.body.clear();
       layers.items = items.map(() => new Group());
       layers.overlay = new Group();
       layers.body.add([...layers.items, layers.overlay]);
       layers.itemHitCounts = [];
       layers.itemStackCounts = [];
-      ctx.floatsTarget = { behind: layers.behind, body: layers.overlay };
-      for (const [i, item] of items.entries()) {
-        const g = layers.items[i]!;
-        g.x = flow.contentLeftPx + (item.xPx ?? 0);
-        g.y = flow.contentTopPx + item.yPx;
-        ctx.origin = { x: g.x, y: g.y };
-        ctx.columns = this.columnsForItem(ctx.pageIndex, i);
-        const before = hitBoxes.length;
-        const beforeStacks = shapeTextStacks.length;
-        paintItem(g, item, ctx);
-        layers.itemHitCounts.push(hitBoxes.length - before);
-        layers.itemStackCounts.push(shapeTextStacks.length - beforeStacks);
-      }
-      layers.lastItems = items;
-      this.#refreshHitParas(ctx.pageIndex, hitBoxes, shapeTextStacks);
-      this.#paintOverlay(layers, ctx);
-      return;
     }
-    // Incremental: the kept boxes ride over (counted per item), the repainted
-    // ones are produced fresh by their paintItem walk.
-    const stale = hitBoxes.splice(0, hitBoxes.length);
-    const staleStacks = shapeTextStacks.splice(0, shapeTextStacks.length);
     ctx.floatsTarget = { behind: layers.behind, body: layers.overlay };
-    for (const [i, op] of ops.entries()) {
-      const item = items[i]!;
+    const previousGeometry = layers.itemGeometry;
+    const geometry: NonNullable<PageLayers["itemGeometry"]> = [];
+    const segments = this.pages[ctx.pageIndex]?.segments;
+    let segmentIndex = 0;
+    for (const [i, item] of items.entries()) {
+      let segment = segments?.[segmentIndex];
+      while (segment && i >= segment.endItemExclusive) {
+        segment = segments?.[++segmentIndex];
+      }
+      const flow = flowBoxForSegment(ctx.flow, segment);
+      const columns = segment ? segment.columns : ctx.columns;
+      geometry.push({ width: flow.contentWidthPx, columns });
       const g = layers.items[i]!;
-      if (op.kind === "keep") {
-        // Absolute reposition, not +=dy — self-heals accumulated rounding.
-        g.y = flow.contentTopPx + item.yPx;
-        hitBoxes.push(...stale.splice(0, layers.itemHitCounts[i]!));
-        shapeTextStacks.push(...staleStacks.splice(0, layers.itemStackCounts[i]!));
+      const x = flow.contentLeftPx + (item.xPx ?? 0);
+      const y = flow.contentTopPx + item.yPx;
+      const previousBoxes = ops ? stale.splice(0, layers.itemHitCounts[i]!) : [];
+      const previousStacks = ops ? staleStacks.splice(0, layers.itemStackCounts[i]!) : [];
+      const moved = x !== g.x || y !== g.y;
+      g.x = x;
+      g.y = y;
+      if (
+        ops?.[i]?.kind === "keep" &&
+        deepEq(previousGeometry?.[i], geometry[i]) &&
+        (!moved || (previousBoxes.length === 0 && previousStacks.length === 0))
+      ) {
+        hitBoxes.push(...previousBoxes);
+        shapeTextStacks.push(...previousStacks);
         continue;
       }
       const before = hitBoxes.length;
       const beforeStacks = shapeTextStacks.length;
       g.clear();
-      ctx.origin = {
-        x: flow.contentLeftPx + (item.xPx ?? 0),
-        y: flow.contentTopPx + item.yPx,
-      };
-      ctx.columns = this.columnsForItem(ctx.pageIndex, i);
-      paintItem(g, item, ctx);
+      paintItem(g, item, { ...ctx, flow, columns, origin: { x, y } });
       layers.itemHitCounts[i] = hitBoxes.length - before;
       layers.itemStackCounts[i] = shapeTextStacks.length - beforeStacks;
     }
     layers.lastItems = items;
-    if (!this.#refreshHitParas(ctx.pageIndex, hitBoxes, shapeTextStacks)) {
+    layers.itemGeometry = geometry;
+    if (!this.#refreshHitParas(ctx.pageIndex, hitBoxes, shapeTextStacks) && ops) {
       // The page's paragraph list is not isomorphic — pairing is impossible.
       // One full rebuild re-anchors every box against a single generation.
+      layers.lastItems = [];
+      if (ctx.deferredDrawings) ctx.deferredDrawings.length = 0;
       this.paintBodyItems(layers, items, ctx, hitBoxes, shapeTextStacks);
       return;
     }
@@ -1465,16 +1458,13 @@ export class CanvasStage {
   #paintOverlay(layers: PageLayers, ctx: PaintContext): void {
     layers.overlay.clear();
     paintLineNumbers(layers.overlay, ctx);
-    paintColumnSeparators(layers.overlay, ctx, this.pages[ctx.pageIndex]?.segments);
-    paintFootnotes(layers.overlay, this.pages[ctx.pageIndex]?.footnotes, ctx);
+    const page = this.pages[ctx.pageIndex];
+    paintColumnSeparators(layers.overlay, ctx, page?.segments);
+    paintFootnotes(layers.overlay, page?.footnotes, {
+      ...ctx,
+      flow: flowBoxForSegment(ctx.flow, page?.segments?.at(-1)),
+    });
     this.#flushDrawings(ctx);
-  }
-
-  private columnsForItem(pageIndex: number, itemIndex: number) {
-    const segment = this.pages[pageIndex]?.segments?.find(
-      (candidate) => itemIndex >= candidate.startItem && itemIndex < candidate.endItemExclusive,
-    );
-    return segment?.columns ?? this.sectionAt(pageIndex).columns;
   }
 
   /** Refresh the page's paragraph list after a body paint, re-pointing the

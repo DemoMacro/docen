@@ -59,7 +59,7 @@ export function computeLineNumbers(
       // section changes; continuous carries across everything.
       if (
         (config.restart === "newPage" && !newPageCounted) ||
-        (config.restart === "newSection" && sectionIndex !== numberedSection)
+        (config.restart === "newSection" && segment.section !== numberedSection)
       ) {
         counter = 0;
       }
@@ -93,6 +93,8 @@ export function computeLineNumbers(
                 leaferBaselinePadPx(sizePx),
               num: start + counter - 1,
               sizePx,
+              contentLeftPx: segment.contentLeftPx,
+              distancePx: config.distancePx,
             });
           }
         }

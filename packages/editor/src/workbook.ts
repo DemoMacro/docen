@@ -1,7 +1,10 @@
-import { lineEndMembersOf, strokePropsOf } from "@docen/core/geometry";
 import { ptToPx } from "@docen/layout";
-import { attr, css, customElement, FASTElement, html } from "@microsoft/fast-element";
-import { formulaFunctions, shiftFormula as shiftOfficeFormula } from "@office-open/formula";
+import { attr, css, customElement, html } from "@microsoft/fast-element";
+import {
+  FormulaParseError,
+  formulaFunctions,
+  shiftFormula as shiftOfficeFormula,
+} from "@office-open/formula";
 import {
   columnToLetter,
   generateWorkbook,
@@ -14,17 +17,16 @@ import {
   type AutoFilterOptions,
   type FilterColumnOptions,
   type PictureOptions,
-  type RichTextOptions,
   type RowOptions,
   type SheetViewOptions,
   type TableOptions,
   type WorkbookOptions,
   type WorksheetOptions,
 } from "@office-open/xlsx";
-import type { App as LeaferApp } from "leafer-ui";
 import { calculateWorkbookFormulas } from "office-open/formula";
 
 import { stepFontSize } from "./font-size";
+import { wordWildcardToRegExp } from "./search/wildcard";
 import "./ui/components/workspace/workspace";
 import "./ui/components/workspace/title-bar";
 import "./ui/components/workspace/document-area";
@@ -37,37 +39,48 @@ import "./ui/components/workspace/comments-pane";
 import "./ui/components/workspace/status-bar";
 import "./ui/components/ribbon/ribbon";
 import "./ui/components/ribbon/ribbon-panel";
-import { wordWildcardToRegExp } from "./search/wildcard";
+import { AddinHost } from "./ui/addin/host";
 import type { ColorValue } from "./ui/components/ribbon/color-picker";
 import { ribbonLayoutStyles } from "./ui/components/ribbon/layout-styles";
-import { renderRibbonFromSchema } from "./ui/components/ribbon/render";
 import { syncCommandSearchAvailability } from "./ui/components/workspace/command-search";
 import "./ui/components/context-menu";
 import type { CommentCard } from "./ui/components/workspace/comments-pane";
 import type { LinkValues } from "./ui/components/workspace/link-dialog";
-import { observeLang } from "./ui/i18n";
+import { notifyLocaleChange, observeLang } from "./ui/i18n";
 import { registerComponents } from "./ui/registry";
-import { createAxisMetrics, type AxisOverride } from "./workbook/axis";
-import { storeAxisStyles, styledColumns, styledRows } from "./workbook/axis-style";
-import { moveFormulaReferences, type CutArea } from "./workbook/cut-formula";
 import {
-  worksheetBackgroundSourceOf,
-  worksheetDrawingBoxOf,
-  worksheetDrawingIntersectsViewport,
-  worksheetConnectorVisualOf,
-  worksheetPictureSourceOf,
-  worksheetShapeVisualOf,
-  worksheetGroupVisualsOf,
-  worksheetSmartArtMemberOf,
-  type WorksheetDrawingMetrics,
-  type WorksheetDrawingVisual,
-  type WorksheetShapeVisual,
-} from "./workbook/drawings";
+  createAxisMetrics,
+  frozenPaneOf,
+  indexAtOffset,
+  MAX_COLUMNS,
+  MAX_ROWS,
+  SHEET_BOUNDS,
+  type AxisOverride,
+} from "./workbook/axis";
+import { storeAxisStyles, styledColumns, styledRows } from "./workbook/axis-style";
+import {
+  BORDER_SIDES,
+  borderKey,
+  cellEntry,
+  cellTextAlign,
+  displayCell,
+  fillColorOf,
+  richTextOf,
+  type BorderSide,
+  type CellColor,
+  type CellStyle,
+} from "./workbook/cell";
+import { CellInput, type CellField } from "./workbook/cell-input";
+import { moveFormulaReferences, type CutArea } from "./workbook/cut-formula";
+import { canInsertFormulaReference } from "./workbook/formula-reference";
+import { paintWorksheetGrid } from "./workbook/grid-paint";
 import { workbookText } from "./workbook/i18n";
-import { formatCellValue, builtInNumberFormat } from "./workbook/number-format";
+import { builtInNumberFormat } from "./workbook/number-format";
+import { containsCell, parseCellRange, subtractRange, type CellRange } from "./workbook/range";
 import { workbookRibbonTabs } from "./workbook/ribbon";
-import { richTextLinesOf, type RichTextStyle } from "./workbook/rich-text";
-import { logicalScrollOffset, physicalScrollOffset } from "./workbook/scroll";
+import { richTextLinesOf } from "./workbook/rich-text";
+import { orderWorksheetRows } from "./workbook/rows";
+import { readSheetSelection, writeSheetSelection, type SheetSelection } from "./workbook/selection";
 import { prepareSheetInsertion, updateSheetIndices } from "./workbook/sheet-insertion";
 import {
   transformWorkbookReferences,
@@ -75,6 +88,9 @@ import {
   type StructureChange,
   type WorksheetAxis,
 } from "./workbook/structure";
+import { WorksheetSurface, type WorksheetMetrics } from "./workbook/surface";
+
+type BorderPreset = BorderSide | "all" | "none" | "outside";
 
 type WorkbookInput = Uint8Array | ArrayBuffer | Blob;
 
@@ -100,7 +116,6 @@ function readFileAsDataURL(file: File): Promise<string> {
 }
 
 type TextToColumnsDelimiter = "comma" | "tab" | "semicolon" | "space";
-type CellEditor = HTMLInputElement | HTMLTextAreaElement;
 
 function splitTextColumn(value: string, delimiter: TextToColumnsDelimiter): string[] {
   if (delimiter === "space") return value.trim() === "" ? [""] : value.trim().split(/\s+/);
@@ -185,28 +200,12 @@ function textSeriesValue(series: TextSeries, value: number): string {
 const ROW_HEIGHT = 20;
 const COLUMN_WIDTH = 64;
 const ROW_HEADER_WIDTH = 42;
-const MAX_ROWS = 1_048_576;
-const MAX_COLUMNS = 16_384;
-const SHEET_BOUNDS = { rows: MAX_ROWS, columns: MAX_COLUMNS } as const;
-const MAX_SCROLL_SIZE = 8_000_000;
 const MAX_FILL_CELLS = 100_000;
 const RESIZE_HANDLE_SIZE = 5;
 const MIN_COLUMN_SIZE = 24;
 const MAX_COLUMN_SIZE = 1_800;
 const MIN_ROW_SIZE = 12;
 const MAX_ROW_SIZE = 545;
-
-function frozenPaneOf(
-  sheet: WorksheetOptions,
-  bounds: { rows: number; columns: number },
-): { rows: number; columns: number } {
-  const pane = sheet.freezePanes;
-  if (pane?.split === true || pane?.state === "split") return { rows: 0, columns: 0 };
-  return {
-    rows: Math.min(bounds.rows, Math.max(0, Math.floor(pane?.row ?? 0))),
-    columns: Math.min(bounds.columns, Math.max(0, Math.floor(pane?.col ?? 0))),
-  };
-}
 
 interface CellEdit {
   kind: "cell";
@@ -237,10 +236,12 @@ interface CellChangesEdit {
   kind: "cells";
   entries: CellChangeEntry[];
   names?: { index: number; before: string; after: string }[];
+  selection?: { sheet: WorksheetOptions; before: SheetSelection; after: SheetSelection };
 }
 
 interface WorksheetEdit {
   kind: "worksheet";
+  restoreScroll?: boolean;
   sheet: WorksheetOptions;
   before: WorksheetOptions;
   after: WorksheetOptions;
@@ -318,8 +319,6 @@ interface SheetEdit {
   index: number;
   tab: number;
   previousSheetIndex: number;
-  previousSelected: { row: number; column: number };
-  nextSelected: { row: number; column: number };
 }
 
 type WorkbookEdit = CellEdit | CellChangesEdit | SheetEdit | WorksheetEdit | StructureEdit;
@@ -335,6 +334,26 @@ function shiftFormula(
     ...formula,
     formula: shiftOfficeFormula(formula.formula, { rows: rowDelta, columns: columnDelta }),
   };
+}
+
+function sharedFormulaMasters(rows: ReadonlyMap<number, RowOptions>) {
+  const masters = new Map<number, { row: number; column: number; formula: string }>();
+  for (const [row, options] of rows) {
+    for (const [index, cell] of (options.cells ?? []).entries()) {
+      const formula = cell.formula;
+      if (
+        typeof formula !== "object" ||
+        formula.type !== "shared" ||
+        formula.sharedIndex === undefined ||
+        !formula.formula
+      )
+        continue;
+      const column = cell.reference ? parseA1Cell(cell.reference)?.col : index + 1;
+      if (column !== undefined)
+        masters.set(formula.sharedIndex, { row, column, formula: formula.formula });
+    }
+  }
+  return masters;
 }
 
 interface SortableDrawingAnchor {
@@ -374,46 +393,7 @@ interface FormulaCacheSnapshot {
   error?: string;
 }
 
-type CellStyle = Exclude<NonNullable<CellOptions["style"]>, number>;
-const BORDER_SIDES = ["top", "bottom", "left", "right"] as const;
-type BorderSide = (typeof BORDER_SIDES)[number];
-type BorderPreset = BorderSide | "all" | "none" | "outside";
-
-function borderKey(style: CellStyle | undefined, side: BorderSide) {
-  const rtl = style?.alignment?.readingOrder === 2;
-  if (side === "left" || side === "right") {
-    const key = (side === "left") !== rtl ? "start" : "end";
-    if (style?.border?.[key]) return key;
-  }
-  return side;
-}
-
-function cellTextAlign(
-  cell: CellOptions,
-  style?: CellStyle,
-  showFormula = false,
-): "left" | "center" | "right" {
-  const horizontal = style?.alignment?.horizontal;
-  if (horizontal === "right" || horizontal === "center") return horizontal;
-  if ((horizontal && horizontal !== "general") || (showFormula && cell.formula)) return "left";
-  if (cell.error || typeof cell.value === "boolean") return "center";
-  return typeof cell.value === "number" || cell.value instanceof Date ? "right" : "left";
-}
-type CellColor = NonNullable<NonNullable<CellStyle["font"]>["color"]>;
 type ThemeColorScheme = NonNullable<NonNullable<WorkbookOptions["theme"]>["colorScheme"]>;
-
-type WorksheetSmartArtOptions = NonNullable<WorksheetOptions["smartArts"]>[number];
-type WorksheetShapeOptions = NonNullable<WorksheetOptions["shapes"]>[number];
-type WorksheetConnectorOptions = NonNullable<WorksheetOptions["connectors"]>[number];
-type WorksheetGroupOptions = NonNullable<WorksheetOptions["groups"]>[number];
-type WorksheetDrawing =
-  | { kind: "picture"; options: PictureOptions }
-  | { kind: "chart"; options: NonNullable<WorksheetOptions["charts"]>[number] }
-  | { kind: "chartEx"; options: NonNullable<WorksheetOptions["chartExs"]>[number] }
-  | { kind: "smartArt"; options: WorksheetSmartArtOptions }
-  | { kind: "shape"; options: WorksheetShapeOptions }
-  | { kind: "connector"; options: WorksheetConnectorOptions }
-  | { kind: "group"; options: WorksheetGroupOptions };
 
 const EXCEL_THEME_SLOTS: readonly (keyof ThemeColorScheme)[] = [
   "light1",
@@ -491,23 +471,27 @@ const DEFAULT_INDEXED_COLORS = [
   "333333",
 ] as const;
 
-interface CellRange {
-  startRow: number;
-  endRow: number;
-  startColumn: number;
-  endColumn: number;
-}
-
-interface SheetSelection {
-  selected: { row: number; column: number };
-  anchor: { row: number; column: number };
-  override: CellRange | null;
-  additional: CellRange[];
-}
-
 interface PointerPosition {
   clientX: number;
   clientY: number;
+}
+
+interface RememberedSheetSelection {
+  selection: SheetSelection;
+  initial: string;
+  edited?: { activeCell: string; sqref: string };
+}
+
+interface FormulaReference {
+  readonly field: CellField;
+  readonly start: number;
+  anchor: { row: number; column: number };
+  focus: { row: number; column: number };
+  pointerId?: number;
+  sheetIndex?: number;
+  end: number;
+  value: string;
+  range?: CellRange;
 }
 
 interface WorkbookFindRequest {
@@ -816,23 +800,28 @@ const template = html<DocenWorkbook>`
 
 /** `<docen-workbook>` — a workbook editor backed by `WorkbookOptions`. */
 @customElement({ name: "docen-workbook", template, styles })
-class DocenWorkbook extends FASTElement {
+class DocenWorkbook extends AddinHost {
   @attr filename?: string;
 
   #workbook: WorkbookOptions | null = null;
   #sheetIndex = 0;
   #selected = { row: 1, column: 1 };
-  #selectionAnchor = { row: 1, column: 1 };
+  #selectionEnd = { row: 1, column: 1 };
   #selectionOverride: CellRange | null = null;
   #additionalSelections: CellRange[] = [];
-  #sheetSelections = new WeakMap<WorksheetOptions, SheetSelection>();
+  #sheetSelections = new WeakMap<WorksheetOptions, RememberedSheetSelection>();
+  #initialSelection = "";
   #lastSelectAllRange: CellRange | null = null;
   #borderPreset: BorderPreset = "bottom";
   #draggingSelection = false;
+  #modifiedSelection: {
+    anchor: CellRange;
+    active: { row: number; column: number };
+    ranges: CellRange[];
+    subtract: boolean;
+  } | null = null;
   #headerSelection: {
     kind: "row" | "column";
-    anchor: number;
-    additional: CellRange[];
   } | null = null;
   #headerAnchor: { kind: "row" | "column"; index: number } | null = null;
   #contextAxis: "row" | "column" | null = null;
@@ -841,19 +830,20 @@ class DocenWorkbook extends FASTElement {
   #openGeneration = 0;
   #history: WorkbookEdit[] = [];
   #redo: WorkbookEdit[] = [];
-  #app: LeaferApp | null = null;
-  #leafer: typeof import("leafer-ui") | null = null;
-  #paintChartMember: typeof import("@docen/core/paint").paintChartMember | null = null;
-  #paintChartExMember: typeof import("@docen/core/paint").paintChartExMember | null = null;
-  #paintSmartArt: typeof import("@docen/core/paint").paintSmartArt | null = null;
-  #smartArtMember: typeof import("@docen/pptx").smartArtMember | null = null;
-  #leaferLoading: Promise<void> | null = null;
-  #canvasUnavailable = false;
-  #scrollFrame: number | null = null;
-  #gridResizeObserver: ResizeObserver | null = null;
-  #activeEditor: CellEditor | null = null;
+  #surface?: WorksheetSurface;
+  #restoreSheetScroll = true;
+  #cellInput: CellInput | undefined;
+  #formulaReference?: FormulaReference;
+  #formulaPointMode = true;
+  #formulaOrigin?: number;
+
+  get #activeEditor(): CellField | undefined {
+    return this.#cellInput?.field;
+  }
   #unobserveLang: (() => void) | null = null;
+  #langObserver?: MutationObserver;
   #clipboard: WorkbookClipboard | null = null;
+  #endMode = false;
   #axisResize: AxisResize | null = null;
   #fillDrag: FillDrag | null = null;
   #gridlines = true;
@@ -862,8 +852,16 @@ class DocenWorkbook extends FASTElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this.#langObserver = new MutationObserver(() => {
+      this.#syncLang();
+      notifyLocaleChange();
+    });
+    this.#langObserver.observe(this, { attributes: true, attributeFilter: ["lang"] });
     this.#unobserveLang = observeLang(() => this.#renderChrome());
+    this.#syncLang();
+    if (this.lang) this.#renderChrome();
     this.shadowRoot?.addEventListener("click", this.#onClick);
+    this.shadowRoot?.addEventListener("pointerdown", this.#onSheetPointerDown);
     this.shadowRoot?.addEventListener("command", this.#onCommand);
     this.shadowRoot?.addEventListener("keydown", this.#onKeyDown);
     this.shadowRoot?.addEventListener("change", this.#onChange);
@@ -876,10 +874,18 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.addEventListener("comment:update", this.#onCommentUpdate);
     this.shadowRoot?.addEventListener("comment:delete", this.#onCommentDelete);
     const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    grid?.addEventListener("scroll", this.#onGridScroll);
-    if (grid && typeof ResizeObserver === "function") {
-      this.#gridResizeObserver = new ResizeObserver(this.#onGridResize);
-      this.#gridResizeObserver.observe(grid);
+    const canvas = grid?.querySelector<HTMLElement>('[data-role="canvas"]');
+    const view = canvas?.querySelector<HTMLElement>('[data-role="canvas-viewport"]');
+    canvas?.addEventListener("focusout", this.#clearEndMode);
+    if (grid && canvas && view) {
+      this.#restoreSheetScroll = true;
+      this.#surface = new WorksheetSurface(
+        grid,
+        canvas,
+        view,
+        () => this.#renderGrid(this.activeSheet),
+        (error) => this.#showError(error),
+      );
     }
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
@@ -896,12 +902,12 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.addEventListener("dblclick", this.#onCanvasDoubleClick);
-    this.shadowRoot
-      ?.querySelector<HTMLTextAreaElement>('[data-role="formula"]')
-      ?.addEventListener("change", this.#onFormulaChange);
-    this.shadowRoot
-      ?.querySelector<HTMLTextAreaElement>('[data-role="formula"]')
-      ?.addEventListener("keydown", this.#onFormulaKeyDown);
+    const formula = this.#formulaField();
+    formula?.addEventListener("change", this.#onFormulaChange);
+    formula?.addEventListener("blur", this.#onFormulaChange);
+    formula?.addEventListener("focus", this.#onFormulaFocus);
+    formula?.addEventListener("input", this.#clearFormulaReference);
+    formula?.addEventListener("keydown", this.#onFormulaKeyDown);
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-status-bar")
       ?.addEventListener("zoom:change", this.#onZoomChange);
@@ -916,12 +922,23 @@ class DocenWorkbook extends FASTElement {
     this.#syncFilename();
   }
 
+  protected addinsChanged(): void {
+    this.#renderChrome();
+  }
+
   disconnectedCallback(): void {
+    this.#langObserver?.disconnect();
+    this.#langObserver = undefined;
     this.#unobserveLang?.();
     this.#unobserveLang = null;
     this.shadowRoot?.removeEventListener("click", this.#onClick);
+    this.shadowRoot?.removeEventListener("pointerdown", this.#onSheetPointerDown);
     this.shadowRoot?.removeEventListener("command", this.#onCommand);
     this.shadowRoot?.removeEventListener("keydown", this.#onKeyDown);
+    this.shadowRoot
+      ?.querySelector<HTMLElement>('[data-role="canvas"]')
+      ?.removeEventListener("focusout", this.#clearEndMode);
+    this.#endMode = false;
     this.shadowRoot?.removeEventListener("change", this.#onChange);
     this.shadowRoot?.removeEventListener("contextmenu", this.#onContextMenu, true);
     this.shadowRoot?.removeEventListener("find-replace:action", this.#onFindReplace);
@@ -931,18 +948,15 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot?.removeEventListener("comment:select", this.#onCommentSelect);
     this.shadowRoot?.removeEventListener("comment:update", this.#onCommentUpdate);
     this.shadowRoot?.removeEventListener("comment:delete", this.#onCommentDelete);
-    this.shadowRoot
-      ?.querySelector<HTMLElement>('[data-role="grid"]')
-      ?.removeEventListener("scroll", this.#onGridScroll);
-    this.#gridResizeObserver?.disconnect();
-    this.#gridResizeObserver = null;
-    if (this.#scrollFrame !== null && typeof cancelAnimationFrame === "function")
-      cancelAnimationFrame(this.#scrollFrame);
-    this.#scrollFrame = null;
+    this.#surface?.destroy();
+    this.#surface = undefined;
     if (this.#selectionScrollFrame !== null && typeof cancelAnimationFrame === "function")
       cancelAnimationFrame(this.#selectionScrollFrame);
     this.#selectionScrollFrame = null;
     this.#selectionPointer = null;
+    this.#draggingSelection = false;
+    this.#modifiedSelection = null;
+    this.#headerSelection = null;
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.removeEventListener("pointerdown", this.#onCanvasPointerDown);
@@ -958,27 +972,30 @@ class DocenWorkbook extends FASTElement {
     this.shadowRoot
       ?.querySelector<HTMLElement>('[data-role="canvas"]')
       ?.removeEventListener("dblclick", this.#onCanvasDoubleClick);
-    this.shadowRoot
-      ?.querySelector<HTMLTextAreaElement>('[data-role="formula"]')
-      ?.removeEventListener("change", this.#onFormulaChange);
-    this.shadowRoot
-      ?.querySelector<HTMLTextAreaElement>('[data-role="formula"]')
-      ?.removeEventListener("keydown", this.#onFormulaKeyDown);
+    const formula = this.#formulaField();
+    formula?.removeEventListener("change", this.#onFormulaChange);
+    formula?.removeEventListener("blur", this.#onFormulaChange);
+    formula?.removeEventListener("focus", this.#onFormulaFocus);
+    formula?.removeEventListener("input", this.#clearFormulaReference);
+    formula?.removeEventListener("keydown", this.#onFormulaKeyDown);
     this.shadowRoot
       ?.querySelector<HTMLElement>("docen-status-bar")
       ?.removeEventListener("zoom:change", this.#onZoomChange);
-    this.#app?.destroy();
-    this.#app = null;
-    this.#activeEditor = null;
+    this.#discardCellEdit();
+    this.#formulaOrigin = undefined;
     super.disconnectedCallback();
+  }
+
+  #syncLang(): void {
+    const workspace = this.shadowRoot?.querySelector("docen-workspace");
+    if (this.lang) workspace?.setAttribute("lang", this.lang);
+    else workspace?.removeAttribute("lang");
   }
 
   #renderChrome(): void {
     const root = this.shadowRoot;
     const titleBar = root?.querySelector("docen-title-bar");
-    const ribbon = root?.querySelector("docen-ribbon");
-    if (!root || !titleBar || !ribbon) return;
-    const tabs = workbookRibbonTabs();
+    if (!root || !titleBar) return;
     const workspace = root.querySelector("docen-workspace") ?? document.documentElement;
     this.#syncFilename();
     for (const [action, label] of Object.entries({
@@ -997,10 +1014,7 @@ class DocenWorkbook extends FASTElement {
     const formula = root.querySelector('[data-role="formula"]');
     formula?.setAttribute("aria-label", workbookText("Formula bar", workspace));
     formula?.setAttribute("placeholder", workbookText("Enter value or formula", workspace));
-    if (!this.activeSheet)
-      root
-        .querySelector("docen-status-bar")
-        ?.setAttribute("message", workbookText("Open an XLSX workbook", workspace));
+    if (!this.activeSheet || this.#endMode) this.#updateSelectionStatus();
     const toggle = root.querySelector('[data-action="toggle-formula-bar"]');
     toggle?.setAttribute(
       "aria-label",
@@ -1015,11 +1029,19 @@ class DocenWorkbook extends FASTElement {
     const insertFunction = root.querySelector('[data-action="insert-function"]');
     insertFunction?.setAttribute("aria-label", insertLabel);
     insertFunction?.setAttribute("title", insertLabel);
-    ribbon.replaceChildren(renderRibbonFromSchema(tabs, [], workspace));
-    const search = root.querySelector("docen-command-search") as
-      | (HTMLElement & { setTabs(tabs: readonly unknown[], scope: Element | null): void })
-      | null;
-    search?.setTabs(tabs, workspace);
+    root
+      .querySelector('[data-role="canvas"]')
+      ?.setAttribute("aria-label", workbookText("Worksheet", workspace));
+    root
+      .querySelector('[data-action="add-sheet"]')
+      ?.setAttribute("aria-label", workbookText("Add worksheet", workspace));
+    root
+      .querySelector('[data-role="comments-pane"]')
+      ?.setAttribute("title", workbookText("Comments", workspace));
+    root
+      .querySelector("docen-comments-pane")
+      ?.setAttribute("compose-label", workbookText("New comment", workspace));
+    this.renderRibbon(workbookRibbonTabs());
     this.#syncRibbonState();
     this.#updateHistoryButtons();
   }
@@ -1038,11 +1060,13 @@ class DocenWorkbook extends FASTElement {
   }
 
   getContent(): WorkbookOptions | null {
+    this.#saveSheetScroll();
     return this.#workbook ? structuredClone(this.#workbook) : null;
   }
 
   setContent(content: WorkbookOptions): void {
     this.#openGeneration++;
+    this.#formulaOrigin = undefined;
     this.#discardCellEdit();
     this.#workbook = structuredClone(content);
     const activeTab = content.bookView && content.bookView.activeTab;
@@ -1056,14 +1080,14 @@ class DocenWorkbook extends FASTElement {
       typeof index === "number" && sheet && (!sheet.state || sheet.state === "visible")
         ? index
         : (this.#firstVisibleSheetIndex(content) ?? 0);
-    this.#selected = { row: 1, column: 1 };
-    this.#selectionAnchor = { ...this.#selected };
-    this.#selectionOverride = null;
-    this.#additionalSelections = [];
     this.#sheetSelections = new WeakMap();
+    this.#restoreSheetSelection();
     this.#clipboard = null;
+    this.#endMode = false;
     this.#axisResize = null;
     this.#draggingSelection = false;
+    this.#modifiedSelection = null;
+    this.#headerSelection = null;
     this.#headerAnchor = null;
     this.#selectionPointer = null;
     this.#syncViewFromSheet();
@@ -1088,7 +1112,23 @@ class DocenWorkbook extends FASTElement {
   async saveXLSX(): Promise<Uint8Array> {
     if (!this.#workbook) throw new Error("No workbook is open");
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    const workbook = this.#workbook;
+    this.#commitFocusedFormula();
+    this.#saveSheetScroll();
+    this.#rememberSheetSelection();
+    const workbook = { ...this.#workbook };
+    if (workbook.worksheets) {
+      workbook.worksheets = workbook.worksheets.map((sheet) => {
+        const remembered = this.#sheetSelections.get(sheet);
+        const ordered = orderWorksheetRows(sheet);
+        if (!remembered?.edited) return ordered;
+        return writeSheetSelection(
+          ordered,
+          remembered.selection.selected,
+          remembered.edited.activeCell,
+          remembered.edited.sqref,
+        );
+      });
+    }
     const tabIndex =
       workbook.sheetDefinitions?.findIndex((sheet) => sheet.name === this.activeSheet?.name) ?? -1;
     const activeTab = tabIndex >= 0 ? tabIndex : this.#sheetIndex;
@@ -1124,6 +1164,15 @@ class DocenWorkbook extends FASTElement {
   #onClick = (event: Event): void => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
+    if (target.dataset.sheet) {
+      const index = Number(target.dataset.sheet);
+      if (!this.#pointToSheet(index)) {
+        this.#commitFocusedFormula();
+        this.#selectSheet(index);
+      }
+      return;
+    }
+    if (this.#formulaReference && this.#surface?.canvas.contains(target)) return;
     if (this.#activeEditor && target !== this.#activeEditor)
       this.#commitCellEdit(this.#activeEditor);
     const actionElement = event
@@ -1144,15 +1193,20 @@ class DocenWorkbook extends FASTElement {
     else if (action === "add-sheet") this.#addSheet();
     else if (action === "insert-function") this.#openFormulaDialog();
     else if (action === "toggle-formula-bar") this.#toggleFormulaBar();
-    else if (target.dataset.sheet) this.#selectSheet(Number(target.dataset.sheet));
   };
 
   #onContextMenu = (event: Event): void => {
     if (!(event instanceof MouseEvent)) return;
+    if (event.target === this.#activeEditor) {
+      event.stopPropagation();
+      return;
+    }
     const menu = this.shadowRoot?.querySelector("docen-context-menu");
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
     if (!menu || !canvas || !event.composedPath().includes(canvas)) return;
     event.preventDefault();
+    if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
+    this.#commitFocusedFormula();
 
     const header = this.#headerAtPoint(event);
     const cell = header ? null : this.#cellAtPoint(event);
@@ -1162,7 +1216,7 @@ class DocenWorkbook extends FASTElement {
     this.#contextAxis = header?.kind === "row" || header?.kind === "column" ? header.kind : null;
     if (header?.kind === "corner") {
       this.#selected = { row: 1, column: 1 };
-      this.#selectionAnchor = { row: bounds.rows, column: bounds.columns };
+      this.#selectionEnd = { row: bounds.rows, column: bounds.columns };
       this.#selectionOverride = {
         startRow: 1,
         endRow: bounds.rows,
@@ -1180,7 +1234,7 @@ class DocenWorkbook extends FASTElement {
       );
       if (!selected) {
         this.#selected = { row: header.index, column: 1 };
-        this.#selectionAnchor = { row: header.index, column: bounds.columns };
+        this.#selectionEnd = { row: header.index, column: bounds.columns };
         this.#selectionOverride = null;
         this.#additionalSelections = [];
       }
@@ -1194,17 +1248,17 @@ class DocenWorkbook extends FASTElement {
       );
       if (!selected) {
         this.#selected = { row: 1, column: header.index };
-        this.#selectionAnchor = { row: bounds.rows, column: header.index };
+        this.#selectionEnd = { row: bounds.rows, column: header.index };
         this.#selectionOverride = null;
         this.#additionalSelections = [];
       }
     } else if (cell && !selections.some((range) => this.#contains(range, cell.row, cell.column))) {
       this.#selected = this.#selectionOf(cell);
-      this.#selectionAnchor = { ...this.#selected };
+      this.#selectionEnd = { ...this.#selected };
       this.#selectionOverride = null;
       this.#additionalSelections = [];
     }
-    this.#updateSelection();
+    this.#updateSelection(true, true);
 
     const items = this.#contextAxis
       ? [
@@ -1255,7 +1309,7 @@ class DocenWorkbook extends FASTElement {
       checked?: boolean;
     } | null;
     const command = detail?.event;
-    if (!command) return;
+    if (!command || this.dispatchCommand(command, detail.value)) return;
     switch (command) {
       case "add-sheet":
         this.#addSheet(this.#sheetIndex);
@@ -1700,7 +1754,7 @@ class DocenWorkbook extends FASTElement {
     const position = parseA1Cell(comment.cell);
     if (!position) return;
     this.#selected = this.#selectionOf({ row: position.row, column: position.col });
-    this.#selectionAnchor = { ...this.#selected };
+    this.#selectionEnd = { ...this.#selected };
     this.#additionalSelections = [];
     this.#updateSelection();
   };
@@ -1824,7 +1878,7 @@ class DocenWorkbook extends FASTElement {
 
   #selectMatch(match: WorkbookMatch): void {
     this.#selected = this.#selectionOf({ row: match.row, column: match.column });
-    this.#selectionAnchor = { ...this.#selected };
+    this.#selectionEnd = { ...this.#selected };
     this.#additionalSelections = [];
     this.#updateSelection();
   }
@@ -1835,77 +1889,85 @@ class DocenWorkbook extends FASTElement {
     if (typeof zoom?.zoom === "number") this.#setZoom(zoom.zoom);
   };
 
-  #onGridScroll = (): void => {
-    if (this.#scrollFrame !== null) return;
-    if (typeof requestAnimationFrame !== "function") {
-      if (this.activeSheet) this.#renderGrid(this.activeSheet);
-      return;
-    }
-    this.#scrollFrame = requestAnimationFrame(() => {
-      this.#scrollFrame = null;
-      if (this.activeSheet) this.#renderGrid(this.activeSheet);
-    });
-  };
-
-  #onGridResize = (): void => {
-    if (this.activeSheet) this.#renderGrid(this.activeSheet);
+  #clearEndMode = (): void => {
+    if (!this.#endMode) return;
+    this.#endMode = false;
+    this.#updateSelectionStatus();
   };
 
   #onKeyDown = (event: Event): void => {
     if (!(event instanceof KeyboardEvent) || event.isComposing) return;
     const target = event.target;
     const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
+    if (target instanceof HTMLInputElement && target.dataset.role === "name") {
+      if (event.key !== "Enter" && event.key !== "Escape") return;
+      event.preventDefault();
+      if (event.key === "Enter") this.#applyNameBox(target);
+      else target.value = this.#selectionReference();
+      canvas?.focus({ preventScroll: true });
+      return;
+    }
     if (!canvas || !(target instanceof Node) || !canvas.contains(target)) return;
-    if (
-      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) &&
-      target.classList.contains("editor")
-    ) {
+    const editing = this.#activeEditor;
+    if (editing && target === editing) {
+      if (this.#onFormulaReferenceKey(event, editing)) return;
       if (event.key === "Enter" && event.altKey) {
-        if (target instanceof HTMLTextAreaElement) return;
         event.preventDefault();
-        const textarea = document.createElement("textarea");
-        textarea.className = target.className;
-        textarea.style.cssText = target.style.cssText;
-        textarea.value = target.value;
-        textarea.dataset.reference = target.dataset.reference ?? "";
-        const start = target.selectionStart ?? target.value.length;
-        const end = target.selectionEnd ?? start;
-        target.replaceWith(textarea);
-        this.#activeEditor = textarea;
-        textarea.focus();
-        textarea.setRangeText("\n", start, end, "end");
+        this.#cellInput?.insertLineBreak();
         return;
       }
       if (event.key === "Enter") {
         event.preventDefault();
-        if (event.ctrlKey || event.metaKey) this.#writeSelectedCells(target.value);
+        if (event.ctrlKey || event.metaKey) this.#writeSelectedCells(editing.value);
         else {
-          this.#commitCellEdit(target);
+          this.#commitCellEdit(editing);
           this.#advanceCell("Enter", event.shiftKey);
         }
         this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       } else if (event.key === "Tab") {
         event.preventDefault();
-        this.#commitCellEdit(target);
+        this.#commitCellEdit(editing);
         this.#advanceCell("Tab", event.shiftKey);
         this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       } else if (event.key === "Escape") {
         event.preventDefault();
         this.#discardCellEdit();
-        this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
+        this.#updateFormulaBar();
+        canvas.focus();
       }
       return;
     }
     if (target instanceof HTMLInputElement || !this.#workbook) return;
+    const primaryModifier = event.ctrlKey || event.metaKey;
+    if (event.key === "End" && !primaryModifier && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat && this.activeSheet) {
+        this.#endMode = !this.#endMode;
+        this.#updateSelectionStatus();
+      }
+      return;
+    }
+    if (["Shift", "Control", "Meta", "Alt"].includes(event.key)) return;
+    const endMode = this.#endMode;
+    this.#clearEndMode();
+    if (endMode && event.key === "Escape") {
+      event.preventDefault();
+      return;
+    }
     if (event.key === "Escape" && this.#clipboard) {
       event.preventDefault();
       this.#clipboard = null;
       return;
     }
-    const primaryModifier = event.ctrlKey || event.metaKey;
     if (event.key === "F11" && event.shiftKey && !primaryModifier && !event.altKey) {
       event.preventDefault();
       this.#addSheet(this.#sheetIndex);
+      return;
+    }
+    if (primaryModifier && event.key === "Backspace" && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      this.#scrollCellIntoView(this.#selected);
+      if (this.activeSheet) this.#renderGrid(this.activeSheet);
       return;
     }
     if (primaryModifier && event.shiftKey && event.key === "%") {
@@ -1975,10 +2037,10 @@ class DocenWorkbook extends FASTElement {
         startColumn: 1,
         endColumn: bounds.columns,
       };
-      this.#selected = { row: selection.startRow, column: selection.startColumn };
-      this.#selectionAnchor = { row: selection.endRow, column: selection.endColumn };
+      this.#selectionOverride = selection;
+      this.#selectionEnd = { ...this.#selected };
       this.#additionalSelections = [];
-      this.#updateSelection();
+      this.#updateSelection(true, true);
       this.#lastSelectAllRange = region ?? null;
     } else if (event.key === " " && primaryModifier && event.shiftKey) {
       event.preventDefault();
@@ -1990,7 +2052,7 @@ class DocenWorkbook extends FASTElement {
         startColumn: 1,
         endColumn: bounds.columns,
       };
-      this.#selectionAnchor = { ...this.#selected };
+      this.#selectionEnd = { ...this.#selected };
       this.#additionalSelections = [];
       this.#updateSelection(true, true);
     } else if (event.key === " " && primaryModifier) {
@@ -2003,7 +2065,7 @@ class DocenWorkbook extends FASTElement {
         startColumn: this.#selected.column,
         endColumn: this.#selected.column,
       };
-      this.#selectionAnchor = { ...this.#selected };
+      this.#selectionEnd = { ...this.#selected };
       this.#additionalSelections = [];
       this.#updateSelection(true, true);
     } else if (event.key === " " && event.shiftKey) {
@@ -2016,70 +2078,57 @@ class DocenWorkbook extends FASTElement {
         startColumn: 1,
         endColumn: bounds.columns,
       };
-      this.#selectionAnchor = { ...this.#selected };
+      this.#selectionEnd = { ...this.#selected };
       this.#additionalSelections = [];
       this.#updateSelection(true, true);
     } else if (primaryModifier && event.key === "Home") {
       event.preventDefault();
-      this.#selected = this.#selectionOf({ row: 1, column: 1 });
-      if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
-      this.#additionalSelections = [];
-      this.#updateSelection();
+      this.#navigateTo(this.#selectionOf({ row: 1, column: 1 }), event.shiftKey);
     } else if (primaryModifier && event.key === "End") {
       event.preventDefault();
       const sheet = this.activeSheet;
       if (!sheet) return;
       const used = this.#usedRangeOf(sheet);
-      this.#selected = this.#selectionOf({
+      const destination = this.#selectionOf({
         row: used?.endRow ?? 1,
         column: used?.endColumn ?? 1,
       });
-      if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
-      this.#additionalSelections = [];
-      this.#updateSelection();
-    } else if (primaryModifier && event.key.startsWith("Arrow")) {
-      event.preventDefault();
+      this.#navigateTo(destination, event.shiftKey);
+    } else if (event.key.startsWith("Arrow")) {
       const delta = {
         ArrowDown: [1, 0],
         ArrowUp: [-1, 0],
         ArrowLeft: [0, -1],
         ArrowRight: [0, 1],
       }[event.key];
-      if (delta) this.#jumpSelection(delta[0], delta[1], event.shiftKey);
+      if (delta) {
+        event.preventDefault();
+        if (primaryModifier || endMode) this.#jumpSelection(delta[0], delta[1], event.shiftKey);
+        else this.#moveSelection(delta[0], delta[1], event.shiftKey);
+      }
     } else if (event.key === "Home") {
       event.preventDefault();
-      this.#selected = this.#selectionOf({ row: this.#selected.row, column: 1 });
-      if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
-      this.#additionalSelections = [];
-      this.#updateSelection();
-    } else if (event.key === "End") {
-      event.preventDefault();
-      const sheet = this.activeSheet;
-      if (!sheet) return;
-      const bounds = SHEET_BOUNDS;
-      this.#selected = this.#selectionOf({ row: this.#selected.row, column: bounds.columns });
-      if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
-      this.#additionalSelections = [];
-      this.#updateSelection();
+      const origin = event.shiftKey ? this.#selectionEnd : this.#selected;
+      this.#navigateTo(this.#selectionOf({ row: origin.row, column: 1 }), event.shiftKey);
     } else if (event.key === "PageDown" || event.key === "PageUp") {
       event.preventDefault();
-      const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
       const sheet = this.activeSheet;
-      if (!grid || !sheet) return;
-      const metrics = this.#metricsOf(sheet);
-      const bounds = SHEET_BOUNDS;
+      if (!this.#surface || !sheet) return;
+      const viewport = this.#surface.viewport(
+        this.#metricsOf(sheet),
+        frozenPaneOf(sheet, SHEET_BOUNDS),
+        this.#zoom / 100,
+      );
       const direction = event.key === "PageDown" ? 1 : -1;
-      const viewport = (grid.clientHeight || ROW_HEIGHT * 20) / (this.#zoom / 100);
-      const offset =
-        metrics.rowY(this.#selected.row) +
-        direction *
-          Math.max(metrics.rowHeight(this.#selected.row), viewport - metrics.headerHeight);
-      const row = this.#indexAtOffset(offset, metrics.rowY, metrics.rowHeight, bounds.rows);
-      if (row === undefined) return;
-      this.#selected = this.#selectionOf({ row, column: this.#selected.column });
-      if (!event.shiftKey) this.#selectionAnchor = { ...this.#selected };
-      this.#additionalSelections = [];
-      this.#updateSelection();
+      const origin = event.shiftKey ? this.#selectionEnd : this.#selected;
+      const destination = event.altKey
+        ? viewport.page("x", origin.column, direction)
+        : viewport.page("y", origin.row, direction);
+      if (destination === undefined) return;
+      const cell = event.altKey
+        ? { ...origin, column: destination }
+        : { ...origin, row: destination };
+      this.#navigateTo(this.#selectionOf(cell), event.shiftKey);
     } else if (event.key === "F2") {
       event.preventDefault();
       this.#startCellEdit();
@@ -2101,39 +2150,38 @@ class DocenWorkbook extends FASTElement {
     } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       this.#startCellEdit(event.key);
-    } else if (event.key === "ArrowDown") this.#moveSelection(1, 0, event.shiftKey);
-    else if (event.key === "ArrowUp") this.#moveSelection(-1, 0, event.shiftKey);
-    else if (event.key === "ArrowLeft") this.#moveSelection(0, -1, event.shiftKey);
-    else if (event.key === "ArrowRight") this.#moveSelection(0, 1, event.shiftKey);
+    }
   };
+
+  #applyNameBox(field: HTMLInputElement): void {
+    if (field.value === this.#selectionReference()) return;
+    const addresses = field.value.split(",");
+    const selections = addresses
+      .map((part) => parseCellRange(part.trim().toUpperCase()))
+      .filter((range) => range !== undefined);
+    const [first, ...additional] = selections;
+    if (!first || selections.length !== addresses.length) {
+      field.value = this.#selectionReference();
+      return;
+    }
+    const anchor = this.#selectionOf({ row: first.startRow, column: first.startColumn });
+    this.#selected = anchor;
+    const merged = this.activeSheet
+      ? this.#mergeContaining(this.activeSheet, anchor.row, anchor.column)
+      : undefined;
+    this.#selectionEnd =
+      merged && first.endRow <= merged.endRow && first.endColumn <= merged.endColumn
+        ? { ...anchor }
+        : { row: first.endRow, column: first.endColumn };
+    this.#additionalSelections = additional;
+    this.#updateSelection();
+  }
 
   #onChange = (event: Event): void => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement)) return;
     if (target.dataset.role === "name") {
-      const selections = target.value
-        .split(",")
-        .map((part) => this.#parseRange(part.trim().toUpperCase()))
-        .filter((range): range is CellRange => range !== undefined);
-      if (selections.length > 0 && selections.length === target.value.split(",").length) {
-        const first = selections[0]!;
-        const anchor = this.#selectionOf({
-          row: first.startRow,
-          column: first.startColumn,
-        });
-        this.#selected = anchor;
-        const merged = this.activeSheet
-          ? this.#mergeContaining(this.activeSheet, anchor.row, anchor.column)
-          : undefined;
-        this.#selectionAnchor =
-          merged && first.endRow <= merged.endRow && first.endColumn <= merged.endColumn
-            ? { ...anchor }
-            : { row: first.endRow, column: first.endColumn };
-        this.#additionalSelections = selections.slice(1);
-        this.#updateSelection();
-      } else {
-        target.value = this.#selectedReference();
-      }
+      this.#applyNameBox(target);
       return;
     }
     if (target.dataset.role === "image-file") {
@@ -2263,13 +2311,36 @@ class DocenWorkbook extends FASTElement {
 
   #onFormulaChange = (event: Event): void => {
     const target = event.target;
-    if (target instanceof HTMLTextAreaElement) this.#writeCell(target.value);
+    if (target instanceof HTMLTextAreaElement) this.#commitFormula(target);
+    if (event.type === "blur") {
+      this.#formulaPointMode = true;
+      this.#clearFormulaReference();
+    }
   };
+
+  #onFormulaFocus = (): void => {
+    if (!this.#activeEditor) return;
+    this.#syncCellDraft();
+    this.#discardCellEdit();
+  };
+
+  #commitFormula(input: HTMLTextAreaElement): void {
+    const value = input.value;
+    this.#returnToFormulaOrigin();
+    const cell = this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column);
+    if (value !== this.#entryOf(cell)) this.#writeCell(value);
+  }
+
+  #commitFocusedFormula(): void {
+    const formula = this.#formulaField();
+    if (formula && formula === this.shadowRoot?.activeElement) this.#commitFormula(formula);
+  }
 
   #onFormulaKeyDown = (event: KeyboardEvent): void => {
     if (event.isComposing) return;
     const target = event.currentTarget;
     if (!(target instanceof HTMLTextAreaElement)) return;
+    if (this.#onFormulaReferenceKey(event, target)) return;
     if (event.key.toLowerCase() === "u" && event.ctrlKey && event.shiftKey) {
       event.preventDefault();
       this.#toggleFormulaBar();
@@ -2277,6 +2348,7 @@ class DocenWorkbook extends FASTElement {
     }
     if (event.key === "Enter" && event.altKey) {
       event.preventDefault();
+      this.#clearFormulaReference();
       const start = target.selectionStart;
       const end = target.selectionEnd;
       target.setRangeText("\n", start, end, "end");
@@ -2287,86 +2359,30 @@ class DocenWorkbook extends FASTElement {
         this.#toggleFormulaBar();
       return;
     }
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
-      this.#writeSelectedCells(target.value);
-      this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      this.#writeCell(target.value);
-      this.#advanceCell("Enter", event.shiftKey);
-      this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
-    } else if (event.key === "Tab") {
-      event.preventDefault();
-      this.#writeCell(target.value);
-      this.#advanceCell("Tab", event.shiftKey);
+      const value = target.value;
+      this.#returnToFormulaOrigin();
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey))
+        this.#writeSelectedCells(value);
+      else {
+        this.#writeCell(value);
+        this.#advanceCell(event.key, event.shiftKey);
+      }
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
     } else if (event.key === "Escape") {
       event.preventDefault();
+      this.#returnToFormulaOrigin();
+      this.#clearFormulaReference();
       this.#updateFormulaBar();
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
     }
   };
 
-  #selectHeader(
-    kind: "row" | "column",
-    index: number,
-    bounds: { rows: number; columns: number },
-    event: PointerEvent,
-  ): void {
-    const limit = kind === "row" ? bounds.rows : bounds.columns;
-    const normalized = Math.min(limit, Math.max(1, index));
-    const anchor = this.#headerAnchor?.kind === kind ? this.#headerAnchor.index : normalized;
-    const rangeFor = (start: number, end: number): CellRange =>
-      kind === "row"
-        ? {
-            startRow: Math.min(start, end),
-            endRow: Math.max(start, end),
-            startColumn: 1,
-            endColumn: bounds.columns,
-          }
-        : {
-            startRow: 1,
-            endRow: bounds.rows,
-            startColumn: Math.min(start, end),
-            endColumn: Math.max(start, end),
-          };
-    const range = rangeFor(event.shiftKey ? anchor : normalized, normalized);
-    const current = this.#selectionRange();
-    if (event.ctrlKey || event.metaKey) {
-      const ranges = [current, ...this.#additionalSelections];
-      const existing = ranges.findIndex((candidate) => this.#sameRange(candidate, range));
-      if (existing === 0) {
-        if (this.#additionalSelections.length > 0) {
-          const [next, ...remaining] = this.#additionalSelections;
-          this.#additionalSelections = remaining;
-          this.#setHeaderSelection(next, bounds);
-        } else {
-          this.#selected = { row: 1, column: 1 };
-          this.#selectionAnchor = { ...this.#selected };
-          this.#additionalSelections = [];
-        }
-      } else if (existing > 0) {
-        this.#additionalSelections = this.#additionalSelections.filter(
-          (_, position) => position !== existing - 1,
-        );
-      } else {
-        this.#additionalSelections = [...this.#additionalSelections, current];
-        this.#setHeaderSelection(range, bounds);
-      }
-    } else {
-      this.#additionalSelections = [];
-      this.#setHeaderSelection(range, bounds);
-    }
-    this.#headerAnchor = { kind, index: normalized };
-  }
-
-  #setHeaderSelection(range: CellRange, bounds: { rows: number; columns: number }): void {
-    this.#selected = { row: range.startRow, column: range.startColumn };
-    this.#selectionAnchor = {
-      row: Math.min(bounds.rows, range.endRow),
-      column: Math.min(bounds.columns, range.endColumn),
-    };
+  #headerRange(kind: "row" | "column", index: number): CellRange {
+    return kind === "row"
+      ? { startRow: index, endRow: index, startColumn: 1, endColumn: SHEET_BOUNDS.columns }
+      : { startRow: 1, endRow: SHEET_BOUNDS.rows, startColumn: index, endColumn: index };
   }
 
   #sameRange(left: CellRange, right: CellRange): boolean {
@@ -2398,18 +2414,82 @@ class DocenWorkbook extends FASTElement {
         : this.#headerSelection.kind === "row"
           ? cell?.row
           : cell?.column;
-    const sheet = this.activeSheet;
-    if (!sheet || index === undefined) return;
+    if (index === undefined) return;
+    if (this.#modifiedSelection) {
+      this.#updateModifiedSelection(this.#headerRange(this.#headerSelection.kind, index));
+      return;
+    }
     const bounds = SHEET_BOUNDS;
     if (this.#headerSelection.kind === "row") {
-      this.#selected = { row: Math.min(bounds.rows, Math.max(1, index)), column: 1 };
-      this.#selectionAnchor = { row: this.#headerSelection.anchor, column: bounds.columns };
+      this.#selectionEnd = { row: index, column: bounds.columns };
     } else {
-      this.#selected = { row: 1, column: Math.min(bounds.columns, Math.max(1, index)) };
-      this.#selectionAnchor = { row: bounds.rows, column: this.#headerSelection.anchor };
+      this.#selectionEnd = { row: bounds.rows, column: index };
     }
-    this.#additionalSelections = structuredClone(this.#headerSelection.additional);
     this.#updateSelection(false);
+  }
+
+  #rangeAtCell(sheet: WorksheetOptions, cell: { row: number; column: number }): CellRange {
+    return (
+      this.#mergeContaining(sheet, cell.row, cell.column) ?? {
+        startRow: cell.row,
+        endRow: cell.row,
+        startColumn: cell.column,
+        endColumn: cell.column,
+      }
+    );
+  }
+
+  #updateCellSelection(cell: { row: number; column: number }): void {
+    const sheet = this.activeSheet;
+    if (this.#modifiedSelection && sheet) {
+      this.#updateModifiedSelection(this.#rangeAtCell(sheet, cell));
+    } else {
+      this.#selectionEnd = this.#selectionOf(cell);
+      this.#updateSelection(false);
+    }
+  }
+
+  #startModifiedSelection(sheet: WorksheetOptions, anchor: CellRange): void {
+    const ranges = [this.#displayedSelection(sheet), ...this.#additionalSelections];
+    const uncovered = ranges.reduce(
+      (remaining, range) => remaining.flatMap((area) => subtractRange(area, range)),
+      [anchor],
+    );
+    const subtract = uncovered.length === 0;
+    this.#modifiedSelection = {
+      anchor,
+      active: subtract
+        ? { ...this.#selected }
+        : { row: anchor.startRow, column: anchor.startColumn },
+      ranges,
+      subtract,
+    };
+  }
+
+  #updateModifiedSelection(end: CellRange): void {
+    const gesture = this.#modifiedSelection;
+    const sheet = this.activeSheet;
+    if (!gesture || !sheet) return;
+    const area = {
+      startRow: Math.min(gesture.anchor.startRow, end.startRow),
+      endRow: Math.max(gesture.anchor.endRow, end.endRow),
+      startColumn: Math.min(gesture.anchor.startColumn, end.startColumn),
+      endColumn: Math.max(gesture.anchor.endColumn, end.endColumn),
+    };
+    const ranges = gesture.ranges.flatMap((range) => subtractRange(range, area));
+    if (!gesture.subtract) ranges.unshift(area);
+    if (ranges.length === 0) ranges.push(this.#rangeAtCell(sheet, gesture.active));
+    const activeIndex = ranges.findIndex((range) =>
+      containsCell(range, gesture.active.row, gesture.active.column),
+    );
+    const [primary] = ranges.splice(Math.max(0, activeIndex), 1);
+    if (!primary) return;
+    this.#selected =
+      activeIndex < 0 ? { row: primary.startRow, column: primary.startColumn } : gesture.active;
+    this.#selectionEnd = { ...this.#selected };
+    this.#selectionOverride = primary;
+    this.#additionalSelections = ranges;
+    this.#updateSelection(false, true);
   }
 
   #scheduleSelectionAutoScroll(position: PointerPosition): void {
@@ -2441,10 +2521,7 @@ class DocenWorkbook extends FASTElement {
       if (this.#headerSelection) this.#updateHeaderSelection(this.#selectionPointer);
       else {
         const cell = this.#cellAtPoint(this.#clampPointerToGrid(this.#selectionPointer));
-        if (cell) {
-          this.#selected = this.#selectionOf(cell);
-          this.#updateSelection(false);
-        }
+        if (cell) this.#updateCellSelection(cell);
       }
       this.#selectionScrollFrame = requestAnimationFrame(tick);
     };
@@ -2460,40 +2537,58 @@ class DocenWorkbook extends FASTElement {
 
   #fillHandleAtPoint(event: PointerPosition): CellRange | null {
     const sheet = this.activeSheet;
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    if (!sheet || !grid || this.#additionalSelections.length > 0) return null;
+    const surface = this.#surface;
+    if (!sheet || !surface || this.#additionalSelections.length > 0) return null;
     const range = this.#displayedSelection(sheet);
-    const rect = grid.getBoundingClientRect();
-    const scale = this.#zoom / 100;
     const metrics = this.#metricsOf(sheet);
-    const bounds = SHEET_BOUNDS;
-    const frozenPane = frozenPaneOf(sheet, bounds);
-    const frozenRows = frozenPane.rows;
-    const frozenColumns = frozenPane.columns;
-    const frozenX = metrics.columnX(frozenColumns + 1);
-    const frozenY = metrics.rowY(frozenRows + 1);
-    const scrollX = this.#scrollOffset(
-      grid,
-      "x",
-      metrics.width + (frozenColumns > 0 ? frozenX : 0),
-    );
-    const scrollY = this.#scrollOffset(grid, "y", metrics.height + (frozenRows > 0 ? frozenY : 0));
-    const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
-    const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
-    const x =
-      metrics.columnX(range.endColumn) +
-      metrics.columnWidth(range.endColumn) -
-      (range.endColumn <= frozenColumns ? 0 : contentScrollX);
-    const y =
-      metrics.rowY(range.endRow) +
-      metrics.rowHeight(range.endRow) -
-      (range.endRow <= frozenRows ? 0 : contentScrollY);
-    const localX = (event.clientX - rect.left) / scale;
-    const localY = (event.clientY - rect.top) / scale;
+    const viewport = surface.viewport(metrics, frozenPaneOf(sheet, SHEET_BOUNDS), this.#zoom / 100);
+    const x = viewport.columnX(range.endColumn) + metrics.columnWidth(range.endColumn);
+    const y = viewport.rowY(range.endRow) + metrics.rowHeight(range.endRow);
+    const { localX, localY } = viewport.point(event.clientX, event.clientY);
     return Math.abs(localX - x) <= 7 && Math.abs(localY - y) <= 7 ? range : null;
   }
 
-  #fillSelection(fill: FillDrag): void {
+  #fillDownFromHandle(range: CellRange): void {
+    const sheet = this.activeSheet;
+    if (!sheet || this.#headerSelection || range.endRow === MAX_ROWS) return;
+    let limit = MAX_ROWS;
+    for (const merge of sheet.mergeCells ?? []) {
+      const merged = parseCellRange(merge.ref);
+      if (
+        !merged ||
+        merged.endColumn < range.startColumn ||
+        merged.startColumn > range.endColumn ||
+        merged.endRow < range.startRow
+      )
+        continue;
+      if (merged.startRow <= range.endRow) return;
+      limit = Math.min(limit, merged.startRow - 1);
+    }
+
+    const adjacentRows = new Set<number>();
+    let hasSource = false;
+    for (const [rowIndex, row] of (sheet.rows ?? []).entries()) {
+      const rowNumber = row.rowNumber ?? rowIndex + 1;
+      if (rowNumber < range.startRow || rowNumber > limit) continue;
+      for (const [cellIndex, cell] of (row.cells ?? []).entries()) {
+        if (cell.value == null && cell.formula === undefined && cell.error === undefined) continue;
+        const column = cell.reference ? parseA1Cell(cell.reference)?.col : cellIndex + 1;
+        if (column === undefined) continue;
+        if (column === range.startColumn - 1 || column === range.endColumn + 1)
+          adjacentRows.add(rowNumber);
+        if (column < range.startColumn || column > range.endColumn) continue;
+        if (rowNumber <= range.endRow) hasSource = true;
+        else limit = Math.min(limit, rowNumber - 1);
+      }
+    }
+    if (!hasSource) return;
+    let endRow = range.endRow;
+    while (endRow < limit && adjacentRows.has(endRow + 1)) endRow += 1;
+    if (endRow === range.endRow) return;
+    this.#fillSelection({ range, target: { row: endRow, column: range.endColumn } }, true);
+  }
+
+  #fillSelection(fill: FillDrag, selectResult = false): void {
     const sheet = this.activeSheet;
     const target = fill.target;
     if (!sheet || !target) return;
@@ -2506,6 +2601,18 @@ class DocenWorkbook extends FASTElement {
     const startColumn = Math.max(1, Math.min(source.startColumn, target.column));
     const rowCount = source.endRow - source.startRow + 1;
     const columnCount = source.endColumn - source.startColumn + 1;
+    const fillCount =
+      (endRow - startRow + 1) * (endColumn - startColumn + 1) - rowCount * columnCount;
+    if (fillCount > MAX_FILL_CELLS) {
+      this.#showError(workbookText("Edit up to 100,000 cells at a time.", this));
+      return;
+    }
+    const destinations = subtractRange({ startRow, endRow, startColumn, endColumn }, source);
+    if (this.#rejectLockedEdit(sheet, destinations)) return;
+    if (destinations.some((range) => this.#hasArrayFormulaFollower(sheet, range))) {
+      this.#rejectArrayFormulaEdit();
+      return;
+    }
     const verticalValues = Array.from(
       { length: rowCount },
       (_, offset) => this.#cellOf(sheet, source.startRow + offset, source.startColumn).value,
@@ -2548,7 +2655,15 @@ class DocenWorkbook extends FASTElement {
       ? Number(this.#cellOf(sheet, source.startRow, source.endColumn).value) -
         Number(this.#cellOf(sheet, source.startRow, source.endColumn - 1).value)
       : 0;
-    const entries: CellChangeEntry[] = [];
+    const rows = new Map<number, RowOptions>();
+    for (const [index, row] of (sheet.rows ?? []).entries()) {
+      const rowNumber = row.rowNumber ?? index + 1;
+      if (!rows.has(rowNumber)) rows.set(rowNumber, row);
+    }
+    const updates: { row: number; column: number; after: CellOptions }[] = [];
+    let masters: ReturnType<typeof sharedFormulaMasters> | undefined;
+    const showFormulaError = () =>
+      this.#showError(workbookText("Cannot fill a cell with an unsupported formula.", this));
     for (let row = startRow; row <= endRow; row += 1) {
       for (let column = startColumn; column <= endColumn; column += 1) {
         if (this.#contains(source, row, column)) continue;
@@ -2557,13 +2672,38 @@ class DocenWorkbook extends FASTElement {
         const sourceColumn =
           source.startColumn +
           ((((column - source.startColumn) % columnCount) + columnCount) % columnCount);
-        const sourceCell = this.#cellOf(sheet, sourceRow, sourceColumn);
+        const sourceReference = this.#referenceOf(sourceRow, sourceColumn);
+        const sourceCell = rows
+          .get(sourceRow)
+          ?.cells?.find(
+            (cell, index) =>
+              (cell.reference ?? this.#referenceOf(sourceRow, index + 1)) === sourceReference,
+          );
         const reference = this.#referenceOf(row, column);
-        const existing = this.#findCell(sheet, row, column);
-        const after = structuredClone(sourceCell);
+        const after = sourceCell ? structuredClone(sourceCell) : { reference };
         after.reference = reference;
-        if (after.formula !== undefined)
-          after.formula = shiftFormula(after.formula, row - sourceRow, column - sourceColumn);
+        const formula = after.formula;
+        try {
+          if (typeof formula === "object" && formula.type === "shared") {
+            let origin = { row: sourceRow, column: sourceColumn, formula: formula.formula };
+            if (!origin.formula) {
+              masters ??= sharedFormulaMasters(rows);
+              const master =
+                formula.sharedIndex === undefined ? undefined : masters.get(formula.sharedIndex);
+              if (!master) return showFormulaError();
+              origin = master;
+            }
+            after.formula = shiftOfficeFormula(origin.formula, {
+              rows: row - origin.row,
+              columns: column - origin.column,
+            });
+          } else if (formula !== undefined) {
+            after.formula = shiftFormula(formula, row - sourceRow, column - sourceColumn);
+          }
+        } catch (error) {
+          if (error instanceof FormulaParseError) return showFormulaError();
+          throw error;
+        }
         if (
           verticalDateSeries &&
           column === source.startColumn &&
@@ -2627,33 +2767,57 @@ class DocenWorkbook extends FASTElement {
                   horizontalTextSeries.step * (column - source.startColumn)
               : horizontalTextSeries.last + horizontalTextSeries.step * (column - source.endColumn),
           );
-        if (!existing && Object.keys(after).length === 1) continue;
-        const rowsPresent = sheet.rows !== undefined;
-        const rowIndex = (sheet.rows ?? []).findIndex(
-          (item, index) => (item.rowNumber ?? index + 1) === row,
-        );
-        const rowCreated = rowIndex < 0;
-        const cellsPresent = rowIndex >= 0 && sheet.rows![rowIndex]!.cells !== undefined;
-        const targetCell = existing ?? this.#cellAt(sheet, row, column);
-        const targetRow = sheet.rows!.find((item, index) => (item.rowNumber ?? index + 1) === row);
-        if (!targetRow) continue;
-        const before = existing ? structuredClone(targetCell) : null;
-        this.#restoreCell(targetCell, after);
-        entries.push({
-          sheet,
-          row: targetRow,
-          cell: targetCell,
-          before,
-          after: structuredClone(after),
-          rowCreated,
-          cellCreated: existing === undefined,
-          rowsPresent,
-          cellsPresent,
-        });
+        updates.push({ row, column, after });
       }
     }
+    const entries: CellChangeEntry[] = [];
+    for (const { row, column, after } of updates) {
+      const reference = after.reference!;
+      let targetRow = rows.get(row);
+      const existing = targetRow?.cells?.find(
+        (cell, index) => (cell.reference ?? this.#referenceOf(row, index + 1)) === reference,
+      );
+      if (!existing && Object.keys(after).length === 1) continue;
+      const rowsPresent = sheet.rows !== undefined;
+      const rowCreated = targetRow === undefined;
+      if (!targetRow) {
+        targetRow = { rowNumber: row, cells: [] };
+        (sheet.rows ??= []).push(targetRow);
+        rows.set(row, targetRow);
+      }
+      const cellsPresent = !rowCreated && targetRow.cells !== undefined;
+      const targetCell = existing ?? this.#newCell(sheet, targetRow, column, reference);
+      if (!existing) (targetRow.cells ??= []).push(targetCell);
+      const before = existing ? structuredClone(targetCell) : null;
+      this.#restoreCell(targetCell, after);
+      entries.push({
+        sheet,
+        row: targetRow,
+        cell: targetCell,
+        before,
+        after: structuredClone(after),
+        rowCreated,
+        cellCreated: existing === undefined,
+        rowsPresent,
+        cellsPresent,
+      });
+    }
     if (entries.length === 0) return;
-    this.#history.push({ kind: "cells", entries });
+    const edit: CellChangesEdit = { kind: "cells", entries };
+    if (selectResult) {
+      const before = this.#captureSelection();
+      const after = {
+        ...before,
+        end: {
+          row: endRow,
+          column: before.selected.column === endColumn ? startColumn : endColumn,
+        },
+        override: { startRow, endRow, startColumn, endColumn },
+      };
+      edit.selection = { sheet, before, after };
+      this.#applySelection(after);
+    }
+    this.#history.push(edit);
     this.#redo = [];
     this.#recalculate(true);
     this.#render();
@@ -2661,7 +2825,14 @@ class DocenWorkbook extends FASTElement {
   }
 
   #onCanvasPointerDown = (event: PointerEvent): void => {
-    if (event.button === 2) return;
+    this.#clearEndMode();
+    if (event.button === 2 || event.target === this.#activeEditor) return;
+    this.#modifiedSelection = null;
+    this.#headerSelection = null;
+    if (event.button === 0 && this.#startFormulaReference(event)) return;
+    const pickingOtherSheet = this.#formulaOrigin !== undefined;
+    this.#commitFocusedFormula();
+    if (pickingOtherSheet) return;
     const fillRange = this.#fillHandleAtPoint(event);
     if (fillRange) {
       if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
@@ -2691,37 +2862,37 @@ class DocenWorkbook extends FASTElement {
     const header = this.#headerAtPoint(event);
     if (header) {
       if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-      const bounds = this.activeSheet ? SHEET_BOUNDS : null;
-      if (!bounds) return;
+      const sheet = this.activeSheet;
+      if (!sheet) return;
       const previousHeaderAnchor = this.#headerAnchor;
       if (header.kind === "corner") {
         this.#selected = { row: 1, column: 1 };
-        this.#selectionAnchor = { row: bounds.rows, column: bounds.columns };
+        this.#selectionEnd = { row: SHEET_BOUNDS.rows, column: SHEET_BOUNDS.columns };
         this.#headerAnchor = null;
         this.#additionalSelections = [];
-      } else if (header.kind === "row") {
-        this.#selectHeader("row", header.index, bounds, event);
       } else {
-        this.#selectHeader("column", header.index, bounds, event);
-      }
-      this.#headerSelection =
-        header.kind === "corner"
-          ? null
-          : {
-              kind: header.kind,
-              anchor:
-                event.shiftKey && previousHeaderAnchor?.kind === header.kind
-                  ? previousHeaderAnchor.index
-                  : header.index,
-              additional: structuredClone(this.#additionalSelections),
-            };
-      if (this.#headerSelection) {
+        const index =
+          event.shiftKey && previousHeaderAnchor?.kind === header.kind
+            ? previousHeaderAnchor.index
+            : header.index;
+        const anchor = this.#headerRange(header.kind, index);
+        const end = this.#headerRange(header.kind, header.index);
+        if (event.ctrlKey || event.metaKey) {
+          this.#startModifiedSelection(sheet, anchor);
+          this.#updateModifiedSelection(end);
+        } else {
+          this.#selected = { row: anchor.startRow, column: anchor.startColumn };
+          this.#selectionEnd = { row: end.endRow, column: end.endColumn };
+          this.#additionalSelections = [];
+        }
+        this.#headerAnchor = { kind: header.kind, index };
+        this.#headerSelection = { kind: header.kind };
         const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
         this.#stopSelectionAutoScroll();
         this.#draggingSelection = event.button === 0;
         canvas?.setPointerCapture?.(event.pointerId);
       }
-      this.#updateSelection(false);
+      if (!this.#modifiedSelection) this.#updateSelection(false);
       this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
       return;
     }
@@ -2734,46 +2905,13 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    const previousRange = this.#selectionRange();
-    const previousSelected = { ...this.#selected };
-    const previousAnchor = { ...this.#selectionAnchor };
-    const previousOverride = this.#selectionOverride ? { ...this.#selectionOverride } : null;
-    this.#selected = this.#selectionOf(cell);
     this.#headerAnchor = null;
-    if (event.ctrlKey || event.metaKey) {
-      let selectionPromoted = false;
-      const index = this.#additionalSelections.findIndex(
-        (range) =>
-          range.startRow === cell.row &&
-          range.endRow === cell.row &&
-          range.startColumn === cell.column &&
-          range.endColumn === cell.column,
-      );
-      if (index >= 0) {
-        this.#additionalSelections.splice(index, 1);
-        this.#selected = previousSelected;
-        this.#selectionAnchor = previousAnchor;
-        this.#selectionOverride = previousOverride;
-      } else if (
-        previousRange.startRow !== previousRange.endRow ||
-        previousRange.startColumn !== previousRange.endColumn ||
-        previousRange.startRow !== cell.row ||
-        previousRange.startColumn !== cell.column
-      ) {
-        this.#additionalSelections.unshift(previousRange);
-      } else if (this.#additionalSelections.length > 0) {
-        const [next, ...remaining] = this.#additionalSelections;
-        this.#selected = { row: next.startRow, column: next.startColumn };
-        this.#selectionAnchor = { row: next.endRow, column: next.endColumn };
-        this.#additionalSelections = remaining;
-        selectionPromoted = true;
-      }
-      if (!selectionPromoted && index < 0) this.#selectionAnchor = { ...this.#selected };
-    } else if (!event.shiftKey) {
-      this.#additionalSelections = [];
-      this.#selectionAnchor = { ...this.#selected };
+    const sheet = this.activeSheet;
+    if (sheet && (event.ctrlKey || event.metaKey)) {
+      this.#startModifiedSelection(sheet, this.#rangeAtCell(sheet, cell));
     } else {
       this.#additionalSelections = [];
+      if (!event.shiftKey) this.#selected = this.#selectionOf(cell);
     }
     this.#stopSelectionAutoScroll();
     this.#draggingSelection = event.button === 0;
@@ -2785,11 +2923,17 @@ class DocenWorkbook extends FASTElement {
         } catch {}
       }
     }
-    this.#updateSelection(false);
+    this.#updateCellSelection(cell);
     this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]')?.focus();
   };
 
   #onCanvasPointerMove = (event: PointerEvent): void => {
+    const reference = this.#formulaReference;
+    if (reference?.pointerId !== undefined && reference.pointerId === event.pointerId) {
+      const cell = this.#cellAtPoint(event);
+      if (cell) this.#updateFormulaReference(reference, this.#selectionOf(cell));
+      return;
+    }
     if (this.#fillDrag) {
       this.#fillDrag.target = this.#cellAtPoint(event);
       return;
@@ -2832,11 +2976,15 @@ class DocenWorkbook extends FASTElement {
     this.#scheduleSelectionAutoScroll(event);
     const cell = this.#cellAtPoint(event);
     if (!cell) return;
-    this.#selected = this.#selectionOf(cell);
-    this.#updateSelection(false);
+    this.#updateCellSelection(cell);
   };
 
   #onCanvasPointerUp = (event: PointerEvent): void => {
+    const reference = this.#formulaReference;
+    if (reference?.pointerId !== undefined && reference.pointerId === event.pointerId) {
+      reference.pointerId = undefined;
+      return;
+    }
     if (this.#fillDrag) {
       const fill = this.#fillDrag;
       this.#fillDrag = null;
@@ -2880,9 +3028,16 @@ class DocenWorkbook extends FASTElement {
     }
     this.#stopSelectionAutoScroll();
     this.#draggingSelection = false;
+    this.#modifiedSelection = null;
   };
 
   #onCanvasDoubleClick = (event: MouseEvent): void => {
+    if (event.target === this.#activeEditor || this.#formulaReference) return;
+    const fillRange = this.#fillHandleAtPoint(event);
+    if (fillRange) {
+      this.#fillDownFromHandle(fillRange);
+      return;
+    }
     const resize = this.#resizeHandleAtPoint(event);
     if (resize) {
       this.#autoFitAxis(resize.axis, resize.index);
@@ -2892,35 +3047,233 @@ class DocenWorkbook extends FASTElement {
     if (!cell) return;
     this.#headerSelection = null;
     this.#selected = this.#selectionOf(cell);
-    this.#selectionAnchor = { ...this.#selected };
+    this.#selectionEnd = { ...this.#selected };
     this.#additionalSelections = [];
     this.#updateSelection();
     this.#startCellEdit();
-    if (this.#activeEditor)
-      this.#setEditorCaretAtPoint(this.#activeEditor, event.clientX, event.clientY);
+    this.#setEditorCaretAtPoint(event.clientX, event.clientY);
   };
 
   #selectSheet(index: number): void {
     const sheet = this.#workbook?.worksheets?.[index];
     if (!sheet || (sheet.state !== undefined && sheet.state !== "visible")) return;
     if (this.#activeEditor) this.#commitCellEdit(this.#activeEditor);
-    const previousSheet = this.activeSheet;
-    if (previousSheet)
-      this.#sheetSelections.set(previousSheet, {
-        selected: { ...this.#selected },
-        anchor: { ...this.#selectionAnchor },
-        override: this.#selectionOverride ? { ...this.#selectionOverride } : null,
-        additional: structuredClone(this.#additionalSelections),
-      });
+    this.#activateSheet(index);
+  }
+
+  #activateSheet(index: number): void {
+    this.#saveSheetScroll();
+    this.#rememberSheetSelection();
+    this.#endMode = false;
+    this.#modifiedSelection = null;
+    this.#headerSelection = null;
+    this.#stopSelectionAutoScroll();
+    this.#draggingSelection = false;
     this.#sheetIndex = index;
-    const selection = this.#sheetSelections.get(sheet);
-    this.#selected = selection ? { ...selection.selected } : { row: 1, column: 1 };
-    this.#selectionAnchor = selection ? { ...selection.anchor } : { ...this.#selected };
-    this.#selectionOverride = selection?.override ? { ...selection.override } : null;
-    this.#additionalSelections = structuredClone(selection?.additional ?? []);
+    this.#restoreSheetSelection();
     this.#syncViewFromSheet();
     this.#render();
   }
+
+  #restoreSheetSelection(): void {
+    const sheet = this.activeSheet;
+    const remembered = sheet ? this.#sheetSelections.get(sheet) : undefined;
+    const selection = sheet ? (remembered?.selection ?? readSheetSelection(sheet)) : undefined;
+    this.#applySelection(selection);
+    this.#initialSelection =
+      remembered?.initial ?? `${this.#selectedReference()} ${this.#selectionReference()}`;
+  }
+
+  #applySelection(selection?: SheetSelection): void {
+    this.#selected = selection ? { ...selection.selected } : { row: 1, column: 1 };
+    this.#selectionEnd = selection ? { ...selection.end } : { ...this.#selected };
+    this.#selectionOverride = selection?.override ? { ...selection.override } : null;
+    this.#additionalSelections = structuredClone(selection?.additional ?? []);
+  }
+
+  #captureSelection(): SheetSelection {
+    return structuredClone({
+      selected: this.#selected,
+      end: this.#selectionEnd,
+      override: this.#selectionOverride,
+      additional: this.#additionalSelections,
+    });
+  }
+
+  #rememberSheetSelection(): void {
+    const sheet = this.activeSheet;
+    if (!sheet) return;
+    const activeCell = this.#selectedReference();
+    const references = this.#selectionReference();
+    const key = `${activeCell} ${references}`;
+    this.#sheetSelections.set(sheet, {
+      selection: this.#captureSelection(),
+      initial: this.#initialSelection,
+      edited:
+        key !== this.#initialSelection
+          ? { activeCell, sqref: references.replaceAll(",", " ") }
+          : undefined,
+    });
+  }
+
+  #focusedFormulaEditor(): CellField | undefined {
+    const field = this.shadowRoot?.activeElement;
+    const editor = this.#activeEditor;
+    if (field === editor) return editor;
+    const formula = this.#formulaField();
+    if (formula && field === formula) return formula;
+  }
+
+  #onSheetPointerDown = (event: Event): void => {
+    if (!(event instanceof PointerEvent) || event.button !== 0) return;
+    if (!(event.target instanceof HTMLElement) || !event.target.dataset.sheet) return;
+    if (this.#focusedFormulaEditor()) event.preventDefault();
+  };
+
+  #pointToSheet(index: number): boolean {
+    const field = this.#focusedFormulaEditor();
+    const sheet = this.#workbook?.worksheets?.[index];
+    if (!field || !sheet || (sheet.state !== undefined && sheet.state !== "visible")) return false;
+    const reference = this.#formulaReferenceAtCaret(field, this.#selected);
+    const formula = this.#formulaField();
+    if (!reference || !formula) return false;
+    if (index === this.#sheetIndex) return true;
+    const start = field.selectionStart;
+    const end = field.selectionEnd;
+    this.#formulaOrigin ??= this.#sheetIndex;
+    if (field !== formula) {
+      formula.focus();
+      formula.setSelectionRange(start ?? formula.value.length, end ?? formula.value.length);
+    }
+    this.#formulaReference = { ...reference, field: formula, pointerId: undefined };
+    this.#activateSheet(index);
+    return true;
+  }
+
+  #returnToFormulaOrigin(): void {
+    const index = this.#formulaOrigin;
+    if (index === undefined) return;
+    this.#formulaOrigin = undefined;
+    this.#formulaReference = undefined;
+    this.#selectSheet(index);
+  }
+
+  #startFormulaReference(event: PointerEvent): boolean {
+    const field = this.#focusedFormulaEditor();
+    if (!field) return false;
+    const cell = this.#cellAtPoint(event);
+    if (!cell) return false;
+    const anchor = this.#selectionOf(cell);
+    const reference = this.#formulaReferenceAtCaret(field, anchor);
+    if (!reference) return false;
+    reference.anchor = anchor;
+    reference.pointerId = event.pointerId;
+    this.#formulaReference = reference;
+    const canvas = this.#surface?.canvas;
+    if (event.isTrusted && canvas?.setPointerCapture) canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    this.#updateFormulaReference(reference, anchor);
+    return true;
+  }
+
+  #formulaReferenceAtCaret(
+    field: CellField,
+    anchor: { row: number; column: number },
+  ): FormulaReference | undefined {
+    if (!this.#formulaPointMode) return;
+    const start = field.selectionStart ?? field.value.length;
+    const end = field.selectionEnd ?? start;
+    const previous = this.#formulaReference;
+    if (
+      previous?.field === field &&
+      previous.value === field.value &&
+      previous.end === start &&
+      start === end
+    )
+      return previous;
+    if (canInsertFormulaReference(field.value, start, end))
+      return { field, start, end, anchor, focus: anchor, value: field.value };
+  }
+
+  #onFormulaReferenceKey(event: KeyboardEvent, field: CellField): boolean {
+    if (!field.value.startsWith("=") || event.altKey || event.ctrlKey || event.metaKey)
+      return false;
+    if (event.key === "F2") {
+      event.preventDefault();
+      this.#formulaPointMode = !this.#formulaPointMode;
+      return true;
+    }
+    let rowDelta = 0;
+    let columnDelta = 0;
+    switch (event.key) {
+      case "ArrowUp":
+        rowDelta = -1;
+        break;
+      case "ArrowDown":
+        rowDelta = 1;
+        break;
+      case "ArrowLeft":
+        columnDelta = -1;
+        break;
+      case "ArrowRight":
+        columnDelta = 1;
+        break;
+      default:
+        return false;
+    }
+    const reference = this.#formulaReferenceAtCaret(field, this.#selected);
+    if (!reference || reference.pointerId !== undefined) return false;
+    event.preventDefault();
+    const continuingRange = reference.sheetIndex === this.#sheetIndex;
+    const focus = this.#adjacentCell(
+      continuingRange ? reference.focus : this.#selected,
+      rowDelta,
+      columnDelta,
+    );
+    if (!continuingRange || !event.shiftKey) reference.anchor = focus;
+    this.#formulaReference = reference;
+    this.#scrollCellIntoView(focus);
+    this.#updateFormulaReference(reference, focus);
+    return true;
+  }
+
+  #updateFormulaReference(
+    reference: FormulaReference,
+    cell: { row: number; column: number },
+  ): void {
+    if (reference.field.value !== reference.value) return;
+    reference.focus = cell;
+    const range = {
+      startRow: Math.min(reference.anchor.row, cell.row),
+      endRow: Math.max(reference.anchor.row, cell.row),
+      startColumn: Math.min(reference.anchor.column, cell.column),
+      endColumn: Math.max(reference.anchor.column, cell.column),
+    };
+    const first = this.#referenceOf(range.startRow, range.startColumn);
+    const last = this.#referenceOf(range.endRow, range.endColumn);
+    let value = first === last ? first : `${first}:${last}`;
+    if (this.#formulaOrigin !== undefined && this.#formulaOrigin !== this.#sheetIndex) {
+      const name = this.activeSheet?.name ?? `Sheet${this.#sheetIndex + 1}`;
+      value = `'${name.replaceAll("'", "''")}'!${value}`;
+    }
+    if (reference.range && reference.field.value.slice(reference.start, reference.end) === value)
+      return;
+    reference.value =
+      reference.value.slice(0, reference.start) + value + reference.value.slice(reference.end);
+    reference.field.value = reference.value;
+    reference.end = reference.start + value.length;
+    reference.field.setSelectionRange(reference.end, reference.end);
+    reference.range = range;
+    reference.sheetIndex = this.#sheetIndex;
+    if (reference.field === this.#activeEditor) this.#syncCellDraft(reference.value);
+    this.#renderGrid(this.activeSheet);
+  }
+
+  #clearFormulaReference = (): void => {
+    if (!this.#formulaReference) return;
+    this.#formulaReference = undefined;
+    this.#renderGrid(this.activeSheet);
+  };
 
   #addSheet(index = this.#workbook?.worksheets?.length ?? 0): void {
     if (this.#workbook?.workbookProtection?.lockStructure) {
@@ -2932,7 +3285,8 @@ class DocenWorkbook extends FASTElement {
     const previousWorkbook = this.#workbook;
     const worksheetsPresent = previousWorkbook?.worksheets !== undefined;
     const previousSheetIndex = this.#sheetIndex;
-    const previousSelected = { ...this.#selected };
+    this.#saveSheetScroll();
+    this.#rememberSheetSelection();
     if (!this.#workbook) this.#workbook = { worksheets: [] };
     const workbook = this.#workbook;
     const worksheets = (this.#workbook.worksheets ??= []);
@@ -2940,10 +3294,7 @@ class DocenWorkbook extends FASTElement {
     updateSheetIndices(workbook, sheet, tab, true);
     worksheets.splice(index, 0, sheet);
     this.#sheetIndex = index;
-    this.#selected = { row: 1, column: 1 };
-    this.#selectionAnchor = { ...this.#selected };
-    this.#selectionOverride = null;
-    this.#additionalSelections = [];
+    this.#restoreSheetSelection();
     this.#syncViewFromSheet();
     this.#history.push({
       kind: "sheet",
@@ -2954,8 +3305,6 @@ class DocenWorkbook extends FASTElement {
       index,
       tab,
       previousSheetIndex,
-      previousSelected,
-      nextSelected: { ...this.#selected },
     });
     this.#redo = [];
     this.#render();
@@ -2967,138 +3316,58 @@ class DocenWorkbook extends FASTElement {
     const sheet = this.activeSheet;
     if (!sheet) return;
     if (this.#rejectLockedEdit(sheet, [this.#activeCellRange()])) return;
+    const canvas = this.#surface?.canvas;
+    if (!canvas) return;
     const cell = this.#cellOf(sheet, this.#selected.row, this.#selected.column);
     const value = initialValue ?? this.#entryOf(cell);
-    const style = this.#styleOf(cell);
-    const input =
-      value.includes("\n") || style?.alignment?.wrapText
-        ? document.createElement("textarea")
-        : document.createElement("input");
-    input.className = "editor";
-    input.style.textAlign = cellTextAlign(cell, style, true);
-    input.style.fontFamily = style?.font?.font ?? "Arial";
-    input.style.fontSize = `${ptToPx(style?.font?.size ?? 11)}px`;
-    input.style.fontWeight = style?.font?.bold ? "bold" : "normal";
-    input.style.fontStyle = style?.font?.italic ? "italic" : "normal";
-    input.style.color = this.#textColorOf(style);
-    input.value = value;
-    input.dataset.reference = this.#selectedReference();
-    const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
-    if (!canvas) return;
-    canvas.append(input);
-    this.#activeEditor = input;
-    this.#positionCellEditor(input);
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    const style = this.#styleOf(cell, sheet, this.#selected.row, this.#selected.column);
+    this.#cellInput = new CellInput(
+      canvas,
+      {
+        reference: this.#selectedReference(),
+        value,
+        wrap: style?.alignment?.wrapText ?? false,
+        alignment: cellTextAlign(cell, style, true),
+        font: {
+          fontSize: ptToPx(style?.font?.size ?? 11),
+          fontFamily: style?.font?.font ?? "Arial",
+          fontWeight: style?.font?.bold ? "bold" : "normal",
+          fontStyle: style?.font?.italic ? "italic" : "normal",
+          fill: this.#textColorOf(style),
+        },
+      },
+      this.#syncCellDraft,
+    );
+    this.#syncCellDraft();
+    this.#positionCellEditor(this.#cellInput.field);
+    this.#cellInput.focus();
   }
 
-  #setEditorCaretAtPoint(input: CellEditor, clientX: number, clientY: number): void {
-    const rect = input.getBoundingClientRect();
-    if (rect.width <= 0 || input.value.length === 0) return;
+  #setEditorCaretAtPoint(clientX: number, clientY: number): void {
+    const input = this.#cellInput;
     const sheet = this.activeSheet;
-    if (!sheet) return;
-    const style = this.#styleOf(
-      this.#cellOf(sheet, this.#selected.row, this.#selected.column),
-      sheet,
-      this.#selected.row,
-      this.#selected.column,
-    );
-    const context = document.createElement("canvas").getContext("2d");
-    const fontSize = ptToPx(style?.font?.size ?? 11);
-    const fontFamily = style?.font?.font ?? "Arial";
-    const scale = this.#zoom / 100;
-    const wrap = input instanceof HTMLTextAreaElement;
-    const wrapWidth = Math.max(1, rect.width / scale - 14);
-    const measure = (value: string, segment: RichTextStyle): number => {
-      const segmentFont = `${segment.fontStyle} ${segment.fontWeight} ${segment.fontSize}px ${segment.fontFamily ?? "Arial"}`;
-      if (context) {
-        context.font = segmentFont;
-        return context.measureText(value).width;
-      }
-      return value.length * segment.fontSize * 0.55;
-    };
-    const base: RichTextStyle = {
-      fontSize,
-      fontFamily,
-      fontWeight: style?.font?.bold ? "bold" : "normal",
-      fontStyle: style?.font?.italic ? "italic" : "normal",
-      fill: "",
-    };
+    if (!input || !sheet) return;
     const cell = this.#cellOf(sheet, this.#selected.row, this.#selected.column);
-    const richText = this.#richTextOf(cell);
+    const style = this.#styleOf(cell, sheet, this.#selected.row, this.#selected.column);
+    const value = input.field.value;
+    const richText = richTextOf(cell);
     const runs =
-      richText?.runs?.length && richText.runs.map((run) => run.text).join("") === input.value
+      richText?.runs?.length && richText.runs.map((run) => run.text).join("") === value
         ? richText.runs
-        : [{ text: input.value }];
-    const lines = richTextLinesOf(
-      runs,
-      base,
-      wrapWidth,
-      wrap,
-      (_color, fallback) => fallback,
-      measure,
-    );
-    const totalHeight = lines.reduce((height, line) => height + line.height, 0);
-    const cellHeight = rect.height / scale;
-    const textTop =
-      style?.alignment?.vertical === "center"
-        ? Math.max(2, (cellHeight - totalHeight) / 2)
-        : style?.alignment?.vertical === "bottom"
-          ? Math.max(2, cellHeight - totalHeight - 3)
-          : 5;
-    const targetY = (clientY - rect.top + (input.scrollTop ?? 0)) / scale - textTop;
-    let line = 0;
-    let lineTop = 0;
-    while (line < lines.length - 1 && targetY >= lineTop + lines[line]!.height) {
-      lineTop += lines[line]!.height;
-      line += 1;
-    }
-    const selectedLine = lines[line]!;
-    const lineAlignment = cellTextAlign(cell, style, true);
-    const alignOffset =
-      lineAlignment === "center"
-        ? Math.max(0, (wrapWidth - selectedLine.width) / 2)
-        : lineAlignment === "right"
-          ? Math.max(0, wrapWidth - selectedLine.width)
-          : 0;
-    const target = Math.max(0, (clientX - rect.left) / scale - 7 - alignOffset);
-    let position = selectedLine.start;
-    let previous = 0;
-    let characterIndex = 0;
-    for (const character of input.value.slice(selectedLine.start, selectedLine.end)) {
-      const next = position + character.length;
-      const width = selectedLine.advances[characterIndex] ?? 0;
-      if (width > target - previous) {
-        position = target - previous < width - (target - previous) ? position : next;
-        break;
-      }
-      position = next;
-      previous += width;
-      characterIndex += 1;
-    }
-    input.setSelectionRange(position, position);
+        : [{ text: value }];
+    input.caretAtPoint(clientX, clientY, this.#zoom / 100, style?.alignment?.vertical, runs);
   }
 
-  #positionCellEditor(input: CellEditor): void {
+  #positionCellEditor(input: CellField): void {
     if (this.#activeEditor !== input) return;
     const sheet = this.activeSheet;
-    if (!sheet) return;
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
+    const surface = this.#surface;
+    if (!sheet || !surface) return;
     const metrics = this.#metricsOf(sheet);
-    const bounds = SHEET_BOUNDS;
-    const frozenPane = frozenPaneOf(sheet, bounds);
-    const frozenRows = frozenPane.rows;
-    const frozenColumns = frozenPane.columns;
-    const frozenX = metrics.columnX(frozenColumns + 1);
-    const frozenY = metrics.rowY(frozenRows + 1);
-    const canvasWidth = metrics.width + (frozenColumns > 0 ? frozenX : 0);
-    const canvasHeight = metrics.height + (frozenRows > 0 ? frozenY : 0);
-    const scrollX = grid ? this.#scrollOffset(grid, "x", canvasWidth) : 0;
-    const scrollY = grid ? this.#scrollOffset(grid, "y", canvasHeight) : 0;
-    const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
-    const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
-    const physicalScrollX = (grid?.scrollLeft ?? 0) / (this.#zoom / 100);
-    const physicalScrollY = (grid?.scrollTop ?? 0) / (this.#zoom / 100);
+    const scale = this.#zoom / 100;
+    const viewport = surface.viewport(metrics, frozenPaneOf(sheet, SHEET_BOUNDS), scale);
+    const physicalScrollX = surface.grid.scrollLeft / scale;
+    const physicalScrollY = surface.grid.scrollTop / scale;
     const range = this.#mergeContaining(sheet, this.#selected.row, this.#selected.column);
     const width = range
       ? metrics.rangeWidth(range.startColumn, range.endColumn)
@@ -3106,20 +3375,22 @@ class DocenWorkbook extends FASTElement {
     const height = range
       ? metrics.rangeHeight(range.startRow, range.endRow)
       : metrics.rowHeight(this.#selected.row);
-    input.style.left = `${metrics.columnX(this.#selected.column) - (this.#selected.column <= frozenColumns ? 0 : contentScrollX) + physicalScrollX}px`;
-    input.style.top = `${metrics.rowY(this.#selected.row) - (this.#selected.row <= frozenRows ? 0 : contentScrollY) + physicalScrollY}px`;
+    input.style.left = `${viewport.columnX(this.#selected.column) + physicalScrollX}px`;
+    input.style.top = `${viewport.rowY(this.#selected.row) + physicalScrollY}px`;
     input.style.width = `${width}px`;
     input.style.height = `${height}px`;
   }
 
-  #commitCellEdit(input: CellEditor): void {
+  #commitCellEdit(input: CellField): void {
     if (this.#activeEditor !== input) return;
     this.#writeCell(input.value);
   }
 
   #discardCellEdit(): void {
-    this.#activeEditor?.remove();
-    this.#activeEditor = null;
+    this.#cellInput?.destroy();
+    this.#cellInput = undefined;
+    this.#formulaPointMode = true;
+    this.#clearFormulaReference();
   }
 
   #copyCells(cut: boolean): void {
@@ -3510,7 +3781,7 @@ class DocenWorkbook extends FASTElement {
     } else {
       if (range.startRow === range.endRow && range.startColumn === range.endColumn) return;
       const merges = sheet.mergeCells ?? [];
-      if (merges.some((merge) => this.#rangesOverlap(this.#parseRange(merge.ref), range))) return;
+      if (merges.some((merge) => this.#rangesOverlap(parseCellRange(merge.ref), range))) return;
       const discarded = this.#existingCellsInRange(sheet, range).filter((coordinate) => {
         if (coordinate.row === range.startRow && coordinate.column === range.startColumn)
           return false;
@@ -3564,7 +3835,7 @@ class DocenWorkbook extends FASTElement {
     if (
       tables.some(
         (table) =>
-          this.#parseRange(table.ref) && this.#rangesOverlap(this.#parseRange(table.ref), range),
+          parseCellRange(table.ref) && this.#rangesOverlap(parseCellRange(table.ref), range),
       )
     )
       return;
@@ -4713,7 +4984,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (edit.kind === "worksheet") {
-      this.#restoreWorksheet(edit.sheet, edit.before);
+      this.#restoreWorksheet(edit.sheet, edit.before, edit.restoreScroll);
       this.#selected = { ...edit.previousSelected };
       this.#redo.push(edit);
       this.#render();
@@ -4721,6 +4992,8 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (edit.kind === "sheet") {
+      this.#saveSheetScroll();
+      this.#rememberSheetSelection();
       const worksheets = this.#workbook?.worksheets;
       if (worksheets) {
         worksheets.splice(edit.index, 1);
@@ -4732,7 +5005,7 @@ class DocenWorkbook extends FASTElement {
         edit.previousSheetIndex,
         Math.max(0, (this.#workbook?.worksheets?.length ?? 1) - 1),
       );
-      this.#selected = { ...edit.previousSelected };
+      this.#restoreSheetSelection();
       this.#syncViewFromSheet();
       this.#redo.push(edit);
       this.#render();
@@ -4743,6 +5016,7 @@ class DocenWorkbook extends FASTElement {
       for (const entry of [...edit.entries].reverse()) this.#undoCellChangeEntry(entry);
       for (const change of edit.names ?? [])
         this.#workbook!.definedNames![change.index]!.value = change.before;
+      if (edit.selection?.sheet === this.activeSheet) this.#applySelection(edit.selection.before);
       this.#recalculate(true);
       this.#redo.push(edit);
       this.#render();
@@ -4780,7 +5054,7 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (edit.kind === "worksheet") {
-      this.#restoreWorksheet(edit.sheet, edit.after);
+      this.#restoreWorksheet(edit.sheet, edit.after, edit.restoreScroll);
       this.#selected = { ...edit.nextSelected };
       this.#history.push(edit);
       this.#render();
@@ -4788,12 +5062,14 @@ class DocenWorkbook extends FASTElement {
       return;
     }
     if (edit.kind === "sheet") {
+      this.#saveSheetScroll();
+      this.#rememberSheetSelection();
       this.#workbook = edit.workbook;
       const worksheets = (this.#workbook.worksheets ??= []);
       worksheets.splice(edit.index, 0, edit.sheet);
       updateSheetIndices(edit.workbook, edit.sheet, edit.tab, true);
       this.#sheetIndex = edit.index;
-      this.#selected = { ...edit.nextSelected };
+      this.#restoreSheetSelection();
       this.#syncViewFromSheet();
       this.#history.push(edit);
       this.#render();
@@ -4804,6 +5080,7 @@ class DocenWorkbook extends FASTElement {
       for (const entry of edit.entries) this.#redoCellChangeEntry(entry);
       for (const change of edit.names ?? [])
         this.#workbook!.definedNames![change.index]!.value = change.after;
+      if (edit.selection?.sheet === this.activeSheet) this.#applySelection(edit.selection.after);
       this.#recalculate(true);
       this.#history.push(edit);
       this.#render();
@@ -4828,9 +5105,23 @@ class DocenWorkbook extends FASTElement {
     Object.assign(cell, structuredClone(snapshot));
   }
 
-  #restoreWorksheet(sheet: WorksheetOptions, snapshot: WorksheetOptions): void {
+  #restoreWorksheet(
+    sheet: WorksheetOptions,
+    snapshot: WorksheetOptions,
+    restoreScroll = false,
+  ): void {
+    if (!restoreScroll && sheet === this.activeSheet) this.#saveSheetScroll();
+    const paneOrigin = sheet.freezePanes?.topLeftCell;
+    const sheetOrigin = sheet.sheetView?.topLeftCell;
     for (const key of Object.keys(sheet) as (keyof WorksheetOptions)[]) delete sheet[key];
     Object.assign(sheet, structuredClone(snapshot));
+    if (restoreScroll) {
+      if (sheet === this.activeSheet) this.#restoreSheetScroll = true;
+      return;
+    }
+    if (sheet.freezePanes && paneOrigin !== undefined) sheet.freezePanes.topLeftCell = paneOrigin;
+    if (sheetOrigin !== undefined)
+      sheet.sheetView = { ...sheet.sheetView, topLeftCell: sheetOrigin };
   }
 
   #restoreWorkbook(snapshot: StructureSnapshot): void {
@@ -4934,11 +5225,13 @@ class DocenWorkbook extends FASTElement {
     this.#redo = [];
   }
 
-  #moveSelection(rowDelta: number, columnDelta: number, extend = false): void {
+  #adjacentCell(
+    cell: { row: number; column: number },
+    rowDelta: number,
+    columnDelta: number,
+  ): { row: number; column: number } {
     const sheet = this.activeSheet;
-    const range = sheet
-      ? this.#mergeContaining(sheet, this.#selected.row, this.#selected.column)
-      : undefined;
+    const range = sheet ? this.#mergeContaining(sheet, cell.row, cell.column) : undefined;
     const bounds = sheet ? SHEET_BOUNDS : { rows: 1, columns: 1 };
     const metrics = sheet ? this.#metricsOf(sheet) : null;
     const nextVisible = (
@@ -4955,35 +5248,42 @@ class DocenWorkbook extends FASTElement {
     };
     const row =
       rowDelta === 0
-        ? this.#selected.row
+        ? cell.row
         : nextVisible(
-            this.#selected.row,
+            cell.row,
             rowDelta,
             bounds.rows,
             metrics?.rowHeight ?? (() => ROW_HEIGHT),
-            rowDelta > 0
-              ? (range?.endRow ?? this.#selected.row)
-              : (range?.startRow ?? this.#selected.row),
+            rowDelta > 0 ? (range?.endRow ?? cell.row) : (range?.startRow ?? cell.row),
           );
     const column =
       columnDelta === 0
-        ? this.#selected.column
+        ? cell.column
         : nextVisible(
-            this.#selected.column,
+            cell.column,
             columnDelta,
             bounds.columns,
             metrics?.columnWidth ?? (() => COLUMN_WIDTH),
             columnDelta > 0
-              ? (range?.endColumn ?? this.#selected.column)
-              : (range?.startColumn ?? this.#selected.column),
+              ? (range?.endColumn ?? cell.column)
+              : (range?.startColumn ?? cell.column),
           );
-    this.#selected = {
-      row: Math.max(1, row),
-      column: Math.max(1, column),
-    };
-    this.#selected = this.#selectionOf(this.#selected);
-    if (!extend) this.#selectionAnchor = { ...this.#selected };
-    this.#updateSelection();
+    return this.#selectionOf({ row, column });
+  }
+
+  #navigateTo(destination: { row: number; column: number }, extend: boolean): void {
+    if (!extend) {
+      this.#selected = destination;
+      this.#additionalSelections = [];
+    }
+    this.#selectionEnd = destination;
+    this.#scrollCellIntoView(destination);
+    this.#updateSelection(false);
+  }
+
+  #moveSelection(rowDelta: number, columnDelta: number, extend = false): void {
+    const origin = extend ? this.#selectionEnd : this.#selected;
+    this.#navigateTo(this.#adjacentCell(origin, rowDelta, columnDelta), extend);
   }
 
   #advanceCell(key: "Enter" | "Tab", reverse: boolean): void {
@@ -5012,7 +5312,7 @@ class DocenWorkbook extends FASTElement {
       const size = row ? metrics.rowHeight : metrics.columnWidth;
       if (size(index) > 0) return index;
       const offset = row ? metrics.rowY : metrics.columnX;
-      const found = this.#indexAtOffset(offset(index) - (reverse ? 1 : 0), offset, size, high);
+      const found = indexAtOffset(offset(index) - (reverse ? 1 : 0), offset, size, high);
       return found !== undefined && found >= low ? found : undefined;
     };
     for (let pass = 0; pass <= areas.length; pass++) {
@@ -5044,6 +5344,7 @@ class DocenWorkbook extends FASTElement {
           const merged = this.#mergeContaining(sheet, row, column);
           if (!merged || (row === merged.startRow && column === merged.startColumn)) {
             this.#selected = { row, column };
+            this.#selectionEnd = { ...this.#selected };
             this.#selectionOverride = area;
             this.#additionalSelections = areas
               .slice(areaIndex + 1)
@@ -5066,8 +5367,9 @@ class DocenWorkbook extends FASTElement {
     if (!sheet) return;
     const bounds = SHEET_BOUNDS;
     const vertical = rowDelta !== 0;
-    const position = vertical ? this.#selected.row : this.#selected.column;
-    const fixed = vertical ? this.#selected.column : this.#selected.row;
+    const origin = extend ? this.#selectionEnd : this.#selected;
+    const position = vertical ? origin.row : origin.column;
+    const fixed = vertical ? origin.column : origin.row;
     const limit = vertical ? bounds.rows : bounds.columns;
     const occupied = (sheet.rows ?? []).flatMap((row, rowIndex) => {
       const rowNumber = row.rowNumber ?? rowIndex + 1;
@@ -5106,19 +5408,16 @@ class DocenWorkbook extends FASTElement {
     }
     const row = vertical ? nextPosition : fixed;
     const column = vertical ? fixed : nextPosition;
-    this.#selected = this.#selectionOf({ row, column });
-    if (!extend) this.#selectionAnchor = { ...this.#selected };
-    this.#additionalSelections = [];
-    this.#updateSelection();
+    this.#navigateTo(this.#selectionOf({ row, column }), extend);
   }
 
   #selectionRange(): CellRange {
     if (this.#selectionOverride) return this.#selectionOverride;
     return {
-      startRow: Math.min(this.#selectionAnchor.row, this.#selected.row),
-      endRow: Math.max(this.#selectionAnchor.row, this.#selected.row),
-      startColumn: Math.min(this.#selectionAnchor.column, this.#selected.column),
-      endColumn: Math.max(this.#selectionAnchor.column, this.#selected.column),
+      startRow: Math.min(this.#selectionEnd.row, this.#selected.row),
+      endRow: Math.max(this.#selectionEnd.row, this.#selected.row),
+      startColumn: Math.min(this.#selectionEnd.column, this.#selected.column),
+      endColumn: Math.max(this.#selectionEnd.column, this.#selected.column),
     };
   }
 
@@ -5222,12 +5521,7 @@ class DocenWorkbook extends FASTElement {
       tabs.insertBefore(tab, addSheet);
     }
     const status = root.querySelector<HTMLElement>("docen-status-bar");
-    status?.setAttribute(
-      "message",
-      sheet
-        ? `${sheet.name ?? "Sheet"} · ${this.#selectedReference()}`
-        : workbookText("Open an XLSX workbook", status!),
-    );
+    this.#updateSelectionStatus();
     status?.setAttribute("zoom", String(this.#zoom));
     this.#updateHistoryButtons();
     this.#updateFormulaBar();
@@ -5316,7 +5610,10 @@ class DocenWorkbook extends FASTElement {
     const fontColor = root.querySelector<HTMLElement>('docen-color-picker[event="font-color"]');
     fontColor?.setAttribute("default-color", this.#textColorOf(style));
     const highlightColor = root.querySelector<HTMLElement>('docen-color-picker[event="cell-fill"]');
-    highlightColor?.setAttribute("default-color", this.#fillOf(style));
+    highlightColor?.setAttribute(
+      "default-color",
+      fillColorOf(style, (color, fallback) => this.#colorOf(color, fallback)),
+    );
     for (const control of root.querySelectorAll<HTMLElement>(
       'docen-ribbon-checkbox[event="gridlines"]',
     ))
@@ -5329,813 +5626,51 @@ class DocenWorkbook extends FASTElement {
   }
 
   #renderGrid(sheet: WorksheetOptions | null): void {
-    const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    if (!canvas || !grid) return;
+    const surface = this.#surface;
+    if (!surface) return;
     if (!sheet) {
-      this.#app?.destroy();
-      this.#app = null;
-      canvas.querySelector('[data-role="canvas-viewport"]')?.replaceChildren();
-      canvas.style.zoom = "1";
-      canvas.style.width = "100%";
-      canvas.style.height = "100%";
+      surface.clear();
       return;
     }
-    const bounds = SHEET_BOUNDS;
     const metrics = this.#metricsOf(sheet);
-    const frozenPane = frozenPaneOf(sheet, bounds);
-    const frozenRows = frozenPane.rows;
-    const frozenColumns = frozenPane.columns;
-    const frozenX = metrics.columnX(frozenColumns + 1);
-    const frozenY = metrics.rowY(frozenRows + 1);
-    canvas.style.zoom = String(this.#zoom / 100);
-    const canvasWidth = metrics.width + (frozenColumns > 0 ? frozenX : 0);
-    const canvasHeight = metrics.height + (frozenRows > 0 ? frozenY : 0);
-    const scale = this.#zoom / 100;
-    canvas.style.width = `${Math.min(canvasWidth, MAX_SCROLL_SIZE / scale)}px`;
-    canvas.style.height = `${Math.min(canvasHeight, MAX_SCROLL_SIZE / scale)}px`;
-    const viewport = canvas.querySelector<HTMLElement>('[data-role="canvas-viewport"]');
-    if (!viewport) return;
-    viewport.style.width = `${(grid.clientWidth > 0 ? grid.clientWidth : 800) / scale}px`;
-    viewport.style.height = `${(grid.clientHeight > 0 ? grid.clientHeight : 600) / scale}px`;
-    if (!this.#leafer) {
-      if (this.#activeEditor) this.#positionCellEditor(this.#activeEditor);
-      void this.#loadLeafer();
-      return;
-    }
-    const { App, Image, Line, Rect, Text } = this.#leafer;
-    const measureContext = document.createElement("canvas").getContext("2d");
-    const measureCellText = (value: string, style: CellStyle | undefined): number => {
-      const fontSize = ptToPx(style?.font?.size ?? 11);
-      const fontFamily = style?.font?.font ?? "Arial";
-      const fontWeight = style?.font?.bold ? "bold " : "";
-      const fontStyle = style?.font?.italic ? "italic " : "";
-      if (measureContext) {
-        measureContext.font = `${fontStyle}${fontWeight}${fontSize}px ${fontFamily}`;
-        return measureContext.measureText(value).width;
-      }
-      return value.length * fontSize * 0.55;
-    };
-    this.#app ??= new App({
-      view: viewport,
-      fill: "#ffffff",
-      tree: { type: "design" },
-      move: { disabled: true },
-      wheel: { disabled: true },
-    });
-    const tree = this.#app.tree;
-    tree.clear();
-    const cellTextNodes: Array<Parameters<typeof tree.add>[0]> = [];
-    if (frozenColumns > 0 && this.#scrollOffset(grid, "x", canvasWidth) < frozenX)
-      this.#setScrollOffset(grid, "x", frozenX, canvasWidth);
-    if (frozenRows > 0 && this.#scrollOffset(grid, "y", canvasHeight) < frozenY)
-      this.#setScrollOffset(grid, "y", frozenY, canvasHeight);
-    const scrollX = this.#scrollOffset(grid, "x", canvasWidth);
-    const scrollY = this.#scrollOffset(grid, "y", canvasHeight);
-    const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
-    const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
-    const width = metrics.width;
-    const height = metrics.height;
-    tree.add(new Rect({ x: -scrollX, y: -scrollY, width, height, fill: "#ffffff" }));
-    const backgroundSource = sheet.backgroundImage
-      ? worksheetBackgroundSourceOf(sheet.backgroundImage)
+    const frozen = frozenPaneOf(sheet, SHEET_BOUNDS);
+    const reference =
+      (frozen.rows || frozen.columns ? sheet.freezePanes?.topLeftCell : undefined) ??
+      sheet.sheetView?.topLeftCell;
+    const position = this.#restoreSheetScroll && reference ? parseA1Cell(reference) : undefined;
+    const origin = this.#restoreSheetScroll
+      ? {
+          row: Math.min(MAX_ROWS, position?.row ?? 1),
+          column: Math.min(MAX_COLUMNS, position?.col ?? 1),
+        }
       : undefined;
-    if (backgroundSource)
-      tree.add(
-        new Rect({
-          x: -scrollX,
-          y: -scrollY,
-          width,
-          height,
-          fill: { type: "image", url: backgroundSource, mode: "repeat", repeat: true },
-          hittable: false,
-        }),
-      );
-    const viewportWidth = (grid.clientWidth > 0 ? grid.clientWidth : 800) / scale;
-    const viewportHeight = (grid.clientHeight > 0 ? grid.clientHeight : 600) / scale;
-    const firstColumn = Math.max(
-      frozenColumns + 1,
-      (this.#indexAtOffset(
-        frozenColumns === 0 ? Math.max(metrics.rowHeaderWidth, scrollX) : frozenX + contentScrollX,
-        metrics.columnX,
-        metrics.columnWidth,
-        bounds.columns,
-      ) ?? 1) - 2,
-    );
-    const lastColumn = Math.min(
-      bounds.columns,
-      (this.#indexAtOffset(
-        contentScrollX + viewportWidth,
-        metrics.columnX,
-        metrics.columnWidth,
-        bounds.columns,
-      ) ?? bounds.columns) + 2,
-    );
-    const firstRow = Math.max(
-      frozenRows + 1,
-      (this.#indexAtOffset(
-        frozenRows === 0 ? Math.max(metrics.headerHeight, scrollY) : frozenY + contentScrollY,
-        metrics.rowY,
-        metrics.rowHeight,
-        bounds.rows,
-      ) ?? 1) - 2,
-    );
-    const lastRow = Math.min(
-      bounds.rows,
-      (this.#indexAtOffset(
-        contentScrollY + viewportHeight,
-        metrics.rowY,
-        metrics.rowHeight,
-        bounds.rows,
-      ) ?? bounds.rows) + 2,
-    );
-    const visibleMerges = (sheet.mergeCells ?? [])
-      .map((merge) => this.#parseRange(merge.ref))
-      .filter(
-        (range): range is CellRange =>
-          range !== undefined &&
-          range.endRow >= firstRow &&
-          range.startRow <= lastRow &&
-          range.endColumn >= firstColumn &&
-          range.startColumn <= lastColumn,
-      );
-    const renderColumns = new Set<number>([0]);
-    for (let column = firstColumn; column <= lastColumn; column++) renderColumns.add(column);
-    for (let column = 1; column <= frozenColumns; column++) renderColumns.add(column);
-    const renderRows = new Set<number>();
-    for (let row = firstRow; row <= lastRow; row++) renderRows.add(row);
-    for (let row = 1; row <= frozenRows; row++) renderRows.add(row);
-    for (const range of visibleMerges) {
-      renderColumns.add(range.startColumn);
-      renderRows.add(range.startRow);
-    }
-    const orderedColumns = [...renderColumns].sort(
-      (left, right) =>
-        Number(left === 0 || left <= frozenColumns) -
-          Number(right === 0 || right <= frozenColumns) || left - right,
-    );
-    const orderedRows = [...renderRows].sort(
-      (left, right) => Number(left <= frozenRows) - Number(right <= frozenRows) || left - right,
-    );
-    const tableRanges = (sheet.tables ?? []).flatMap((table) => {
-      const range = this.#parseRange(table.ref);
-      return range ? [{ table, range }] : [];
-    });
-    const selectedRange = this.#displayedSelection(sheet);
-    const selectedRanges = [selectedRange, ...this.#additionalSelections];
-    const columnHeaderSelected = (column: number): boolean =>
-      selectedRanges.some((range) => range.startColumn <= column && column <= range.endColumn);
-    const rowHeaderSelected = (row: number): boolean =>
-      selectedRanges.some((range) => range.startRow <= row && row <= range.endRow);
-    for (const row of orderedRows) {
-      const y = metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY);
-      const rowHeight = metrics.rowHeight(row);
-      if (rowHeight === 0) continue;
-      for (const column of orderedColumns) {
-        if (column === 0) continue;
-        const x = metrics.columnX(column) - (column <= frozenColumns ? 0 : contentScrollX);
-        const columnWidth = metrics.columnWidth(column);
-        if (columnWidth === 0) continue;
-        const range = this.#mergeContaining(sheet, row, column);
-        if (range && (range.startRow !== row || range.startColumn !== column)) continue;
-        const cellWidth = range
-          ? metrics.rangeWidth(range.startColumn, range.endColumn)
-          : columnWidth;
-        const cellHeight = range ? metrics.rangeHeight(range.startRow, range.endRow) : rowHeight;
-        const cell = this.#cellOf(sheet, row, column);
-        const hyperlink = this.#hyperlinkOf({ row, column });
-        const hyperlinkColor = hyperlink ? "#0563c1" : undefined;
-        const selected =
-          this.#mergeContains(selectedRange, row, column) ||
-          this.#additionalSelections.some((selection) =>
-            this.#mergeContains(selection, row, column),
-          );
-        const active = row === this.#selected.row && column === this.#selected.column;
-        const style = this.#conditionalStyleOf(
-          sheet,
-          row,
-          column,
-          cell,
-          this.#styleOf(cell, sheet, row, column),
-        );
-        const styledTable = tableRanges.find(({ range: tableRange }) =>
-          this.#mergeContains(tableRange, row, column),
-        );
-        const headerRows = styledTable?.table.headerRowCount ?? 1;
-        const tableHeader =
-          styledTable !== undefined && row < styledTable.range.startRow + headerRows;
-        const tableStripe =
-          styledTable !== undefined &&
-          !tableHeader &&
-          styledTable.table.style?.showRowStripes !== false &&
-          (row - styledTable.range.startRow - headerRows) % 2 === 0;
-        const tableFill = tableHeader ? "#5b9bd5" : tableStripe ? "#deebf7" : undefined;
-        tree.add(
-          new Rect({
-            x,
-            y,
-            width: cellWidth,
-            height: cellHeight,
-            fill:
-              selected || style?.fill !== undefined
-                ? selected
-                  ? "#eef6ff"
-                  : this.#fillOf(style, backgroundSource !== undefined)
-                : (tableFill ?? this.#fillOf(style, backgroundSource !== undefined)),
-            stroke: active
-              ? "#0f6cbd"
-              : selected
-                ? "#7db7e8"
-                : this.#gridlines
-                  ? this.#borderColorOf()
-                  : "#ffffff",
-            strokeWidth: active ? 2 : selected ? 1 : this.#gridlines ? 1 : 0,
-          }),
-        );
-        if (style?.border || range) {
-          const drawBorder = (
-            side: BorderSide,
-            edgeRow: number,
-            edgeColumn: number,
-            points: number[],
-          ): void => {
-            const anchorSide = style?.border?.[borderKey(style, side)];
-            let logical = anchorSide;
-            if (edgeRow !== row || edgeColumn !== column) {
-              const edge = this.#styleOf(
-                this.#cellOf(sheet, edgeRow, edgeColumn),
-                sheet,
-                edgeRow,
-                edgeColumn,
-              );
-              logical = edge?.border?.[borderKey(edge, side)] ?? anchorSide;
-            }
-            if (!logical?.style || logical.style === "none") return;
-            const color = this.#colorOf(logical.color, "#000000");
-            const width = logical.style === "thick" ? 3 : logical.style === "medium" ? 2 : 1;
-            const dashPattern =
-              logical.style === "dashed" || logical.style === "mediumDashed"
-                ? [4, 3]
-                : logical.style === "dotted"
-                  ? [1, 2]
-                  : logical.style === "dashDot" || logical.style === "mediumDashDot"
-                    ? [4, 2, 1, 2]
-                    : logical.style === "dashDotDot" || logical.style === "mediumDashDotDot"
-                      ? [4, 2, 1, 2, 1, 2]
-                      : logical.style === "slantDashDot"
-                        ? [4, 2, 1, 2]
-                        : undefined;
-            const drawLine = (offset: number, thickness: number): void => {
-              const horizontal = side === "top" || side === "bottom";
-              const adjusted = horizontal
-                ? [points[0], points[1] + offset, points[2], points[3] + offset]
-                : [points[0] + offset, points[1], points[2] + offset, points[3]];
-              tree.add(
-                new Line({
-                  points: adjusted,
-                  stroke: color,
-                  strokeWidth: thickness,
-                  dashPattern,
-                }),
-              );
-            };
-            if (logical.style === "double") {
-              drawLine(-width / 2, 1);
-              drawLine(width / 2, 1);
-            } else drawLine(0, width);
-          };
-          if (range) {
-            for (const edgeColumn of orderedColumns) {
-              if (edgeColumn < column || edgeColumn > range.endColumn) continue;
-              const left = x + metrics.columnX(edgeColumn) - metrics.columnX(column);
-              const right = left + metrics.columnWidth(edgeColumn);
-              drawBorder("top", row, edgeColumn, [left, y, right, y]);
-              drawBorder("bottom", range.endRow, edgeColumn, [
-                left,
-                y + cellHeight,
-                right,
-                y + cellHeight,
-              ]);
-            }
-            for (const edgeRow of orderedRows) {
-              if (edgeRow < row || edgeRow > range.endRow) continue;
-              const top = y + metrics.rowY(edgeRow) - metrics.rowY(row);
-              const bottom = top + metrics.rowHeight(edgeRow);
-              drawBorder("left", edgeRow, column, [x, top, x, bottom]);
-              drawBorder("right", edgeRow, range.endColumn, [
-                x + cellWidth,
-                top,
-                x + cellWidth,
-                bottom,
-              ]);
-            }
-          } else {
-            drawBorder("top", row, column, [x, y, x + cellWidth, y]);
-            drawBorder("bottom", row, column, [x, y + cellHeight, x + cellWidth, y + cellHeight]);
-            drawBorder("left", row, column, [x, y, x, y + cellHeight]);
-            drawBorder("right", row, column, [x + cellWidth, y, x + cellWidth, y + cellHeight]);
-          }
-        }
-        let text = sheet.sheetView?.showFormulas
-          ? this.#entryOf(cell)
-          : sheet.sheetView?.showZeros === false && cell.value === 0
-            ? ""
-            : this.#displayOf(cell, style);
-        const richText = sheet.sheetView?.showFormulas ? undefined : this.#richTextOf(cell);
-        const textFill =
-          hyperlinkColor ??
-          (tableHeader && !style?.font?.color ? "#ffffff" : this.#textColorOf(style));
-        if (richText?.runs?.length) {
-          const baseFontSize = ptToPx(style?.font?.size ?? 11);
-          const availableWidth = cellWidth - 14;
-          const fontFor = (segment: RichTextStyle): string =>
-            `${segment.fontStyle} ${segment.fontWeight} ${segment.fontSize}px ${segment.fontFamily ?? "Arial"}`;
-          const measure = (value: string, segment: RichTextStyle): number => {
-            if (!measureContext) return value.length * segment.fontSize * 0.55;
-            measureContext.font = fontFor(segment);
-            return measureContext.measureText(value).width;
-          };
-          const baseSegment: RichTextStyle = {
-            fontSize: baseFontSize,
-            fontFamily: style?.font?.font,
-            fontWeight: style?.font?.bold ? "bold" : "normal",
-            fontStyle: style?.font?.italic ? "italic" : "normal",
-            fill: textFill,
-            ...(style?.font?.underline || style?.font?.strike
-              ? {
-                  textDecoration: style.font.underline
-                    ? style.font.strike
-                      ? "under-delete"
-                      : "under"
-                    : "delete",
-                }
-              : hyperlink && !style?.font?.underline
-                ? { textDecoration: "under" as const }
-                : {}),
-            ...(style?.font?.vertAlign === "superscript" || style?.font?.vertAlign === "subscript"
-              ? { verticalAlign: style.font.vertAlign }
-              : {}),
-          };
-          const lines = richTextLinesOf(
-            richText.runs,
-            baseSegment,
-            availableWidth,
-            style?.alignment?.wrapText === true,
-            (color, fallback) => this.#colorOf(color, fallback),
-            measure,
-          );
-          const totalHeight = lines.reduce((height, current) => height + current.height, 0);
-          let lineY =
-            style?.alignment?.vertical === "center"
-              ? y + Math.max(2, (cellHeight - totalHeight) / 2)
-              : (style?.alignment?.vertical ?? "bottom") === "bottom"
-                ? y + Math.max(2, cellHeight - totalHeight - 3)
-                : y + 5;
-          for (const current of lines) {
-            const alignOffset =
-              style?.alignment?.horizontal === "center"
-                ? Math.max(0, (availableWidth - current.width) / 2)
-                : style?.alignment?.horizontal === "right"
-                  ? Math.max(0, availableWidth - current.width)
-                  : 0;
-            let segmentX = x + 7 + alignOffset;
-            for (const segment of current.segments) {
-              tree.add(
-                new Text({
-                  x: segmentX,
-                  y:
-                    lineY +
-                    (segment.verticalAlign === "superscript"
-                      ? -current.height * 0.2
-                      : segment.verticalAlign === "subscript"
-                        ? current.height * 0.15
-                        : 0),
-                  text: segment.text,
-                  fill: segment.fill,
-                  fontSize: segment.fontSize,
-                  fontFamily: segment.fontFamily,
-                  fontWeight: segment.fontWeight,
-                  fontStyle: segment.fontStyle,
-                  ...(segment.textDecoration ? { textDecoration: segment.textDecoration } : {}),
-                  width: segment.width,
-                  height: current.height,
-                  overflow: "show",
-                  hittable: false,
-                }),
-              );
-              segmentX += segment.width;
-            }
-            lineY += current.height;
-          }
-        } else if (text) {
-          const availableWidth = Math.max(0, cellWidth - 14);
-          const textWidth = measureCellText(text, style);
-          const numericValue =
-            !sheet.sheetView?.showFormulas &&
-            (typeof cell.value === "number" || cell.value instanceof Date);
-          const canOverflow =
-            !style?.alignment?.wrapText &&
-            style?.alignment?.horizontal !== "center" &&
-            style?.alignment?.horizontal !== "right" &&
-            typeof cell.value === "string";
-          let textBoxWidth = availableWidth;
-          if (canOverflow && textWidth > availableWidth) {
-            for (let nextColumn = column + 1; nextColumn <= bounds.columns; nextColumn += 1) {
-              if (this.#displayOf(this.#cellOf(sheet, row, nextColumn)).trim() !== "") break;
-              const nextWidth = metrics.columnWidth(nextColumn);
-              if (nextWidth === 0) break;
-              textBoxWidth += nextWidth;
-              if (textBoxWidth >= textWidth) break;
-            }
-          }
-          const fits = textWidth <= textBoxWidth;
-          if (numericValue && !fits && !style?.alignment?.wrapText)
-            text = "#".repeat(
-              Math.max(
-                3,
-                Math.ceil(availableWidth / Math.max(1, ptToPx(style?.font?.size ?? 11) * 0.6)),
-              ),
-            );
-          cellTextNodes.push(
-            new Text({
-              x: x + 7,
-              y: y + 1,
-              text,
-              fill: textFill,
-              fontSize: ptToPx(style?.font?.size ?? 11),
-              fontFamily: style?.font?.font,
-              fontWeight: style?.font?.bold ? "bold" : "normal",
-              fontStyle: style?.font?.italic ? "italic" : "normal",
-              ...(hyperlink && !style?.font?.underline ? { textDecoration: "under" } : {}),
-              textAlign: cellTextAlign(cell, style, sheet.sheetView?.showFormulas),
-              width: textBoxWidth,
-              height: Math.max(0, cellHeight - 2),
-              textWrap: style?.alignment?.wrapText ? "break" : "none",
-              verticalAlign:
-                style?.alignment?.vertical === "center"
-                  ? "middle"
-                  : style?.alignment?.vertical === "top"
-                    ? "top"
-                    : "bottom",
-              overflow: fits || canOverflow || numericValue ? "show" : "ellipsis",
-              hittable: false,
-            }),
-          );
-        }
-      }
-    }
-    for (const textNode of cellTextNodes) tree.add(textNode);
-    const drawingMetrics: WorksheetDrawingMetrics = {
-      originX: metrics.rowHeaderWidth - contentScrollX,
-      originY: metrics.headerHeight - contentScrollY,
-      columnX: (column) => metrics.columnX(column) - (column <= frozenColumns ? 0 : contentScrollX),
-      columnWidth: metrics.columnWidth,
-      rowY: (row) => metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY),
-      rowHeight: metrics.rowHeight,
-    };
-    const drawings: WorksheetDrawing[] = [];
-    for (const options of sheet.images ?? []) drawings.push({ kind: "picture", options });
-    for (const options of sheet.charts ?? []) drawings.push({ kind: "chart", options });
-    for (const options of sheet.chartExs ?? []) drawings.push({ kind: "chartEx", options });
-    for (const options of sheet.smartArts ?? []) drawings.push({ kind: "smartArt", options });
-    for (const options of sheet.shapes ?? []) drawings.push({ kind: "shape", options });
-    for (const options of sheet.connectors ?? []) drawings.push({ kind: "connector", options });
-    for (const options of sheet.groups ?? []) drawings.push({ kind: "group", options });
-    drawings.sort(
-      (left, right) => (left.options.zOrder ?? Infinity) - (right.options.zOrder ?? Infinity),
-    );
-    for (const drawing of drawings) {
-      const box = worksheetDrawingBoxOf(drawing.options, drawingMetrics);
-      if (!worksheetDrawingIntersectsViewport(box, viewportWidth, viewportHeight)) continue;
-      if (drawing.kind === "picture") {
-        const src = worksheetPictureSourceOf(drawing.options);
-        if (src)
-          tree.add(
-            new Image({
-              ...box,
-              url: src,
-              hittable: false,
-            }),
-          );
-        else
-          tree.add(
-            new Rect({
-              ...box,
-              fill: "#f2f2f2",
-              stroke: "#808080",
-              strokeWidth: 1,
-              hittable: false,
-            }),
-          );
-      } else if (drawing.kind === "chart" && this.#paintChartMember) {
-        this.#paintChartMember(tree, { kind: "chart", ...box, chart: drawing.options });
-      } else if (drawing.kind === "chartEx" && this.#paintChartExMember) {
-        this.#paintChartExMember(tree, { kind: "chartEx", ...box, chartEx: drawing.options });
-      } else if (drawing.kind === "smartArt" && this.#paintSmartArt && this.#smartArtMember) {
-        this.#paintSmartArt(
-          tree,
-          worksheetSmartArtMemberOf(drawing.options, drawingMetrics, this.#smartArtMember),
-        );
-      } else if (drawing.kind === "shape") {
-        this.#paintWorksheetVisual(tree, worksheetShapeVisualOf(drawing.options, drawingMetrics));
-      } else if (drawing.kind === "connector") {
-        this.#paintWorksheetVisual(
-          tree,
-          worksheetConnectorVisualOf(drawing.options, drawingMetrics),
-        );
-      } else if (drawing.kind === "group") {
-        for (const visual of worksheetGroupVisualsOf(drawing.options, drawingMetrics)) {
-          if (visual.kind === "picture") this.#paintWorksheetPicture(tree, visual);
-          else this.#paintWorksheetVisual(tree, visual);
-        }
-      }
-    }
-    for (const column of orderedColumns) {
-      const columnWidth = column === 0 ? metrics.rowHeaderWidth : metrics.columnWidth(column);
-      if (column > 0 && columnWidth === 0) continue;
-      const x =
-        column === 0 ? 0 : metrics.columnX(column) - (column <= frozenColumns ? 0 : contentScrollX);
-      tree.add(
-        new Rect({
-          x,
-          y: 0,
-          width: columnWidth,
-          height: metrics.headerHeight,
-          fill: columnHeaderSelected(column) ? "#dbeafe" : this.#headings ? "#f4f6f8" : "#ffffff",
-          stroke: this.#headings ? "#d9dce1" : "#ffffff",
-          strokeWidth: this.#headings ? 1 : 0,
-        }),
-      );
-      if (column > 0 && this.#headings)
-        tree.add(
-          new Text({
-            x: x + 5,
-            y: 0,
-            text: columnToLetter(column),
-            fill: "#5f6368",
-            fontSize: 12,
-            width: columnWidth - 10,
-            height: metrics.headerHeight,
-            textAlign: "center",
-            verticalAlign: "middle",
-            hittable: false,
-          }),
-        );
-    }
-    for (const row of orderedRows) {
-      const y = metrics.rowY(row) - (row <= frozenRows ? 0 : contentScrollY);
-      const rowHeight = metrics.rowHeight(row);
-      if (rowHeight === 0) continue;
-      tree.add(
-        new Rect({
-          x: 0,
-          y,
-          width: metrics.rowHeaderWidth,
-          height: rowHeight,
-          fill: rowHeaderSelected(row) ? "#dbeafe" : this.#headings ? "#f4f6f8" : "#ffffff",
-          stroke: this.#headings ? "#d9dce1" : "#ffffff",
-          strokeWidth: this.#headings ? 1 : 0,
-        }),
-      );
-      if (this.#headings)
-        tree.add(
-          new Text({
-            x: 5,
-            y,
-            text: String(row),
-            fill: "#5f6368",
-            fontSize: 12,
-            width: Math.max(0, metrics.rowHeaderWidth - 10),
-            height: rowHeight,
-            textAlign: "center",
-            verticalAlign: "middle",
-            hittable: false,
-          }),
-        );
-    }
-    if (this.#additionalSelections.length === 0) {
-      const handleX =
-        metrics.columnX(selectedRange.endColumn) +
-        metrics.columnWidth(selectedRange.endColumn) -
-        (selectedRange.endColumn <= frozenColumns ? 0 : contentScrollX);
-      const handleY =
-        metrics.rowY(selectedRange.endRow) +
-        metrics.rowHeight(selectedRange.endRow) -
-        (selectedRange.endRow <= frozenRows ? 0 : contentScrollY);
-      tree.add(
-        new Rect({
-          x: handleX - 3,
-          y: handleY - 3,
-          width: 6,
-          height: 6,
-          fill: "#0f6cbd",
-          stroke: "#ffffff",
-          strokeWidth: 1,
-          hittable: false,
-        }),
-      );
-    }
-    this.#app.forceRender();
-    if (this.#activeEditor) this.#positionCellEditor(this.#activeEditor);
-  }
-
-  async #loadLeafer(): Promise<void> {
-    if (this.#leafer || this.#leaferLoading || this.#canvasUnavailable) return;
-    if (typeof window === "undefined" || typeof CanvasRenderingContext2D === "undefined") {
-      this.#canvasUnavailable = true;
-      return;
-    }
-    this.#leaferLoading = Promise.all([
-      import("leafer-ui"),
-      import("@docen/core/paint"),
-      import("@docen/pptx"),
-    ])
-      .then(([runtime, painter, pptx]) => {
-        if (!this.isConnected) return;
-        this.#leafer = runtime;
-        this.#paintChartMember = painter.paintChartMember;
-        this.#paintChartExMember = painter.paintChartExMember;
-        this.#paintSmartArt = painter.paintSmartArt;
-        this.#smartArtMember = pptx.smartArtMember;
-        this.#render();
-      })
-      .finally(() => {
-        this.#leaferLoading = null;
+    const viewport = surface.layout(metrics, frozen, this.#zoom / 100, origin);
+    this.#restoreSheetScroll = false;
+    const scene = surface.scene();
+    if (scene)
+      paintWorksheetGrid(scene, metrics, viewport, {
+        sheet,
+        theme: this.#workbook?.theme,
+        selectedRange: this.#displayedSelection(sheet),
+        additionalSelections: this.#additionalSelections,
+        activeCell: this.#selected,
+        formulaRange:
+          this.#formulaReference?.sheetIndex === this.#sheetIndex
+            ? this.#formulaReference.range
+            : undefined,
+        gridlines: this.#gridlines,
+        headings: this.#headings,
+        date1904: this.#workbook?.properties?.date1904 === true,
+        cellAt: (row, column) => this.#cellOf(sheet, row, column),
+        styleOf: (cell, row, column, layer) => {
+          const base = this.#styleOf(cell, sheet, row, column);
+          return layer === "effective"
+            ? this.#conditionalStyleOf(sheet, row, column, cell, base)
+            : base;
+        },
+        colorOf: (color, fallback) => this.#colorOf(color, fallback),
       });
-    await this.#leaferLoading;
-  }
-
-  #paintWorksheetVisual(tree: import("leafer-ui").IGroup, visual: WorksheetShapeVisual): void {
-    if (!this.#leafer) return;
-    const { Ellipse, Group, Line, Path, Rect, Text } = this.#leafer;
-    const mirrored = visual.flipHorizontal === true || visual.flipVertical === true;
-    const target = mirrored
-      ? new Group({
-          x: visual.flipHorizontal ? visual.x + visual.width : visual.x,
-          y: visual.flipVertical ? visual.y + visual.height : visual.y,
-          ...(visual.flipHorizontal ? { scaleX: -1 } : {}),
-          ...(visual.flipVertical ? { scaleY: -1 } : {}),
-        })
-      : tree;
-    if (mirrored) tree.add(target);
-    const x = mirrored ? 0 : visual.x;
-    const y = mirrored ? 0 : visual.y;
-    const stroke = visual.line
-      ? strokePropsOf({
-          px: visual.line.width,
-          ...(visual.line.color ? { color: visual.line.color } : {}),
-          ...(visual.line.cap ? { cap: visual.line.cap } : {}),
-          ...(visual.line.join ? { join: visual.line.join } : {}),
-          ...(visual.line.dash ? { dash: visual.line.dash } : {}),
-        })
-      : {};
-    const fill = visual.fill ? `#${visual.fill}` : "transparent";
-    const transform = visual.rotation ? { rotation: visual.rotation } : {};
-    if (visual.kind === "connector") {
-      target.add(
-        new Line({
-          points: [x, y, x + visual.width, y + visual.height],
-          ...stroke,
-          ...transform,
-        }),
-      );
-      if (visual.line) {
-        for (const arrow of lineEndMembersOf(
-          {
-            px: visual.line.width,
-            ...(visual.line.color ? { color: visual.line.color } : {}),
-            ...(visual.line.headEnd ? { headEnd: visual.line.headEnd } : {}),
-            ...(visual.line.tailEnd ? { tailEnd: visual.line.tailEnd } : {}),
-          },
-          0,
-          0,
-          visual.width,
-          visual.height,
-        )) {
-          if (arrow.kind !== "path") continue;
-          target.add(
-            new Path({
-              x: x + arrow.x,
-              y: y + arrow.y,
-              width: arrow.width,
-              height: arrow.height,
-              path: arrow.d,
-              fill:
-                typeof arrow.fill === "string" ? `#${arrow.fill.replace(/^#/, "")}` : "transparent",
-              ...(arrow.line
-                ? {
-                    stroke: arrow.line.color ? `#${arrow.line.color}` : "#000000",
-                    strokeWidth: arrow.line.px,
-                  }
-                : {}),
-              ...transform,
-            }),
-          );
-        }
-      }
-      return;
-    }
-    if (visual.path) {
-      target.add(
-        new Path({
-          x,
-          y,
-          width: visual.width,
-          height: visual.height,
-          path: visual.path,
-          fill,
-          ...stroke,
-          ...transform,
-        }),
-      );
-    } else if (visual.preset === "ellipse") {
-      target.add(
-        new Ellipse({
-          x,
-          y,
-          width: visual.width,
-          height: visual.height,
-          fill,
-          ...stroke,
-          ...transform,
-        }),
-      );
-    } else {
-      target.add(
-        new Rect({
-          x,
-          y,
-          width: visual.width,
-          height: visual.height,
-          fill,
-          cornerRadius: visual.preset === "roundRect" ? 6 : 0,
-          ...stroke,
-          ...transform,
-        }),
-      );
-    }
-    if (visual.text)
-      target.add(
-        new Text({
-          x: x + 6,
-          y: y + 4,
-          width: Math.max(12, visual.width - 12),
-          height: Math.max(14, visual.height - 8),
-          text: visual.text,
-          fill: "#000000",
-          textAlign: "center",
-          verticalAlign: "middle",
-          overflow: "ellipsis",
-          hittable: false,
-          ...transform,
-        }),
-      );
-  }
-
-  #paintWorksheetPicture(
-    tree: import("leafer-ui").IGroup,
-    visual: Extract<WorksheetDrawingVisual, { kind: "picture" }>,
-  ): void {
-    if (!this.#leafer) return;
-    const { Group, Image, Rect } = this.#leafer;
-    const mirrored = visual.flipHorizontal === true || visual.flipVertical === true;
-    const target = mirrored
-      ? new Group({
-          x: visual.flipHorizontal ? visual.x + visual.width : visual.x,
-          y: visual.flipVertical ? visual.y + visual.height : visual.y,
-          ...(visual.flipHorizontal ? { scaleX: -1 } : {}),
-          ...(visual.flipVertical ? { scaleY: -1 } : {}),
-        })
-      : tree;
-    if (mirrored) tree.add(target);
-    const x = mirrored ? 0 : visual.x;
-    const y = mirrored ? 0 : visual.y;
-    const transform = visual.rotation ? { rotation: visual.rotation } : {};
-    if (visual.source)
-      target.add(
-        new Image({
-          x,
-          y,
-          width: visual.width,
-          height: visual.height,
-          url: visual.source,
-          ...transform,
-        }),
-      );
-    else
-      target.add(
-        new Rect({
-          x,
-          y,
-          width: visual.width,
-          height: visual.height,
-          fill: "#f2f2f2",
-          stroke: "#808080",
-          strokeWidth: 1,
-          ...transform,
-          hittable: false,
-        }),
-      );
+    if (this.#activeEditor) this.#positionCellEditor(this.#activeEditor);
   }
 
   #firstVisibleSheetIndex(workbook: WorkbookOptions): number | undefined {
@@ -6145,18 +5680,7 @@ class DocenWorkbook extends FASTElement {
     return index === undefined || index < 0 ? undefined : index;
   }
 
-  #metricsOf(sheet: WorksheetOptions | null): {
-    rowHeaderWidth: number;
-    headerHeight: number;
-    width: number;
-    height: number;
-    columnX: (column: number) => number;
-    columnWidth: (column: number) => number;
-    rowY: (row: number) => number;
-    rowHeight: (row: number) => number;
-    rangeWidth: (startColumn: number, endColumn: number) => number;
-    rangeHeight: (startRow: number, endRow: number) => number;
-  } {
+  #metricsOf(sheet: WorksheetOptions | null): WorksheetMetrics {
     const bounds = SHEET_BOUNDS;
     const rowHeaderWidth = this.#headings
       ? Math.max(ROW_HEADER_WIDTH, String(bounds.rows).length * 7 + 10)
@@ -6229,15 +5753,8 @@ class DocenWorkbook extends FASTElement {
 
   #mergeContaining(sheet: WorksheetOptions, row: number, column: number): CellRange | undefined {
     for (const merge of sheet.mergeCells ?? []) {
-      const range = this.#parseRange(merge.ref);
-      if (
-        range &&
-        row >= range.startRow &&
-        row <= range.endRow &&
-        column >= range.startColumn &&
-        column <= range.endColumn
-      )
-        return range;
+      const range = parseCellRange(merge.ref);
+      if (containsCell(range, row, column)) return range;
     }
     return undefined;
   }
@@ -6250,29 +5767,6 @@ class DocenWorkbook extends FASTElement {
       left.startColumn <= right.endColumn &&
       left.endColumn >= right.startColumn
     );
-  }
-
-  #mergeContains(range: CellRange | undefined, row: number, column: number): boolean {
-    return (
-      range !== undefined &&
-      row >= range.startRow &&
-      row <= range.endRow &&
-      column >= range.startColumn &&
-      column <= range.endColumn
-    );
-  }
-
-  #parseRange(value: string): CellRange | undefined {
-    const parts = value.split(":");
-    const start = parseA1Cell(parts[0] ?? "");
-    const end = parseA1Cell(parts[1] ?? parts[0] ?? "");
-    if (!start || !end) return undefined;
-    return {
-      startRow: Math.min(start.row, end.row),
-      endRow: Math.max(start.row, end.row),
-      startColumn: Math.min(start.col, end.col),
-      endColumn: Math.max(start.col, end.col),
-    };
   }
 
   #styleFromIndex(index: number | undefined): CellStyle | undefined {
@@ -6367,7 +5861,7 @@ class DocenWorkbook extends FASTElement {
     const rules = (sheet.conditionalFormats ?? [])
       .filter((format) =>
         format.sqref.split(/\s+/).some((reference) => {
-          const range = this.#parseRange(reference);
+          const range = parseCellRange(reference);
           return (
             range !== undefined &&
             row >= range.startRow &&
@@ -6527,25 +6021,8 @@ class DocenWorkbook extends FASTElement {
       .toUpperCase();
   }
 
-  #fillOf(style: CellStyle | undefined, hasBackgroundImage = false): string {
-    const fill = style?.fill;
-    if (fill?.type === "solid" || fill?.patternType === "solid")
-      return this.#colorOf(fill.foregroundColor, "#ffffff");
-    return hasBackgroundImage ? "transparent" : "#ffffff";
-  }
-
-  #borderColorOf(): string {
-    return "#e2e5e9";
-  }
-
   #textColorOf(style: CellStyle | undefined): string {
     return this.#colorOf(style?.font?.color, "#242424");
-  }
-
-  #richTextOf(cell: CellOptions): RichTextOptions | undefined {
-    if (typeof cell.value !== "object" || cell.value === null || cell.value instanceof Date)
-      return undefined;
-    return "runs" in cell.value ? cell.value : undefined;
   }
 
   #newCell(
@@ -6600,87 +6077,30 @@ class DocenWorkbook extends FASTElement {
   }
 
   #cellAtPoint(event: PointerPosition): { row: number; column: number } | null {
-    const canvas = this.shadowRoot?.querySelector<HTMLElement>('[data-role="canvas"]');
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    const sheet = this.activeSheet;
-    if (!canvas || !grid || !sheet) return null;
-    const rect = grid.getBoundingClientRect();
-    const scale = this.#zoom / 100;
-    const metrics = this.#metricsOf(sheet);
-    const bounds = SHEET_BOUNDS;
-    const frozenPane = frozenPaneOf(sheet, bounds);
-    const frozenRows = frozenPane.rows;
-    const frozenColumns = frozenPane.columns;
-    const frozenX = metrics.columnX(frozenColumns + 1);
-    const frozenY = metrics.rowY(frozenRows + 1);
-    const paneScrollX = this.#scrollOffset(
-      grid,
-      "x",
-      metrics.width + (frozenColumns > 0 ? frozenX : 0),
-    );
-    const paneScrollY = this.#scrollOffset(
-      grid,
-      "y",
-      metrics.height + (frozenRows > 0 ? frozenY : 0),
-    );
-    const scrollX = frozenColumns === 0 ? paneScrollX : Math.max(0, paneScrollX - frozenX);
-    const scrollY = frozenRows === 0 ? paneScrollY : Math.max(0, paneScrollY - frozenY);
-    const localX = (event.clientX - rect.left) / scale;
-    const localY = (event.clientY - rect.top) / scale;
-    const x = localX <= frozenX ? localX : localX + scrollX;
-    const y = localY <= frozenY ? localY : localY + scrollY;
-    if (x < metrics.rowHeaderWidth || y < metrics.headerHeight) return null;
-    const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, MAX_ROWS);
-    const column = this.#indexAtOffset(x, metrics.columnX, metrics.columnWidth, MAX_COLUMNS);
-    return row !== undefined &&
-      column !== undefined &&
-      row >= 1 &&
-      row <= bounds.rows &&
-      column >= 1 &&
-      column <= bounds.columns
-      ? { row, column }
-      : null;
+    const point = this.#pointOnWorksheet(event);
+    if (!point) return null;
+    const { x, y, localX, localY, metrics } = point;
+    if (localX < metrics.rowHeaderWidth || localY < metrics.headerHeight) return null;
+    const row = indexAtOffset(y, metrics.rowY, metrics.rowHeight, MAX_ROWS);
+    const column = indexAtOffset(x, metrics.columnX, metrics.columnWidth, MAX_COLUMNS);
+    return row === undefined || column === undefined ? null : { row, column };
   }
 
   #headerAtPoint(
     event: PointerPosition,
   ): { kind: "corner" | "row" | "column"; index: number } | null {
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    const sheet = this.activeSheet;
-    if (!grid || !sheet || !this.#headings) return null;
-    const rect = grid.getBoundingClientRect();
-    const scale = this.#zoom / 100;
-    const metrics = this.#metricsOf(sheet);
-    const bounds = SHEET_BOUNDS;
-    const frozenPane = frozenPaneOf(sheet, bounds);
-    const frozenRows = frozenPane.rows;
-    const frozenColumns = frozenPane.columns;
-    const frozenX = metrics.columnX(frozenColumns + 1);
-    const frozenY = metrics.rowY(frozenRows + 1);
-    const localX = (event.clientX - rect.left) / scale;
-    const localY = (event.clientY - rect.top) / scale;
-    const paneScrollX = this.#scrollOffset(
-      grid,
-      "x",
-      metrics.width + (frozenColumns > 0 ? frozenX : 0),
-    );
-    const paneScrollY = this.#scrollOffset(
-      grid,
-      "y",
-      metrics.height + (frozenRows > 0 ? frozenY : 0),
-    );
-    const scrollX = frozenColumns === 0 ? paneScrollX : Math.max(0, paneScrollX - frozenX);
-    const scrollY = frozenRows === 0 ? paneScrollY : Math.max(0, paneScrollY - frozenY);
+    if (!this.#headings) return null;
+    const point = this.#pointOnWorksheet(event);
+    if (!point) return null;
+    const { x, y, localX, localY, metrics } = point;
     if (localX < metrics.rowHeaderWidth && localY < metrics.headerHeight)
       return { kind: "corner", index: 0 };
     if (localY < metrics.headerHeight && localX >= metrics.rowHeaderWidth) {
-      const x = localX <= frozenX ? localX : localX + scrollX;
-      const column = this.#indexAtOffset(x, metrics.columnX, metrics.columnWidth, bounds.columns);
+      const column = indexAtOffset(x, metrics.columnX, metrics.columnWidth, MAX_COLUMNS);
       return column === undefined ? null : { kind: "column", index: column };
     }
     if (localX < metrics.rowHeaderWidth && localY >= metrics.headerHeight) {
-      const y = localY <= frozenY ? localY : localY + scrollY;
-      const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, bounds.rows);
+      const row = indexAtOffset(y, metrics.rowY, metrics.rowHeight, MAX_ROWS);
       return row === undefined ? null : { kind: "row", index: row };
     }
     return null;
@@ -6689,52 +6109,37 @@ class DocenWorkbook extends FASTElement {
   #resizeHandleAtPoint(
     event: MouseEvent,
   ): { axis: "column" | "row"; index: number; size: number } | null {
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    const sheet = this.activeSheet;
-    if (!grid || !sheet || !this.#headings) return null;
-    const rect = grid.getBoundingClientRect();
-    const scale = this.#zoom / 100;
-    const metrics = this.#metricsOf(sheet);
-    const bounds = SHEET_BOUNDS;
-    const frozenPane = frozenPaneOf(sheet, bounds);
-    const frozenRows = frozenPane.rows;
-    const frozenColumns = frozenPane.columns;
-    const frozenX = metrics.columnX(frozenColumns + 1);
-    const frozenY = metrics.rowY(frozenRows + 1);
-    const scrollX = this.#scrollOffset(
-      grid,
-      "x",
-      metrics.width + (frozenColumns > 0 ? frozenX : 0),
-    );
-    const scrollY = this.#scrollOffset(grid, "y", metrics.height + (frozenRows > 0 ? frozenY : 0));
-    const contentScrollX = frozenColumns === 0 ? scrollX : Math.max(0, scrollX - frozenX);
-    const contentScrollY = frozenRows === 0 ? scrollY : Math.max(0, scrollY - frozenY);
-    const localX = (event.clientX - rect.left) / scale;
-    const localY = (event.clientY - rect.top) / scale;
+    if (!this.#headings) return null;
+    const point = this.#pointOnWorksheet(event);
+    if (!point) return null;
+    const { x, y, localX, localY, metrics } = point;
 
     if (localY < metrics.headerHeight && localX >= metrics.rowHeaderWidth) {
-      const x = localX <= frozenX ? localX : localX + contentScrollX;
-      const column = this.#indexAtOffset(x, metrics.columnX, metrics.columnWidth, bounds.columns);
+      const column = indexAtOffset(x, metrics.columnX, metrics.columnWidth, MAX_COLUMNS);
       if (column !== undefined && metrics.columnWidth(column) > 0) {
-        const edge =
-          metrics.columnX(column) +
-          metrics.columnWidth(column) -
-          (column <= frozenColumns ? 0 : contentScrollX);
-        if (Math.abs(localX - edge) <= RESIZE_HANDLE_SIZE)
+        const edge = metrics.columnX(column) + metrics.columnWidth(column);
+        if (Math.abs(x - edge) <= RESIZE_HANDLE_SIZE)
           return { axis: "column", index: column, size: metrics.columnWidth(column) };
       }
     }
     if (localX < metrics.rowHeaderWidth && localY >= metrics.headerHeight) {
-      const y = localY <= frozenY ? localY : localY + contentScrollY;
-      const row = this.#indexAtOffset(y, metrics.rowY, metrics.rowHeight, bounds.rows);
+      const row = indexAtOffset(y, metrics.rowY, metrics.rowHeight, MAX_ROWS);
       if (row !== undefined && metrics.rowHeight(row) > 0) {
-        const edge =
-          metrics.rowY(row) + metrics.rowHeight(row) - (row <= frozenRows ? 0 : contentScrollY);
-        if (Math.abs(localY - edge) <= RESIZE_HANDLE_SIZE)
+        const edge = metrics.rowY(row) + metrics.rowHeight(row);
+        if (Math.abs(y - edge) <= RESIZE_HANDLE_SIZE)
           return { axis: "row", index: row, size: metrics.rowHeight(row) };
       }
     }
     return null;
+  }
+
+  #pointOnWorksheet(event: PointerPosition) {
+    const surface = this.#surface;
+    const sheet = this.activeSheet;
+    if (!surface || !sheet) return null;
+    const metrics = this.#metricsOf(sheet);
+    const viewport = surface.viewport(metrics, frozenPaneOf(sheet, SHEET_BOUNDS), this.#zoom / 100);
+    return { metrics, ...viewport.point(event.clientX, event.clientY) };
   }
 
   #setColumnWidth(sheet: WorksheetOptions, column: number, size: number): void {
@@ -6866,7 +6271,7 @@ class DocenWorkbook extends FASTElement {
         if (column >= 1) this.#selected = { ...this.#selected, column };
       }
       this.#selected = this.#selectionOf(this.#selected);
-      this.#selectionAnchor = { ...this.#selected };
+      this.#selectionEnd = { ...this.#selected };
       this.#selectionOverride = null;
       this.#additionalSelections = [];
     }
@@ -6938,7 +6343,7 @@ class DocenWorkbook extends FASTElement {
         ? { row: position, column: this.#selected.column }
         : { row: this.#selected.row, column: position };
     this.#selected = this.#selectionOf(this.#selected);
-    this.#selectionAnchor = { ...this.#selected };
+    this.#selectionEnd = { ...this.#selected };
     this.#selectionOverride = null;
     this.#additionalSelections = [];
     const edit: StructureEdit = {
@@ -7022,7 +6427,7 @@ class DocenWorkbook extends FASTElement {
         ? { start: selection.startRow, end: selection.endRow }
         : { start: selection.startColumn, end: selection.endColumn };
     for (const merge of sheet.mergeCells ?? []) {
-      const range = this.#parseRange(merge.ref);
+      const range = parseCellRange(merge.ref);
       if (!range) continue;
       const merged =
         change.axis === "row"
@@ -7038,7 +6443,7 @@ class DocenWorkbook extends FASTElement {
         throw new Error("Cannot delete only part of a merged range.");
     }
     for (const table of sheet.tables ?? []) {
-      const range = this.#parseRange(table.ref);
+      const range = parseCellRange(table.ref);
       if (!range) continue;
       const tableRange =
         change.axis === "row"
@@ -7078,7 +6483,7 @@ class DocenWorkbook extends FASTElement {
         if (!cell.formula || typeof cell.formula === "string" || cell.formula.type !== "array")
           continue;
         if (!cell.formula.reference) continue;
-        const range = this.#parseRange(cell.formula.reference);
+        const range = parseCellRange(cell.formula.reference);
         if (!range) continue;
         const formulaRange =
           change.axis === "row"
@@ -7106,7 +6511,7 @@ class DocenWorkbook extends FASTElement {
             cell.formula.type === "array" &&
             cell.formula.reference
           ) {
-            const range = this.#parseRange(cell.formula.reference);
+            const range = parseCellRange(cell.formula.reference);
             if (!range) continue;
             const start = change.axis === "row" ? range.startRow : range.startColumn;
             const end = change.axis === "row" ? range.endRow : range.endColumn;
@@ -7153,7 +6558,7 @@ class DocenWorkbook extends FASTElement {
     };
     const richLinesOf = (cell: CellOptions, style: CellStyle | undefined, width: number) => {
       const text = this.#displayOf(cell, style);
-      const richText = this.#richTextOf(cell);
+      const richText = richTextOf(cell);
       const runs =
         richText?.runs?.length && richText.runs.map((run) => run.text).join("") === text
           ? richText.runs
@@ -7259,7 +6664,7 @@ class DocenWorkbook extends FASTElement {
       if (target && targetSheetIndex !== undefined && targetSheetIndex >= 0) {
         if (targetSheetIndex !== this.#sheetIndex) this.#selectSheet(targetSheetIndex);
         this.#selected = this.#selectionOf({ row: target.row, column: target.col });
-        this.#selectionAnchor = { ...this.#selected };
+        this.#selectionEnd = { ...this.#selected };
         this.#updateSelection();
         return;
       }
@@ -7273,26 +6678,6 @@ class DocenWorkbook extends FASTElement {
     }
     if (["http:", "https:", "mailto:"].includes(url.protocol))
       window.open(url.href, "_blank", "noopener,noreferrer");
-  }
-
-  #indexAtOffset(
-    offset: number,
-    start: (index: number) => number,
-    size: (index: number) => number,
-    max: number,
-  ): number | undefined {
-    let low = 1;
-    let high = max;
-    while (low <= high) {
-      const index = Math.floor((low + high) / 2);
-      const begin = start(index);
-      const width = size(index);
-      const end = begin + width;
-      if (offset < begin) high = index - 1;
-      else if (width === 0 || offset >= end) low = index + 1;
-      else return index;
-    }
-    return undefined;
   }
 
   #referenceOf(row: number, column: number): string {
@@ -7342,13 +6727,43 @@ class DocenWorkbook extends FASTElement {
     this.#gridlines = view?.showGridLines ?? true;
     this.#headings = view?.showRowColHeaders ?? true;
     this.#zoom = Math.max(10, Math.min(500, Math.round(view?.zoomScale ?? 100)));
+    this.#restoreSheetScroll = true;
   }
 
-  #updatePageLayout(mutator: (sheet: WorksheetOptions) => void): void {
+  #saveSheetScroll(): void {
+    const sheet = this.activeSheet;
+    const surface = this.#surface;
+    if (!sheet || !surface || this.#restoreSheetScroll) return;
+    const frozen = frozenPaneOf(sheet, SHEET_BOUNDS);
+    const origin = surface.scrollOrigin(this.#metricsOf(sheet), frozen, this.#zoom / 100);
+    if (!origin) return;
+    const reference = this.#referenceOf(origin.row, origin.column);
+    if (sheet.freezePanes && (frozen.rows || frozen.columns))
+      sheet.freezePanes.topLeftCell = reference;
+    else sheet.sheetView = { ...sheet.sheetView, topLeftCell: reference };
+  }
+
+  #updatePageLayout(mutator: (sheet: WorksheetOptions) => void, restoreScroll = false): void {
     const sheet = this.activeSheet;
     if (!sheet) return;
+    if (restoreScroll) this.#saveSheetScroll();
     const before = structuredClone(sheet);
     mutator(sheet);
+    if (restoreScroll) {
+      const previousPane = frozenPaneOf(before, SHEET_BOUNDS);
+      const pane = frozenPaneOf(sheet, SHEET_BOUNDS);
+      if (pane.rows !== previousPane.rows || pane.columns !== previousPane.columns) {
+        Object.assign(
+          sheet,
+          writeSheetSelection(
+            { ...sheet, selection: undefined },
+            this.#selected,
+            this.#selectedReference(),
+            this.#selectionReference().replaceAll(",", " "),
+          ),
+        );
+      }
+    }
     const after = structuredClone(sheet);
     if (JSON.stringify(before) === JSON.stringify(after)) return;
     this.#history.push({
@@ -7356,10 +6771,12 @@ class DocenWorkbook extends FASTElement {
       sheet,
       before,
       after,
+      restoreScroll,
       previousSelected: { ...this.#selected },
       nextSelected: { ...this.#selected },
     });
     this.#redo = [];
+    if (restoreScroll) this.#restoreSheetScroll = true;
     this.#render();
     this.#dispatch("docen:change");
   }
@@ -7368,7 +6785,7 @@ class DocenWorkbook extends FASTElement {
     if (mode === "unfreeze") {
       this.#updatePageLayout((sheet) => {
         delete sheet.freezePanes;
-      });
+      }, true);
       return;
     }
     const row = mode === "top-row" ? 1 : mode === "freeze" ? this.#selected.row - 1 : 0;
@@ -7385,8 +6802,8 @@ class DocenWorkbook extends FASTElement {
         state: "frozen",
         statePresent: true,
       };
-    });
-    this.#updateSelection();
+    }, true);
+    this.#updateSelection(true, true);
   }
 
   #updateSheetView<Key extends "showGridLines" | "showRowColHeaders" | "zoomScale">(
@@ -7441,20 +6858,11 @@ class DocenWorkbook extends FASTElement {
   }
 
   #entryOf(cell: CellOptions): string {
-    if (typeof cell.formula === "string") return `=${cell.formula}`;
-    if (cell.formula && typeof cell.formula === "object") return `=${cell.formula.formula}`;
-    return this.#displayOf(cell);
+    return cellEntry(cell, this.#workbook?.properties?.date1904 === true);
   }
 
   #displayOf(cell: CellOptions, style?: CellStyle): string {
-    if (cell.error !== undefined) return cell.error;
-    const value = cell.value;
-    if (value === null || value === undefined) return "";
-    if (value instanceof Date || typeof value === "number" || typeof value === "boolean")
-      return formatCellValue(value, style?.numFmt, this.#workbook?.properties?.date1904 === true);
-    if (typeof value === "object")
-      return value.text ?? value.runs?.map((run) => run.text).join("") ?? "";
-    return String(value);
+    return displayCell(cell, style, this.#workbook?.properties?.date1904 === true);
   }
 
   #applyEntry(cell: CellOptions, entry: string, preserveSharedFormula = false): void {
@@ -7509,7 +6917,7 @@ class DocenWorkbook extends FASTElement {
       for (const cell of rowOptions.cells ?? []) {
         if (!cell.formula || typeof cell.formula !== "object") continue;
         if (cell.formula.type !== "array" || !cell.formula.reference) continue;
-        const range = this.#parseRange(cell.formula.reference);
+        const range = parseCellRange(cell.formula.reference);
         if (!range || !this.#contains(range, row, column)) continue;
         return row !== range.startRow || column !== range.startColumn;
       }
@@ -7566,7 +6974,7 @@ class DocenWorkbook extends FASTElement {
       for (const cell of rowOptions.cells ?? []) {
         if (!cell.formula || typeof cell.formula !== "object") continue;
         if (cell.formula.type !== "array" || !cell.formula.reference) continue;
-        const formulaRange = this.#parseRange(cell.formula.reference);
+        const formulaRange = parseCellRange(cell.formula.reference);
         if (!formulaRange || !this.#rangesOverlap(formulaRange, selection)) continue;
         const startRow = Math.max(formulaRange.startRow, selection.startRow);
         const endRow = Math.min(formulaRange.endRow, selection.endRow);
@@ -7602,128 +7010,58 @@ class DocenWorkbook extends FASTElement {
     status?.setAttribute("message", error instanceof Error ? error.message : String(error));
   }
 
-  #scrollOffset(grid: HTMLElement, axis: "x" | "y", logicalExtent: number): number {
-    const scale = this.#zoom / 100;
-    const horizontal = axis === "x";
-    const physicalViewport = horizontal ? grid.clientWidth || 800 : grid.clientHeight || 600;
-    const physicalExtent = Math.min(logicalExtent * scale, MAX_SCROLL_SIZE);
-    return logicalScrollOffset(
-      horizontal ? grid.scrollLeft : grid.scrollTop,
-      physicalExtent,
-      physicalViewport,
-      logicalExtent,
-      physicalViewport / scale,
-    );
-  }
-
-  #setScrollOffset(
-    grid: HTMLElement,
-    axis: "x" | "y",
-    logicalOffset: number,
-    logicalExtent: number,
-  ): void {
-    const scale = this.#zoom / 100;
-    const horizontal = axis === "x";
-    const physicalViewport = horizontal ? grid.clientWidth || 800 : grid.clientHeight || 600;
-    const physicalExtent = Math.min(logicalExtent * scale, MAX_SCROLL_SIZE);
-    const offset = physicalScrollOffset(
-      logicalOffset,
-      physicalExtent,
-      physicalViewport,
-      logicalExtent,
-      physicalViewport / scale,
-    );
-    if (horizontal) grid.scrollLeft = offset;
-    else grid.scrollTop = offset;
+  #scrollCellIntoView(cell: { row: number; column: number }): void {
+    const surface = this.#surface;
+    const sheet = this.activeSheet;
+    if (!surface || !sheet) return;
+    surface
+      .viewport(this.#metricsOf(sheet), frozenPaneOf(sheet, SHEET_BOUNDS), this.#zoom / 100)
+      .scrollIntoView(cell.row, cell.column);
   }
 
   #updateSelection(ensureVisible = true, preserveSelectionOverride = false): void {
     this.#lastSelectAllRange = null;
     if (!preserveSelectionOverride) this.#selectionOverride = null;
-    const grid = this.shadowRoot?.querySelector<HTMLElement>('[data-role="grid"]');
-    if (grid && this.activeSheet) {
-      const metrics = this.#metricsOf(this.activeSheet);
-      const bounds = SHEET_BOUNDS;
-      const frozenPane = frozenPaneOf(this.activeSheet, bounds);
-      const frozenRows = frozenPane.rows;
-      const frozenColumns = frozenPane.columns;
-      const scale = this.#zoom / 100;
-      const frozenX = metrics.columnX(frozenColumns + 1);
-      const frozenY = metrics.rowY(frozenRows + 1);
-      const canvasWidth = metrics.width + (frozenColumns > 0 ? frozenX : 0);
-      const canvasHeight = metrics.height + (frozenRows > 0 ? frozenY : 0);
-      if (ensureVisible) {
-        const viewportWidth = (grid.clientWidth || 800) / scale;
-        const viewportHeight = (grid.clientHeight || 600) / scale;
-        if (frozenRows === 0) {
-          const scrollY = this.#scrollOffset(grid, "y", canvasHeight);
-          const top = metrics.rowY(this.#selected.row);
-          const bottom = top + metrics.rowHeight(this.#selected.row);
-          const nextScrollY =
-            top < scrollY
-              ? top
-              : bottom > scrollY + viewportHeight
-                ? bottom - viewportHeight
-                : scrollY;
-          if (nextScrollY !== scrollY)
-            this.#setScrollOffset(grid, "y", Math.max(0, nextScrollY), canvasHeight);
-        } else if (this.#selected.row > frozenRows) {
-          const scrollY = Math.max(frozenY, this.#scrollOffset(grid, "y", canvasHeight));
-          const top = metrics.rowY(this.#selected.row);
-          const bottom = top + metrics.rowHeight(this.#selected.row);
-          const nextScrollY =
-            top < scrollY
-              ? Math.max(frozenY, top)
-              : bottom > scrollY + viewportHeight - frozenY
-                ? Math.max(frozenY, bottom - viewportHeight + frozenY)
-                : scrollY;
-          if (nextScrollY !== scrollY) this.#setScrollOffset(grid, "y", nextScrollY, canvasHeight);
-        }
-        if (frozenColumns === 0) {
-          const scrollX = this.#scrollOffset(grid, "x", canvasWidth);
-          const left = metrics.columnX(this.#selected.column);
-          const right = left + metrics.columnWidth(this.#selected.column);
-          const nextScrollX =
-            left < scrollX
-              ? left
-              : right > scrollX + viewportWidth
-                ? right - viewportWidth
-                : scrollX;
-          if (nextScrollX !== scrollX)
-            this.#setScrollOffset(grid, "x", Math.max(0, nextScrollX), canvasWidth);
-        } else if (this.#selected.column > frozenColumns) {
-          const scrollX = Math.max(frozenX, this.#scrollOffset(grid, "x", canvasWidth));
-          const left = metrics.columnX(this.#selected.column);
-          const right = left + metrics.columnWidth(this.#selected.column);
-          const nextScrollX =
-            left < scrollX
-              ? Math.max(frozenX, left)
-              : right > scrollX + viewportWidth - frozenX
-                ? Math.max(frozenX, right - viewportWidth + frozenX)
-                : scrollX;
-          if (nextScrollX !== scrollX) this.#setScrollOffset(grid, "x", nextScrollX, canvasWidth);
-        }
-      }
+    if (this.#surface && this.activeSheet) {
+      if (ensureVisible) this.#scrollCellIntoView(this.#selected);
       this.#renderGrid(this.activeSheet);
     }
     this.#updateFormulaBar();
-    const status = this.shadowRoot?.querySelector<HTMLElement>("docen-status-bar");
-    if (status && this.activeSheet)
-      status.setAttribute(
-        "message",
-        `${this.activeSheet.name ?? "Sheet"} · ${this.#selectionReference()}`,
-      );
+    this.#updateSelectionStatus();
     this.#syncRibbonState();
     this.#syncCommentsPane();
   }
 
+  #updateSelectionStatus(): void {
+    const status = this.shadowRoot?.querySelector<HTMLElement>("docen-status-bar");
+    if (!status) return;
+    const sheet = this.activeSheet;
+    const selection = sheet
+      ? `${sheet.name ?? "Sheet"} · ${this.#selectionReference()}`
+      : workbookText("Open an XLSX workbook", status);
+    status.setAttribute(
+      "message",
+      this.#endMode ? `${workbookText("End Mode", status)} · ${selection}` : selection,
+    );
+  }
+
+  #formulaField(): HTMLTextAreaElement | null | undefined {
+    return this.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
+  }
+
+  #syncCellDraft = (value = this.#activeEditor?.value): void => {
+    if (this.#formulaReference && this.#formulaReference.value !== value)
+      this.#clearFormulaReference();
+    const formula = this.#formulaField();
+    if (formula && value !== undefined && formula.value !== value) formula.value = value;
+  };
+
   #updateFormulaBar(): void {
-    const input = this.shadowRoot?.querySelector<HTMLTextAreaElement>('[data-role="formula"]');
-    if (input)
-      input.value =
-        this.#workbook && this.activeSheet
-          ? this.#entryOf(this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column))
-          : "";
+    const input = this.#formulaField();
+    if (input && this.#formulaOrigin === undefined) {
+      const cell = this.#cellOf(this.activeSheet, this.#selected.row, this.#selected.column);
+      input.value = this.#activeEditor?.value ?? this.#entryOf(cell);
+    }
     const name = this.shadowRoot?.querySelector<HTMLInputElement>('[data-role="name"]');
     if (name) name.value = this.#selectionReference();
   }
