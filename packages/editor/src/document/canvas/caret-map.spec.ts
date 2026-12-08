@@ -381,6 +381,34 @@ describe("CaretMap preserved-space boundaries", () => {
   });
 });
 
+describe("CaretMap column boxes", () => {
+  it("picks the column under the click whatever order its lines were laid in", () => {
+    // A table row continued from the previous page: the page opens with the
+    // right cell's lines (x 100-300), then the next row's left cell (x 0-80)
+    // and right cell. Clicks in the right column must stay in it.
+    const { doc } = buildDoc(["continued", "label", "short"]);
+    const cell = (text: string, xPx: number, yPx: number, maxWidthPx: number) => ({
+      xPx,
+      yPx,
+      block: fakePara([{ text, xPx: 0, yPx: 0, maxWidthPx }]),
+    });
+    const pages = [
+      {
+        items: [
+          cell("continued", 100, 0, 200),
+          cell("label", 0, 50, 80),
+          cell("short", 100, 50, 200),
+        ],
+      },
+    ];
+    const map = new CaretMap(pages as never, doc, () => ({ contentLeftPx: 0, contentTopPx: 0 }));
+    // "continued" = 1..10, "label" = 12..17, "short" = 19..24.
+    expect(map.posAtPoint(0, 151, 5)).toBe(6);
+    expect(map.posAtPoint(0, 151, 55)).toBe(24);
+    expect(map.posAtPoint(0, 21, 55)).toBe(14);
+  });
+});
+
 describe("CaretMap selection rectangles", () => {
   it("stretches fully crossed lines to the wrap edge; the last line stops at text", () => {
     const { doc } = buildDoc(["ab", "cde"]);

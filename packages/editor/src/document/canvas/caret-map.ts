@@ -809,9 +809,11 @@ export class CaretMap {
    *  by construction, so spans merge within a column (indent and centering
    *  vary a line's span) and never across neighboring ones; a table's cells
    *  merge back into one box per row band, which the band pick treats like
-   *  any single column. */
+   *  any single column. The spans merge in x order, not line order: a table
+   *  row continued from the previous page lays its right cell's lines before
+   *  the next row's left cell. */
   private columnBoxes(page: number, segment?: FlowPageSegment): { left: number; right: number }[] {
-    const boxes: { left: number; right: number }[] = [];
+    const spans: { left: number; right: number }[] = [];
     for (const entry of this.lines) {
       if (entry.page !== page) continue;
       if (
@@ -822,13 +824,14 @@ export class CaretMap {
       }
       const left = entry.xPx;
       const right = entry.xPx + (entry.line.maxWidthPx ?? 0) + (entry.line.hangPx ?? 0);
-      const box = boxes.find((b) => left < b.right && right > b.left);
-      if (box) {
-        box.left = Math.min(box.left, left);
-        box.right = Math.max(box.right, right);
-      } else {
-        boxes.push({ left, right });
-      }
+      spans.push({ left, right });
+    }
+    spans.sort((a, b) => a.left - b.left);
+    const boxes: { left: number; right: number }[] = [];
+    for (const span of spans) {
+      const box = boxes[boxes.length - 1];
+      if (box && span.left < box.right) box.right = Math.max(box.right, span.right);
+      else boxes.push(span);
     }
     return boxes;
   }
