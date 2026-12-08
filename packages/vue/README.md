@@ -4,9 +4,9 @@
 ![npm downloads](https://img.shields.io/npm/dw/@docen/vue)
 ![npm license](https://img.shields.io/npm/l/@docen/vue)
 
-> Vue 3 adapter for [`@docen/editor`](../editor) — typed `<DocenDocument>` and `<DocenPresentation>` components with `v-model` and template-ref exposes.
+> Vue 3 components for editing documents, workbooks, and presentations with [`@docen/editor`](../editor).
 
-The editor UI is a framework-neutral web component (`<docen-document>`); this package wraps it for idiomatic Vue — typed props/emits, two-way content binding, and direct access to the underlying Tiptap editor.
+`DocenDocument`, `DocenWorkbook`, and `DocenPresentation` provide typed props, events, `v-model`, and template refs. `DocenDocument` also exposes its Tiptap editor.
 
 ## Install
 
@@ -61,7 +61,27 @@ const deck = ref();
 </template>
 ```
 
-Reaching the editor without a ref — via the default slot scope:
+Use `DocenWorkbook` for spreadsheets. Its `v-model` uses `WorkbookOptions` from `@office-open/xlsx`. Assign a new model to load it. Edits update the model after `debounce` milliseconds (300 by default). Opening a workbook updates the model immediately.
+
+```vue
+<script setup lang="ts">
+import { ref } from "vue";
+import { DocenWorkbook } from "@docen/vue";
+
+const workbook = ref<InstanceType<typeof DocenWorkbook>["$props"]["modelValue"]>({
+  worksheets: [{ name: "Sales" }],
+});
+const workbookRef = ref<InstanceType<typeof DocenWorkbook>>();
+</script>
+
+<template>
+  <DocenWorkbook ref="workbookRef" v-model="workbook" filename="Sales.xlsx" />
+</template>
+```
+
+Set `lang` to choose the workbook's interface language. The workbook template ref exposes `getElement()`, `getContent()`, `setContent(content)`, `openXLSX(data)`, `saveXLSX()`, and `saveAs(filename?)`. `openXLSX()` accepts a `File`, `Blob`, `ArrayBuffer`, or `Uint8Array`. `saveXLSX()` returns the workbook bytes.
+
+Access the document's Tiptap editor through the default slot:
 
 ```vue
 <DocenDocument v-model="content" v-slot="{ editor }">

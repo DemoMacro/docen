@@ -15,6 +15,7 @@ export {
   type DocenPresentationSaveAsEvent,
   type DocenPresentationCloseEvent,
 } from "./DocenPresentation";
+export { DocenWorkbook } from "./DocenWorkbook";
 // Cancelable host-action event types — consumers type @save/@open/@print
 // handlers with these and call e.preventDefault() to take over the host's
 // built-in save/open/print dialog. See DocenDocument emits.

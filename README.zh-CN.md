@@ -9,7 +9,7 @@
 ![GitHub License](https://img.shields.io/github/license/DemoMacro/docen)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](https://www.contributor-covenant.org/version/2/1/code_of_conduct/)
 
-> Docen 是面向现代 Web 的高保真、高性能 Office 文档编辑器。画布排版在浏览器中提供接近 Microsoft Office / WPS Office 的排版、布局与编辑体验，GB 级大型文档也能流畅打开，全程无需服务器；幻灯片与表格编辑能力也将逐步到来。
+> Docen 是运行在浏览器中的 Word 文档、Excel 工作簿和 PowerPoint 演示文稿编辑器。它在本地打开和保存 DOCX、XLSX、PPTX，并用 LeaferJS 绘制页面、单元格和幻灯片。
 >
 > 基于 TipTap/ProseMirror 与 LeaferJS 构建，内置经统一 Tiptap JSON 模型的 headless Markdown ⇄ DOCX 转换。全量类型。
 
@@ -31,8 +31,8 @@
 | 包                                                          | 版本                                                    | 说明                                                                    |
 | ----------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------- |
 | [docen](./packages/docen/README.md)                         | ![npm](https://img.shields.io/npm/v/docen)              | 全家桶——headless Markdown/DOCX 转换 + 完整 `<docen-document>` 编辑器    |
-| [@docen/vue](./packages/vue/README.md)                      | ![npm](https://img.shields.io/npm/v/@docen/vue)         | Vue 3 适配器——类型化 `<DocenDocument>` 与 `<DocenPresentation>` 组件    |
-| [@docen/editor](./packages/editor/README.md)                | ![npm](https://img.shields.io/npm/v/@docen/editor)      | 组装层——Fluent UI 文档与演示文稿宿主                                    |
+| [@docen/vue](./packages/vue/README.md)                      | ![npm](https://img.shields.io/npm/v/@docen/vue)         | Vue 3 文档、工作簿和演示文稿编辑组件                                    |
+| [@docen/editor](./packages/editor/README.md)                | ![npm](https://img.shields.io/npm/v/@docen/editor)      | 文档、工作簿和演示文稿的 Fluent UI 宿主                                 |
 | [@docen/docx](./packages/docx/README.md)                    | ![npm](https://img.shields.io/npm/v/@docen/docx)        | DOCX 引擎——Tiptap schema + 转换器 + 排版投影，由 @office-open/docx 驱动 |
 | [@docen/pptx](./packages/pptx/README.md)                    | ![npm](https://img.shields.io/npm/v/@docen/pptx)        | PPTX 引擎——规范 deck 转换 + 供画布编辑使用的场景投影                    |
 | [@docen/layout](./packages/layout/README.md)                | ![npm](https://img.shields.io/npm/v/@docen/layout)      | 分页引擎——测量 → 分页 LayoutDoc，Word 的堆叠规则                        |
@@ -92,7 +92,7 @@ const output = await generateDOCX(editor.getJSON());
 
 ### 可视化编辑器（`@docen/editor`）
 
-开箱即用的 Web Component 编辑器（`<docen-document>`），捆绑 Fluent UI 宿主、`@docen/docx` 引擎与 LeaferJS 画布舞台：
+在页面中使用 `<docen-document>`、`<docen-workbook>` 或 `<docen-presentation>`。三类编辑器共用 Fluent UI 工作区，并通过 LeaferJS 绘制内容。
 
 ```bash
 $ pnpm add @docen/editor
@@ -103,7 +103,7 @@ $ pnpm add @docen/editor
 
 <script type="module">
   import { registerComponents, applyTheme } from "@docen/editor";
-  registerComponents();
+  await registerComponents();
   applyTheme("light");
 </script>
 ```

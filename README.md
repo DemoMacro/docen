@@ -9,7 +9,7 @@
 ![GitHub License](https://img.shields.io/github/license/DemoMacro/docen)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](https://www.contributor-covenant.org/version/2/1/code_of_conduct/)
 
-> Docen is a high-fidelity, high-performance Office document editor for the modern web. Canvas typesetting brings the typesetting, layout, and editing experience of Microsoft Office / WPS Office to the browser, and gigabyte-scale documents open fluently — no server required. Presentation slides and spreadsheet editing are on the roadmap.
+> Docen is a browser-based editor for Word documents, Excel workbooks, and PowerPoint presentations. It opens and saves DOCX, XLSX, and PPTX locally and renders pages, cells, and slides with LeaferJS.
 >
 > Built on TipTap/ProseMirror and LeaferJS, with headless Markdown ⇄ DOCX conversion through a unified Tiptap JSON model. Fully typed.
 
@@ -31,8 +31,8 @@
 | Package                                                     | Version                                                 | Description                                                                                |
 | ----------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | [docen](./packages/docen/README.md)                         | ![npm](https://img.shields.io/npm/v/docen)              | All-in-one — headless Markdown/DOCX conversion + the full `<docen-document>` editor        |
-| [@docen/vue](./packages/vue/README.md)                      | ![npm](https://img.shields.io/npm/v/@docen/vue)         | Vue 3 adapters — typed `<DocenDocument>` and `<DocenPresentation>` components              |
-| [@docen/editor](./packages/editor/README.md)                | ![npm](https://img.shields.io/npm/v/@docen/editor)      | Assembly layer — Fluent UI document and presentation hosts                                 |
+| [@docen/vue](./packages/vue/README.md)                      | ![npm](https://img.shields.io/npm/v/@docen/vue)         | Vue 3 components for document, workbook, and presentation editing                          |
+| [@docen/editor](./packages/editor/README.md)                | ![npm](https://img.shields.io/npm/v/@docen/editor)      | Fluent UI hosts for documents, workbooks, and presentations                                |
 | [@docen/docx](./packages/docx/README.md)                    | ![npm](https://img.shields.io/npm/v/@docen/docx)        | DOCX engine — Tiptap schema + converters + layout projection, powered by @office-open/docx |
 | [@docen/pptx](./packages/pptx/README.md)                    | ![npm](https://img.shields.io/npm/v/@docen/pptx)        | PPTX engine — canonical deck conversion + scene projection for canvas editing              |
 | [@docen/layout](./packages/layout/README.md)                | ![npm](https://img.shields.io/npm/v/@docen/layout)      | Pagination engine — measurement → paginated LayoutDoc, Word's stacking rules               |
@@ -92,7 +92,7 @@ const output = await generateDOCX(editor.getJSON());
 
 ### Visual Editor (`@docen/editor`)
 
-A turnkey web-component editor (`<docen-document>`) bundling the Fluent UI host, the `@docen/docx` engine, and the LeaferJS canvas stage:
+Use `<docen-document>`, `<docen-workbook>`, or `<docen-presentation>` in your page. The three editors share a Fluent UI workspace and use LeaferJS to render their content.
 
 ```bash
 $ pnpm add @docen/editor
@@ -103,14 +103,14 @@ $ pnpm add @docen/editor
 
 <script type="module">
   import { registerComponents, applyTheme } from "@docen/editor";
-  registerComponents();
+  await registerComponents();
   applyTheme("light");
 </script>
 ```
 
 ### Vue (`@docen/vue`)
 
-A typed `<DocenDocument>` component — `v-model` for content, a `v-slot="{ editor }"` scope, and a template-ref expose — for Vue 3:
+Use `DocenDocument`, `DocenWorkbook`, and `DocenPresentation` with `v-model` in Vue 3. `DocenDocument` also provides the Tiptap editor through its default slot.
 
 ```bash
 $ pnpm add @docen/vue
