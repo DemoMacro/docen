@@ -223,3 +223,44 @@ describe.sequential("rich inline pre-wrap (preserved spaces)", () => {
     expect(lines.map((line) => line.trimEnd())).toEqual(["abcdef", "gh"]);
   });
 });
+
+describe.sequential("rich inline words made of several items", () => {
+  // The fake's advances at 16px: latin and punctuation 8, space 4.
+  function wrap(texts: string[], maxWidth: number): string[] {
+    const prepared = prepareRichInline(
+      texts.map((text) => ({ text, font: FONT })),
+      { whiteSpace: "pre-wrap" },
+    );
+    const lines: string[] = [];
+    walkRichInlineLineRanges(prepared, maxWidth, (range) => {
+      const line = materializeRichInlineLineRange(prepared, range);
+      lines.push(line.fragments.map((f) => f.text).join(""));
+    });
+    return lines;
+  }
+
+  it("moves the whole word down instead of breaking between its items", () => {
+    // "(alpha)," is one word (64): no lone "(" at the end of line 1.
+    expect(wrap(["Item (", "alpha", "),"], 70)).toEqual(["Item ", "(alpha),"]);
+    // "(Demo)." is one word (56): no lone ")." at the start of line 2.
+    expect(wrap(["See (", "Demo", ")."], 76)).toEqual(["See ", "(Demo)."]);
+  });
+
+  it("still breaks after a hyphen between items", () => {
+    expect(wrap(["pre-", "render"], 48)).toEqual(["pre-", "render"]);
+  });
+
+  it("breaks a word wider than the line at the margin, not between its items", () => {
+    expect(wrap(["(", "Supercalifragilistic", ")."], 60)).toEqual([
+      "(Superc",
+      "alifrag",
+      "ilistic",
+      ").",
+    ]);
+  });
+
+  it("keeps the line when it already overflows before the word", () => {
+    // The zero-width space is the only break, and "," alone overflows 4px.
+    expect(wrap(["​,", ")"], 4)).toEqual(["​,", ")"]);
+  });
+});
