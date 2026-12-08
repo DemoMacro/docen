@@ -1,6 +1,6 @@
 # Contributing to docen
 
-Thanks for contributing! This guide covers the **workflow** for contributing and the **coding standards** that keep docen consistent. For architectural context (data models, API layering, design decisions), see [CLAUDE.md](./CLAUDE.md).
+Thanks for contributing! This guide covers the **workflow** for contributing and the **coding standards** that keep docen consistent. For architectural context (data models, API layering, design decisions), see [AGENTS.md](./AGENTS.md).
 
 ## Development Setup
 
@@ -24,7 +24,7 @@ Prerequisites: Node.js 18+, pnpm 9+.
 
 ## Project Structure
 
-The package map and the file-level tree live in [CLAUDE.md](./CLAUDE.md) → Project / Package Layout — one source, kept current there.
+The package map and the file-level tree live in [AGENTS.md](./AGENTS.md#package-layout).
 
 ## Coding Standards
 
@@ -57,7 +57,7 @@ Avoid `.forEach()` — `for...of` is strictly superior.
 
 ## Adding DOCX Features
 
-The runtime model is Tiptap JSON; the persistence model is `DocumentOptions` (OOXML). Converters bridge the two; the layout projection turns the same JSON into `LayoutDoc`; the canvas paints it. See CLAUDE.md → Data Model for the projection chain.
+The runtime model is Tiptap JSON; the persistence model is `DocumentOptions` (OOXML). Converters bridge the two; the layout projection turns the same JSON into `LayoutDoc`; the canvas paints it. The projection chain is described in [AGENTS.md](./AGENTS.md#data-model).
 
 ### Converter pattern
 
@@ -99,7 +99,7 @@ export const Paragraph = BaseParagraph.extend({
 
 ### Layout & painting conventions
 
-The rendering pipeline (projection → layout → paint) is described in [CLAUDE.md](./CLAUDE.md) → Architecture: Canvas Rendering. The contribution rules that follow from it:
+The rendering pipeline (projection → layout → paint) is described in [AGENTS.md](./AGENTS.md#architecture-canvas-rendering). The contribution rules that follow from it:
 
 - **Projection is pure** — reads persisted attrs (+ the style cascade), emits `LayoutDoc` geometry. No Leafer types, no DOM.
 - **Painter is dumb** — maps `LayoutDoc` to Leafer elements 1:1. If something renders at the wrong place, fix the projection or the engine, not the painter.
