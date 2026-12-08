@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { Document, Paragraph } from "@docen/docx";
+import { Document, InlinePassthrough, Paragraph } from "@docen/docx";
 import { Editor, Node as TextNode, type Editor as EditorType } from "@docen/docx/core";
 import type { FlowPage } from "@docen/layout";
 import { describe, expect, it, vi } from "vitest";
@@ -685,5 +685,48 @@ describe("CaretMap empty paragraph alignment", () => {
     const rightRects = mapRight.selectionRects(1, 1);
     expect(rightRects).toHaveLength(1);
     expect(rightRects[0]?.xPx).toBe(200);
+  });
+});
+
+describe("CaretMap zero-width markers", () => {
+  it("gives bookmark, comment and proofing markers no caret slot", () => {
+    // The projection lays no box for these markers, so the laid line is just
+    // "abcd". Counting the marker as a boxed slot drew the caret one
+    // character late after it.
+    const markers = [
+      { bookmarkStart: { id: 1, name: "b" } },
+      { commentReference: 1, properties: { style: "CommentReference" } },
+      { proofErr: "spellStart" },
+      { lastRenderedPageBreak: true },
+    ];
+    for (const marker of markers) {
+      const editor = new Editor({
+        element: null,
+        extensions: [Document, Paragraph, Text, InlinePassthrough],
+        content: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "ab" },
+                { type: "inlinePassthrough", attrs: { data: JSON.stringify(marker) } },
+                { type: "text", text: "cd" },
+              ],
+            },
+          ],
+        },
+      });
+      const map = new CaretMap(
+        pageOf([fakePara([{ text: "abcd", xPx: 0, yPx: 0, maxWidthPx: 100 }])]) as never,
+        editor.state.doc,
+        () => ({ contentLeftPx: 0, contentTopPx: 0 }),
+      );
+      // "ab" = 1..3, the marker = 3..4, "cd" = 4..6.
+      expect(map.caretRect(5)?.xPx).toBe(30);
+      expect(map.caretRect(6)?.xPx).toBe(40);
+      expect(map.posAtPoint(0, 32, 5)).toBe(5);
+      editor.destroy();
+    }
   });
 });
