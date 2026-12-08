@@ -88,6 +88,19 @@ describe("oracle report summary", () => {
     expect(summary.groups[0]).toMatchObject({ selected: 2, reviewed: 1, missing: 1 });
   });
 
+  it("does not count a reported missing desktop vote as a reviewed package", () => {
+    const sample = { format: "pptx", corpusPackage: "sample" } as const;
+
+    expect(
+      summarizeOracleReports([sample], [{ ...sample, decision: "missing" }]).total,
+    ).toMatchObject({
+      selected: 1,
+      reviewed: 0,
+      malformed: 0,
+      missing: 1,
+    });
+  });
+
   it("detects oracle regressions without rejecting improvements", () => {
     const selected = [
       { format: "docx", corpusPackage: "sample" },

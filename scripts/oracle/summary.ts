@@ -4,7 +4,8 @@ export type OracleDecision =
   | "fail"
   | "malformed"
   | "encrypted"
-  | "projected";
+  | "projected"
+  | "missing";
 
 export interface SummarySource {
   format: "docx" | "pptx";
@@ -144,7 +145,7 @@ export function summarizeOracleReports(
   for (const report of reports) {
     const key = `${report.corpusPackage}\0${report.format}`;
     const group = groups.get(key);
-    if (!group) continue;
+    if (!group || report.decision === "missing") continue;
     if (report.decision === "encrypted") {
       group.encrypted += 1;
     } else if (report.decision === "projected") {

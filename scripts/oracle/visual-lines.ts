@@ -8,12 +8,13 @@ interface LineGroup {
   center: number;
   height: number;
   textRuns: { left: number; text: string }[];
-  source?: "table" | "drawing";
+  source?: StructuredTextLine["source"];
   script?: boolean;
   marker?: boolean;
   bucketKey?: number;
   rowKey?: number;
   columnKey?: number;
+  textBoxKey?: number;
 }
 
 function extendGroup(group: LineGroup, line: StructuredTextLine): void {
@@ -32,18 +33,21 @@ function extendGroup(group: LineGroup, line: StructuredTextLine): void {
 }
 
 function emit(group: LineGroup, page: number): StructuredTextLine {
+  const runs = [...group.textRuns].sort((left, right) => left.left - right.left);
   return {
     page,
     left: group.left,
     top: group.top,
     width: group.right - group.left,
     height: group.height,
-    text: group.textRuns
-      .sort((left, right) => left.left - right.left)
+    text: runs
       .map((run) => run.text)
       .join(" ")
       .replace(/\s+/g, " ")
       .trim(),
+    ...(group.source === "label" ? { source: group.source } : {}),
+    ...(runs.length > 1 ? { runs } : {}),
+    ...(group.textBoxKey == null ? {} : { textBoxKey: group.textBoxKey }),
     ...(group.script ? { script: group.script } : {}),
     ...(group.marker ? { marker: group.marker } : {}),
   };
@@ -62,6 +66,8 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
       const height = line.height * 0.6;
       const center = line.top + line.height / 2;
       const group = groups.find((candidate) => {
+        if (candidate.source === "label" || line.source === "label") return false;
+        if (candidate.textBoxKey !== line.textBoxKey) return false;
         const sameBaseline =
           candidate.bucketKey !== undefined && candidate.bucketKey === line.bucketKey;
         const scriptRun =
@@ -77,7 +83,16 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         let gap = 0.1;
         if (candidate.source === "table" && line.source === "table") {
           gap = Math.max(0.002, line.height * 4.3);
-        } else if ((candidate.source === "drawing" && line.source === "drawing") || sameBaseline) {
+        } else if (
+          sameBaseline ||
+          (candidate.source === "drawing" &&
+            line.source === "drawing" &&
+            Math.min(
+              Math.abs(candidate.top - line.top),
+              Math.abs(candidate.bottom - (line.top + line.height)),
+            ) <=
+              Math.min(candidate.height, line.height) * 0.18)
+        ) {
           gap = Number.POSITIVE_INFINITY;
         }
         const sameVisualRow =
@@ -124,6 +139,7 @@ export function coalesceVisualLines(input: Readonly<StructuredPdf>): StructuredP
         ...(line.bucketKey == null ? {} : { bucketKey: line.bucketKey }),
         ...(line.rowKey == null ? {} : { rowKey: line.rowKey }),
         ...(line.columnKey == null ? {} : { columnKey: line.columnKey }),
+        ...(line.textBoxKey == null ? {} : { textBoxKey: line.textBoxKey }),
       });
     }
 

@@ -4,6 +4,7 @@ import { dirname, extname, join, normalize, resolve } from "node:path";
 
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 
+import { browserOfficeOpenSource } from "../browser-office-open";
 import { cacheFingerprint } from "./cache";
 import type { StructuredPdf } from "./pdf";
 import { coalesceVisualLines } from "./visual-lines";
@@ -14,13 +15,13 @@ export interface ProjectionInput {
   bytes: Uint8Array;
 }
 
-export const PROJECTION_CACHE_VERSION = "49";
+const PROJECTION_CACHE_VERSION = { docx: "78", pptx: "86" };
 
 export function projectionFingerprint(
   format: ProjectionInput["format"],
   bytes: Uint8Array,
 ): string {
-  return cacheFingerprint(`projection-v${PROJECTION_CACHE_VERSION}`, [format, bytes]);
+  return cacheFingerprint(`projection-v${PROJECTION_CACHE_VERSION[format]}`, [format, bytes]);
 }
 
 declare global {
@@ -96,6 +97,7 @@ const HARNESS_HTML = `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="data:,">
   <script type="importmap">${JSON.stringify(IMPORT_MAP)}</script>
 </head>
 <body>
@@ -122,6 +124,7 @@ function pushLine(output, page, left, top, width, height, text, source, script, 
     ...(bucketKey == null ? {} : { bucketKey }),
     ...(rowKey == null ? {} : { rowKey }),
     ...(columnKey == null ? {} : { columnKey }),
+    ...(output.textBoxKey == null ? {} : { textBoxKey: output.textBoxKey }),
   });
 }
 
@@ -146,12 +149,35 @@ function pushMarker(
     text: clean,
     marker: true,
     markerKind,
+    ...(output.textBoxKey == null ? {} : { textBoxKey: output.textBoxKey }),
   });
 }
 
 function pushGraphic(output, page, kind, left, top, width, height) {
   if (width <= 0 || height <= 0) return;
   output.graphics.push({ page, kind, left, top, width, height });
+}
+
+function collectSlideGraphic(output, page, member, slideWidth, slideHeight) {
+  let kind;
+  if (member.kind === "picture" && member.src) kind = "image";
+  else if ((member.kind === "shape" || member.kind === "path" || member.kind === "textBox") &&
+      (member.fill || member.line)) kind = "shape";
+  else return;
+  const radians = (member.rotation ?? 0) * Math.PI / 180;
+  const cos = Math.abs(Math.cos(radians));
+  const sin = Math.abs(Math.sin(radians));
+  const width = member.width * cos + member.height * sin;
+  const height = member.width * sin + member.height * cos;
+  pushGraphic(
+    output,
+    page,
+    kind,
+    (member.x + (member.width - width) / 2) / slideWidth,
+    (member.y + (member.height - height) / 2) / slideHeight,
+    width / slideWidth,
+    height / slideHeight,
+  );
 }
 
 function inlineSegments(items, size) {
@@ -230,7 +256,7 @@ function collectLaidStack(
   }
 }
 
-function collectInlineMetafileText(
+function collectInlineDrawingText(
   line,
   inlineItems,
   output,
@@ -248,6 +274,16 @@ function collectInlineMetafileText(
     if (item.kind !== "picture" || !Array.isArray(source?.members)) continue;
     item.members = source.members;
     for (const member of item.members) {
+      if (member.kind === "smartArt") {
+        const baselineDepth = layout.lineBaselineDepthPx(line, line.textEmPx ?? line.naturalPx);
+        collectSmartArtPaint(
+          output, page, width, height, member,
+          originX + indent + item.xPx,
+          originY + line.yPx + baselineDepth - item.heightPx,
+          source, item.widthPx, item.heightPx,
+        );
+        continue;
+      }
       if (member.kind !== "textBox") continue;
       const stack = layout.stackBlocks(
         member.blocks,
@@ -305,7 +341,7 @@ function collectLaidBlock(
       const indent = (block.indent?.leftPx ?? 0) +
         (line.firstLineIndentPx ?? 0) +
         (line.xOffsetPx ?? 0);
-      collectInlineMetafileText(
+      collectInlineDrawingText(
         line,
         block.inline,
         output,
@@ -323,7 +359,8 @@ function collectLaidBlock(
         line.textEmPx ?? line.naturalPx,
       );
       for (const item of line.items) {
-        if (item.kind !== "picture") continue;
+        if (item.kind !== "picture" || item.members?.some((member) => member.kind === "smartArt"))
+          continue;
         pushGraphic(
           output,
           page,
@@ -617,6 +654,10 @@ function collectDrawingText(
   const top = pin.y;
 
   for (const member of drawing.members) {
+    if (member.kind === "smartArt") {
+      collectSmartArtPaint(output, page, width, height, member, left, top, drawing, drawing.width, drawing.height);
+      continue;
+    }
     if (member.kind !== "textBox") continue;
     if (member.textVertical) {
       const verticalMember = member.autoFit
@@ -768,58 +809,60 @@ function furnitureSlot(page, furniture) {
   return 0;
 }
 
-function collectChartTexts(corePaint, Group, member, output, page, width, height) {
-  const tree = new Group();
-  corePaint.paintChartMember(tree, member);
-  const visit = (node, depth = 0) => {
-    if (depth > 8 || !node) return;
-    if (typeof node.text === "string") {
-      const text = node.text;
-      const size = typeof node.fontSize === "number" ? node.fontSize : 12;
-      const measuredWidth =
-        typeof node.width === "number" && node.width > 0
-          ? node.width
-          : text.length * size * 0.62;
-      const align = node.textAlign;
-      const anchorLeft = align === "center" &&
-          !(typeof node.width === "number" && node.width > 0)
-        ? (node.x ?? 0) - measuredWidth / 2
-        : node.x ?? 0;
-      const left = (member.x + anchorLeft) / width;
-      const top = (member.y + (node.y ?? 0) + size * 0.82 - size) / height;
-      pushLine(output, page, left, top, measuredWidth / width, size / height, text);
+function collectPaintedContent(Bounds, tree, output, page, width, height, member) {
+  const source = member.kind === "smartArt" || member.kind === "chart" ? "label" : undefined;
+  function visit(node) {
+    if (node.visible === false || node.opacity === 0) return;
+    if (node.tag === "Text") {
+      const rows = node.textDrawData.rows;
+      const transform = node.getTransform("world");
+      const size = node.fontSize;
+      for (const row of rows) {
+        if (row.x == null || row.y == null || !row.width) continue;
+        const text = row.text ?? row.data?.map((item) => item.char ?? "").join("") ?? "";
+        const bounds = new Bounds(row.x, row.y - size, row.width, size).toOuterOf(transform);
+        pushLine(output, page, bounds.x / width, bounds.y / height,
+          bounds.width / width, bounds.height / height, text, source);
+      }
+    } else if (
+      (node.fill || node.stroke) &&
+      ((node.tag === "Rect" && (!node.cornerRadius || member.kind === "smartArt")) ||
+        (node.tag === "Ellipse" && member.kind === "smartArt") ||
+        (node.tag === "Path" && member.kind === "smartArt" && member.drawingShapes?.length) ||
+        (node.tag === "Path" && node.fill && member.kind === "chart" && member.chart?.threeD === true))
+    ) {
+      const bounds = node.getBounds("box", "world");
+      pushGraphic(output, page, "shape", bounds.x / width, bounds.y / height,
+        bounds.width / width, bounds.height / height);
     }
-    for (const child of node.children ?? []) visit(child, depth + 1);
-  };
+    for (const child of node.children ?? []) visit(child);
+  }
   visit(tree);
 }
 
-function collectPaintedTexts(tree, output, page, width, height, baseX = 0, baseY = 0, depth = 0) {
-  if (depth > 12 || !tree) return;
-  const left = baseX + (tree.x ?? 0);
-  const top = baseY + (tree.y ?? 0);
-  if (typeof tree.text === "string") {
-    const text = tree.text;
-    const size = typeof tree.fontSize === "number" ? tree.fontSize : 12;
-    const measuredWidth =
-      typeof tree.width === "number" && tree.width > 0
-        ? tree.width
-        : text.length * size * 0.62;
-    const anchorLeft = tree.textAlign === "center" &&
-        !(typeof tree.width === "number" && tree.width > 0)
-      ? left - measuredWidth / 2
-      : left;
-    pushLine(
-      output,
-      page,
-      anchorLeft / width,
-      (top + size * 0.82 - size) / height,
-      measuredWidth / width,
-      size / height,
-      text,
-    );
+function collectSmartArtPaint(output, page, width, height, member, x, y, frame, extentWidth, extentHeight) {
+  const { Bounds, Group, paintSmartArt } = globalThis.__DOCEN_SMART_ART__;
+  const tree = new Group({ x, y });
+  let parent = tree;
+  if (frame.rotation) {
+    const center = new Group({ x: extentWidth / 2, y: extentHeight / 2, rotation: frame.rotation });
+    parent = new Group({ x: -extentWidth / 2, y: -extentHeight / 2 });
+    center.add(parent);
+    tree.add(center);
   }
-  for (const child of tree.children ?? []) collectPaintedTexts(child, output, page, width, height, left, top, depth + 1);
+  if (frame.flipH || frame.flipV) {
+    const mirror = new Group({
+      x: frame.flipH ? extentWidth : 0,
+      y: frame.flipV ? extentHeight : 0,
+      scaleX: frame.flipH ? -1 : 1,
+      scaleY: frame.flipV ? -1 : 1,
+    });
+    parent.add(mirror);
+    parent = mirror;
+  }
+  paintSmartArt(parent, member);
+  collectPaintedContent(Bounds, tree, output, page, width, height, member);
+  tree.destroy();
 }
 
 function furnitureInsets(section, laid) {
@@ -874,47 +917,15 @@ function collectFurniture(
   }
 }
 
-function collectSmartArt(member, output, page, width, height) {
-  const core = globalThis.__DOCEN_CORE_PAINT__;
-  const boxes = member.drawingShapes?.length
-    ? member.drawingShapes
-    : (core?.smartArtBoxes?.(member)?.boxes ?? []);
-  const measure = document.createElement("canvas").getContext("2d");
-  for (const box of boxes) {
-    const size = box.fontSize ?? Math.max(10, Math.min(15, box.width / 8, box.height / 3));
-    if (measure) measure.font = size + "px Calibri, sans-serif";
-    const textWidth = measure ? measure.measureText(box.text).width : Math.max(12, box.width - 12);
-    const drawing = member.drawingShapes?.length > 0;
-    const textLeft = drawing || box.textAnchor === "center"
-      ? member.x + box.x + (box.width - textWidth) / 2
-      : member.x + box.x + 6;
-    const textTop = drawing
-      ? member.y + box.y + box.height / 2 - size * 0.712
-      : box.textAnchor != null
-        ? member.y + box.y + (box.height - size) / 2
-        : member.y + box.y + 4;
-    const bucketKey = Math.round(textTop / Math.max(2, size * 0.59657));
-    pushLine(
-      output,
-      page,
-      textLeft / width,
-      textTop / height,
-      textWidth / width,
-      size / height,
-      box.text,
-      undefined,
-      undefined,
-      bucketKey,
-    );
-  }
-}
-
 async function docxFeatures(bytes) {
   const parser = await import("@office-open/docx");
   const layout = await import("@docen/layout");
   const docx = await import("@docen/docx/layout");
   const fields = await import("@docen/editor/field-resolve");
+  const { paintSmartArt } = await import("@docen/core/paint");
+  const { Bounds, Group } = await import("leafer-ui");
   globalThis.__DOCEN_LAYOUT__ = layout;
+  globalThis.__DOCEN_SMART_ART__ = { Bounds, Group, paintSmartArt };
   const parsed = await parser.parseDocument(bytes);
   const projected = docx.projectDocument(parsed);
   const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
@@ -978,30 +989,35 @@ async function docxFeatures(bytes) {
       { pageNumber, pageCount: output.pageCount },
       measurer,
     );
-    for (const item of page.items) {
-      collectLaidStack(
-        [item],
-        output,
-        index + 1,
-        width,
-        height,
-        flow.contentLeftPx ?? 0,
-        flow.contentTopPx ?? 0,
-        { pageNumber, pageCount: output.pageCount },
-        measurer,
-        undefined,
-        undefined,
-        item.xPx == null ? undefined : Math.round(item.xPx * 4),
-      );
+    for (const segment of page.segments ?? [undefined]) {
+      const body = layout.flowBoxForSegment(flow, segment);
+      const items = segment ? page.items.slice(segment.startItem, segment.endItemExclusive) : page.items;
+      for (const item of items) {
+        collectLaidStack(
+          [item],
+          output,
+          index + 1,
+          width,
+          height,
+          body.contentLeftPx ?? 0,
+          body.contentTopPx ?? 0,
+          { pageNumber, pageCount: output.pageCount },
+          measurer,
+          undefined,
+          undefined,
+          item.xPx == null ? undefined : Math.round(item.xPx * 4),
+        );
+      }
     }
     if (page.footnotes) {
+      const noteFlow = layout.flowBoxForSegment(flow, page.segments?.at(-1));
       collectLaidStack(
         page.footnotes.items,
         output,
         index + 1,
         width,
         height,
-        flow.contentLeftPx ?? 0,
+        noteFlow.contentLeftPx ?? 0,
         (flow.contentTopPx ?? 0) + page.footnotes.yPx,
         { pageNumber, pageCount: output.pageCount },
         measurer,
@@ -1018,51 +1034,45 @@ async function pptxFeatures(bytes) {
   const corePaint = await import("@docen/core/paint");
   const core = await import("@docen/core");
   const coreChartPaint = await import("@docen/core/paint/chart");
-  const { Group } = await import("leafer-ui");
+  const { Bounds, Group } = await import("leafer-ui");
   globalThis.__DOCEN_LAYOUT__ = layout;
   const parsed = await parser.parsePresentation(bytes);
   const projected = pptx.projectPresentation(parsed);
   const output = { pageCount: projected.slides.length, pages: [], lines: [], graphics: [] };
   const measurer = new layout.TextMeasurer(layout.browserFontMetrics);
-  globalThis.__DOCEN_CORE_PAINT__ = corePaint;
   projected.slides.forEach((slide, index) => {
     const page = index + 1;
     output.pages.push({ page, width: projected.widthPx, height: projected.heightPx });
-    for (const member of slide.members) {
-      if (member.kind === "smartArt") {
-        collectSmartArt(member, output, page, projected.widthPx, projected.heightPx);
-        continue;
-      }
-      if (member.kind === "table") {
+    if (slide.background?.kind === "image" && !slide.background.tile) {
+      pushGraphic(output, page, "image", 0, 0, 1, 1);
+    }
+    for (const [memberIndex, member] of slide.members.entries()) {
+      collectSlideGraphic(output, page, member, projected.widthPx, projected.heightPx);
+      if (member.kind === "smartArt" || member.kind === "table" || member.kind === "chart") {
         const tree = new Group();
-        core.paintFrameTable(tree, member, {
-          metrics: layout.browserFontMetrics,
-          flow: {},
-          pageIndex: index,
-          pageCount: projected.slides.length,
-          layer: "body",
-          rerender: () => {},
-        });
-        collectPaintedTexts(tree, output, page, projected.widthPx, projected.heightPx);
-        continue;
-      }
-      if (member.kind === "chart") {
-        collectChartTexts(
-          coreChartPaint,
-          Group,
-          member,
-          output,
-          page,
-          projected.widthPx,
-          projected.heightPx,
-        );
+        if (member.kind === "smartArt") corePaint.paintSmartArt(tree, member);
+        else if (member.kind === "chart") coreChartPaint.paintChartMember(tree, member);
+        else {
+          core.paintFrameTable(tree, member, {
+            metrics: layout.browserFontMetrics,
+            flow: {},
+            pageIndex: index,
+            pageCount: projected.slides.length,
+            layer: "body",
+            rerender: () => {},
+          });
+        }
+        collectPaintedContent(Bounds, tree, output, page, projected.widthPx, projected.heightPx,
+          member);
+        tree.destroy();
         continue;
       }
       if (member.kind !== "textBox") continue;
+      const memberOutput = { ...output, textBoxKey: memberIndex };
       if (member.textVertical) {
         collectVerticalTextBox(
           member,
-          output,
+          memberOutput,
           page,
           projected.widthPx,
           projected.heightPx,
@@ -1096,7 +1106,7 @@ async function pptxFeatures(bytes) {
           for (const marker of textItems.filter((item) => item.synthetic)) {
             const markerSize = marker.style?.sizePx ?? line.textEmPx ?? 18;
             pushMarker(
-              output,
+              memberOutput,
               page,
               (left + indent + marker.xPx) / projected.widthPx,
               (top + item.yPx + line.yPx + (line.textEmPx ?? line.baselinePadPx ?? markerSize * 0.85) -
@@ -1140,7 +1150,7 @@ async function pptxFeatures(bytes) {
                 lineTop = origin.y - size;
               }
               pushLine(
-                output,
+                memberOutput,
                 page,
                 lineLeft / projected.widthPx,
                 lineTop / projected.heightPx,
@@ -1152,7 +1162,7 @@ async function pptxFeatures(bytes) {
                   .join(" "),
                 "drawing",
                 script,
-                Math.round((item.yPx + line.yPx + baselineDepth) * 4),
+                Math.round((lineTop + size) * 4),
               );
             }
           }
@@ -1160,7 +1170,7 @@ async function pptxFeatures(bytes) {
             for (const part of formula.parts ?? []) {
               const formulaLeft = left + indent + formula.xPx + part.xPx;
               pushLine(
-                output,
+                memberOutput,
                 page,
                 formulaLeft / projected.widthPx,
                 (top + item.yPx + line.yPx + part.yPx) / projected.heightPx,
@@ -1207,11 +1217,16 @@ function startStaticServer(
       }
       readFile(target)
         .then((data) => {
+          const extension = extname(target).toLowerCase();
           response.writeHead(200, {
-            "content-type": MIME_TYPES[extname(target).toLowerCase()] ?? "application/octet-stream",
+            "content-type": MIME_TYPES[extension] ?? "application/octet-stream",
             "cache-control": "no-store",
           });
-          response.end(data);
+          const source =
+            pathname.startsWith("/node_modules/@office-open/") && extension === ".mjs"
+              ? browserOfficeOpenSource(data.toString("utf8"), pathname)
+              : undefined;
+          response.end(source ?? data);
         })
         .catch(() => response.writeHead(404).end());
     });
@@ -1298,8 +1313,7 @@ export class ProjectionRunner {
         // cache setting is best-effort
       }
       page.on("console", (message) => {
-        const text = message.text();
-        if (message.type() === "error" && !text.startsWith("Access to script at 'node:")) {
+        if (message.type() === "error") {
           process.stderr.write(`[oracle-browser] ${message.type()}: ${message.text()}\n`);
         }
       });
@@ -1309,7 +1323,6 @@ export class ProjectionRunner {
         );
       });
       page.on("requestfailed", (request) => {
-        if (request.url().startsWith("node:")) return;
         process.stderr.write(
           `[oracle-browser] request failed: ${request.url()} ${request.failure()?.errorText}\n`,
         );

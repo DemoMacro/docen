@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
-import type { ExecFileException } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +9,13 @@ import { oracleFormat } from "./source";
 
 const run = promisify(execFile);
 const SCRIPT_PATH = join(dirname(fileURLToPath(import.meta.url)), "export-office.ps1");
+const NATIVE_POWERSHELL_PATH = join(
+  process.env.SystemRoot ?? join("C:", "Windows"),
+  process.arch === "ia32" ? "Sysnative" : "System32",
+  "WindowsPowerShell",
+  "v1.0",
+  "powershell.exe",
+);
 const OFFICE_POWERSHELL_PATH = join(
   process.env.SystemRoot ?? join("C:", "Windows"),
   "SysWOW64",
@@ -19,7 +25,11 @@ const OFFICE_POWERSHELL_PATH = join(
 );
 
 export function sanitizeOfficeExportError(error: unknown): string {
-  return String(error instanceof Error ? error.message : error)
+  const message = String(error instanceof Error ? error.message : error);
+  const code =
+    /^(?:office-export-[a-z-]+|document-open-failed)(?::(?:-?\d+|0x[\da-f]+))?\r?$/im.exec(message);
+  if (code) return code[0].trim();
+  return message
     .replace(/["']([A-Za-z]:[\\/][^"']+)["']/g, "<local-path>")
     .replace(/[A-Za-z]:[\\/].*?\.[A-Za-z0-9]{1,8}(?=[\s"'|<>)]|$)/g, "<local-path>")
     .replace(/[A-Za-z]:[\\/][^\s"'|<>]+/g, "<local-path>");
@@ -29,10 +39,17 @@ function writeExportFailure(outputPath: string, error: unknown): void {
   writeFileSync(`${outputPath}.failed`, `${sanitizeOfficeExportError(error)}\n`);
 }
 
-function isExportTimeout(error: unknown): error is ExecFileException {
-  return (
-    error instanceof Error && "killed" in error && Boolean((error as ExecFileException).killed)
-  );
+export function readOfficeExportFailure(outputPath: string): string {
+  const failurePath = `${outputPath}.failed`;
+  if (existsSync(failurePath)) {
+    const error = readFileSync(failurePath, "utf8").trim();
+    if (error) return sanitizeOfficeExportError(error);
+  }
+  return existsSync(outputPath) ? "office-export-unverified-cache" : "office-export-missing-pdf";
+}
+
+function isExportTimeout(error: unknown): boolean {
+  return error instanceof Error && "killed" in error && error.killed === true;
 }
 
 export type OfficeEngine = "word" | "wps";
@@ -61,6 +78,13 @@ interface OfficeExportResult extends OfficeExportJob {
 }
 
 const OFFICE_BATCH_SIZE = 25;
+
+async function powerPointBootstrap(directory: string): Promise<string> {
+  const { generatePresentation } = await import("@office-open/pptx");
+  const file = join(directory, "oracle-bootstrap.pptx");
+  writeFileSync(file, await generatePresentation({ slides: [{}] }, { type: "uint8array" }));
+  return file;
+}
 
 export function officeJobBatches(jobs: readonly OfficeExportJob[]): OfficeExportJob[][] {
   const groups = new Map<string, OfficeExportJob[]>();
@@ -110,9 +134,12 @@ export async function exportOfficePdf(
   options: OfficeExportOptions = {},
 ): Promise<OfficeEngineMetadata> {
   const timeoutMs = options.timeoutMs ?? 120_000;
+  const nativePowerPoint = engine === "word" && oracleFormat(inputPath) === "pptx";
+  const directory = nativePowerPoint ? mkdtempSync(join(tmpdir(), "docen-office-")) : undefined;
   try {
+    const bootstrap = directory ? ["-BootstrapPath", await powerPointBootstrap(directory)] : [];
     const { stdout } = await run(
-      OFFICE_POWERSHELL_PATH,
+      nativePowerPoint ? NATIVE_POWERSHELL_PATH : OFFICE_POWERSHELL_PATH,
       [
         "-NoProfile",
         "-NonInteractive",
@@ -126,27 +153,25 @@ export async function exportOfficePdf(
         outputPath,
         "-Engine",
         engine,
+        ...bootstrap,
       ],
       { timeout: timeoutMs, windowsHide: true },
     );
     const exported = JSON.parse(stdout.trim()) as Omit<OfficeEngineMetadata, "vendor"> & {
       path: string;
     };
-    const metadata: OfficeEngineMetadata = {
-      name: exported.name,
-      version: exported.version,
-      vendor: exported.path.toLowerCase().includes("kingsoft") ? "kingsoft" : "microsoft",
-    };
     if (!existsSync(outputPath)) {
       throw new Error(`${engine} oracle export failed: ${outputPath}`);
     }
-    return metadata;
+    return toEngineMetadata(exported);
   } catch (error) {
     const message = isExportTimeout(error)
       ? `office-export-timeout:${timeoutMs}`
       : sanitizeOfficeExportError(error);
     writeFileSync(`${outputPath}.failed`, `${message}\n`);
     throw new Error(message);
+  } finally {
+    if (directory) rmSync(directory, { recursive: true, force: true });
   }
 }
 
@@ -156,8 +181,9 @@ export async function exportOfficePdfBatch(
   options: OfficeExportOptions = {},
 ): Promise<Map<string, OfficeEngineMetadata>> {
   const metadataByOutput = new Map<string, OfficeEngineMetadata>();
-  const timeoutMs = options.timeoutMs ?? 60_000;
   for (const chunk of officeJobBatches(jobs)) {
+    const timeoutMs = options.timeoutMs ?? chunk.length * 15_000 + 30_000;
+    const nativePowerPoint = engine === "word" && oracleFormat(chunk[0]!.inputPath) === "pptx";
     for (const job of chunk) {
       rmSync(`${job.outputPath}.failed`, { force: true });
     }
@@ -165,8 +191,11 @@ export async function exportOfficePdfBatch(
     const manifestPath = join(manifestDirectory, "manifest.json");
     try {
       writeFileSync(manifestPath, `${JSON.stringify(chunk)}\n`);
+      const bootstrap = nativePowerPoint
+        ? ["-BootstrapPath", await powerPointBootstrap(manifestDirectory)]
+        : [];
       const { stdout } = await run(
-        OFFICE_POWERSHELL_PATH,
+        nativePowerPoint ? NATIVE_POWERSHELL_PATH : OFFICE_POWERSHELL_PATH,
         [
           "-NoProfile",
           "-NonInteractive",
@@ -178,9 +207,10 @@ export async function exportOfficePdfBatch(
           engine,
           "-ManifestPath",
           manifestPath,
+          ...bootstrap,
         ],
         {
-          timeout: chunk.length * 15_000 + 30_000,
+          timeout: timeoutMs,
           windowsHide: true,
           maxBuffer: 16 * 1024 * 1024,
         },
@@ -198,7 +228,7 @@ export async function exportOfficePdfBatch(
       }
       for (const job of chunk) {
         if (!metadataByOutput.has(job.outputPath) && !existsSync(`${job.outputPath}.failed`)) {
-          writeFileSync(`${job.outputPath}.failed`, "office-export-timeout:batch\n");
+          writeExportFailure(job.outputPath, "office-export-missing-result");
         }
       }
     } catch (error) {

@@ -26,4 +26,12 @@ describe("office oracle errors", () => {
       "office-export-failed:0x80010001",
     );
   });
+
+  it("uses the stable reason from an Office subprocess failure", () => {
+    expect(
+      sanitizeOfficeExportError(
+        "Command failed: E:\\docen\\export-office.ps1\r\noffice-export-unexpected-vendor\r\nAt E:\\docen\\export-office.ps1:88",
+      ),
+    ).toBe("office-export-unexpected-vendor");
+  });
 });

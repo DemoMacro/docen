@@ -4,11 +4,18 @@ import { fileURLToPath } from "node:url";
 
 import { cacheFingerprint } from "./cache";
 import { reviewOraclePair, type DocumentComparison } from "./compare";
-import { exportOfficePdfBatch, type OfficeEngineMetadata, type OfficeExportJob } from "./office";
+import {
+  exportOfficePdfBatch,
+  readOfficeExportFailure,
+  sanitizeOfficeExportError,
+  type OfficeEngine,
+  type OfficeEngineMetadata,
+  type OfficeExportJob,
+} from "./office";
 import { reviewOraclePackage } from "./package";
 import { readStructuredPdf } from "./pdf";
 import { ProjectionRunner, projectionFingerprint } from "./projection";
-import { loadCorpusSources, type OracleSource } from "./source";
+import { loadCorpusSources, type OracleFormat, type OracleSource } from "./source";
 import {
   compareOracleBaseline,
   summarizeOracleReports,
@@ -29,7 +36,7 @@ interface FileReport {
   wordFailures: string[];
   wpsFailures: string[];
   corpusPackage: string;
-  packageStatus?: Exclude<ReturnType<typeof reviewOraclePackage>["status"], "valid"> | "malformed";
+  packageStatus?: Exclude<ReturnType<typeof reviewOraclePackage>["status"], "valid">;
   packageReason?: string;
   primaryPart?: string;
   projectionError?: string;
@@ -47,9 +54,6 @@ const REPORT_PATH = path.join(OUTPUT_ROOT, "report.json");
 const BASELINE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "baseline.json");
 
 const PDF_CACHE_VERSION = "2";
-const DOCUMENT_OPEN_FAILURE = "document-open-failed:-2146822496";
-const OFFICE_EXPORT_FAILURE = "office-export-failed:";
-const OFFICE_EXPORT_TIMEOUT = "office-export-timeout:";
 
 function loadOracleBaseline(): OracleBaseline {
   try {
@@ -72,44 +76,18 @@ function projectionCacheMatches(
   }
 }
 
-function pdfCacheMatches(
-  source: OracleSource,
+function pdfFingerprint(
+  format: OracleSource["format"],
   sourceBytes: Uint8Array,
-  wordPath: string,
-  wpsPath: string,
-): boolean {
-  const sourceOnly = cacheFingerprint(`pdf-v${PDF_CACHE_VERSION}`, [source.format, sourceBytes]);
-  const paths = [[wordPath, "word"] as const, [wpsPath, "wps"] as const];
-
-  return paths.every(([outputPath, engine]) => {
-    const metadataPath = `${outputPath}.json`;
-    const fingerprintPath = `${outputPath}.fingerprint`;
-    if (fs.existsSync(`${outputPath}.failed`)) return false;
-    if (!fs.existsSync(outputPath) || !fs.existsSync(metadataPath)) return false;
-
-    try {
-      const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;
-      if (!isExpectedEngine(metadata, engine)) return false;
-      const expected = cacheFingerprint(`pdf-v${PDF_CACHE_VERSION}`, [
-        source.format,
-        sourceBytes,
-        metadata.name,
-        metadata.version,
-        metadata.vendor,
-      ]);
-      if (fs.existsSync(fingerprintPath)) {
-        const cached = fs.readFileSync(fingerprintPath, "utf8").trim();
-        if (cached !== sourceOnly && cached !== expected) return false;
-        fs.writeFileSync(fingerprintPath, `${expected}\n`);
-        return true;
-      }
-
-      fs.writeFileSync(fingerprintPath, `${expected}\n`);
-      return true;
-    } catch {
-      return false;
-    }
-  });
+  metadata: OfficeEngineMetadata,
+): string {
+  return cacheFingerprint(`pdf-v${PDF_CACHE_VERSION}`, [
+    format,
+    sourceBytes,
+    metadata.name,
+    metadata.version,
+    metadata.vendor,
+  ]);
 }
 
 function numberArg(args: readonly string[], name: string): number | undefined {
@@ -118,73 +96,50 @@ function numberArg(args: readonly string[], name: string): number | undefined {
   return Number(args[index + 1]);
 }
 
-function isSameEngine(left: OfficeEngineMetadata, right: OfficeEngineMetadata): boolean {
-  return left.vendor === right.vendor;
-}
-
-function isExpectedEngine(metadata: OfficeEngineMetadata, engine: "word" | "wps"): boolean {
+function isExpectedEngine(metadata: OfficeEngineMetadata, engine: OfficeEngine): boolean {
   return engine === "word" ? metadata.vendor === "microsoft" : metadata.vendor === "kingsoft";
 }
 
-function hasMalformedExport(outputPaths: readonly string[]): boolean {
-  return outputPaths.some((outputPath) => {
-    try {
-      const failure = fs.readFileSync(`${outputPath}.failed`, "utf8");
-      return (
-        failure.includes(DOCUMENT_OPEN_FAILURE) ||
-        failure.includes(OFFICE_EXPORT_FAILURE) ||
-        failure.includes(OFFICE_EXPORT_TIMEOUT)
-      );
-    } catch {
-      return false;
-    }
-  });
-}
-
-function isCachedPdf(outputPath: string, engine: "word" | "wps"): boolean {
-  const metadataPath = `${outputPath}.json`;
+function isCachedPdf(
+  outputPath: string,
+  engine: OfficeEngine,
+  format: OracleSource["format"],
+  sourceBytes: Uint8Array,
+): boolean {
   if (fs.existsSync(`${outputPath}.failed`)) return false;
-  if (!fs.existsSync(outputPath) || !fs.existsSync(metadataPath)) return false;
+  if (!fs.existsSync(outputPath)) return false;
   try {
-    const metadata = JSON.parse(fs.readFileSync(metadataPath, "utf8")) as OfficeEngineMetadata;
-    return isExpectedEngine(metadata, engine);
+    const metadata = JSON.parse(
+      fs.readFileSync(`${outputPath}.json`, "utf8"),
+    ) as OfficeEngineMetadata;
+    if (!isExpectedEngine(metadata, engine)) return false;
+    const cached = fs.readFileSync(`${outputPath}.fingerprint`, "utf8").trim();
+    return cached === pdfFingerprint(format, sourceBytes, metadata);
   } catch {
     return false;
   }
 }
 
-function needsPdfExport(
-  outputPath: string,
-  engine: "word" | "wps",
-  force: boolean,
-  retryFailed: boolean,
-): boolean {
-  if (force) return true;
-  if (isCachedPdf(outputPath, engine)) return false;
-  if (!retryFailed && fs.existsSync(`${outputPath}.failed`)) return false;
-  return true;
-}
-
-function resolvePdfMetadata(
+function resolvePdfFailure(
   source: OracleSource,
+  sourceBytes: Uint8Array,
   outputPath: string,
-  engine: "word" | "wps",
-  exported: ReadonlyMap<string, OfficeEngineMetadata>,
-): OfficeEngineMetadata | undefined {
-  const metadata = exported.get(outputPath);
+  engine: OfficeEngine,
+  metadata: OfficeEngineMetadata | undefined,
+): string | undefined {
   if (!metadata) {
-    if (!isCachedPdf(outputPath, engine)) return undefined;
-    return JSON.parse(fs.readFileSync(`${outputPath}.json`, "utf8")) as OfficeEngineMetadata;
+    if (isCachedPdf(outputPath, engine, source.format, sourceBytes)) return undefined;
+    return readOfficeExportFailure(outputPath);
   }
-  if (!isExpectedEngine(metadata, engine)) {
-    process.stderr.write(
-      `[oracle] ${source.id} ${engine} export resolved to an unexpected ${metadata.name} vendor\n`,
-    );
-    return undefined;
-  }
+  if (!isExpectedEngine(metadata, engine)) return "office-export-unexpected-vendor";
+  if (!fs.existsSync(outputPath)) return "office-export-missing-pdf";
   fs.rmSync(`${outputPath}.failed`, { force: true });
   fs.writeFileSync(`${outputPath}.json`, `${JSON.stringify(metadata)}\n`);
-  return metadata;
+  fs.writeFileSync(
+    `${outputPath}.fingerprint`,
+    `${pdfFingerprint(source.format, sourceBytes, metadata)}\n`,
+  );
+  return undefined;
 }
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -199,6 +154,14 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function readOfficePdf(
+  path: string,
+  format: OracleFormat,
+): ReturnType<typeof readStructuredPdf> {
+  const pdf = await withTimeout(readStructuredPdf(path), 30_000, "PDF read");
+  return format === "docx" ? coalesceVisualLines(pdf) : pdf;
 }
 
 async function run(): Promise<void> {
@@ -240,50 +203,24 @@ async function run(): Promise<void> {
     limit == null ? identified : identified.slice(offset, offset + Math.max(0, limit));
   const reports: FileReport[] = [];
   let projections: ProjectionRunner | undefined;
-  const exportedPdfMetadata = new Map<"word" | "wps", ReadonlyMap<string, OfficeEngineMetadata>>();
+  let wordMetadata: ReadonlyMap<string, OfficeEngineMetadata> = new Map();
+  let wpsMetadata: ReadonlyMap<string, OfficeEngineMetadata> = new Map();
 
-  const validSources: OracleSource[] = [];
-  const wordExportJobs: OfficeExportJob[] = [];
-  const wpsExportJobs: OfficeExportJob[] = [];
-  for (const source of selected) {
-    const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
-    const packageReview = reviewOraclePackage(sourceBytes, source.format);
-    if (packageReview.status !== "valid") {
-      continue;
-    }
-    validSources.push(source);
-  }
-
-  if (validSources.length > 0 && !projectionOnly) {
-    for (const source of validSources) {
-      const directory = path.join(OUTPUT_ROOT, source.id);
-      const wordPath = path.join(directory, "word.pdf");
-      const wpsPath = path.join(directory, "wps.pdf");
-      if (existing) {
-        const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
-        if (!pdfCacheMatches(source, sourceBytes, wordPath, wpsPath)) continue;
-      }
-      if (needsPdfExport(wordPath, "word", force, retryFailed)) {
-        wordExportJobs.push({ inputPath: source.path, outputPath: wordPath });
-      }
-      if (needsPdfExport(wpsPath, "wps", force, retryFailed)) {
-        wpsExportJobs.push({ inputPath: source.path, outputPath: wpsPath });
+  if (!projectionOnly && !existing) {
+    const jobs: Record<OfficeEngine, OfficeExportJob[]> = { word: [], wps: [] };
+    for (const source of selected) {
+      const sourceBytes = new Uint8Array(fs.readFileSync(source.path));
+      if (reviewOraclePackage(sourceBytes, source.format).status !== "valid") continue;
+      for (const engine of ["word", "wps"] as const) {
+        const outputPath = path.join(OUTPUT_ROOT, source.id, `${engine}.pdf`);
+        if (!force && isCachedPdf(outputPath, engine, source.format, sourceBytes)) continue;
+        if (!force && !retryFailed && fs.existsSync(`${outputPath}.failed`)) continue;
+        fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+        jobs[engine].push({ inputPath: source.path, outputPath });
       }
     }
-    for (const outputPath of [
-      ...wordExportJobs.map((job) => job.outputPath),
-      ...wpsExportJobs.map((job) => job.outputPath),
-    ]) {
-      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-    }
-    const wordMetadata = wordExportJobs.length
-      ? await exportOfficePdfBatch(wordExportJobs, "word")
-      : new Map<string, OfficeEngineMetadata>();
-    const wpsMetadata = wpsExportJobs.length
-      ? await exportOfficePdfBatch(wpsExportJobs, "wps")
-      : new Map<string, OfficeEngineMetadata>();
-    exportedPdfMetadata.set("word", wordMetadata);
-    exportedPdfMetadata.set("wps", wpsMetadata);
+    wordMetadata = await exportOfficePdfBatch(jobs.word, "word");
+    wpsMetadata = await exportOfficePdfBatch(jobs.wps, "wps");
   }
   try {
     for (const [index, source] of selected.entries()) {
@@ -300,7 +237,6 @@ async function run(): Promise<void> {
           fingerprintPath,
           expectedFingerprint,
         );
-        let cachedPdfs = pdfCacheMatches(source, sourceBytes, wordPath, wpsPath);
         const packageReview = reviewOraclePackage(sourceBytes, source.format);
         if (packageReview.status !== "valid") {
           reports.push({
@@ -320,13 +256,18 @@ async function run(): Promise<void> {
           });
           continue;
         }
-        if (existing && !projectionOnly && !cachedPdfs) continue;
+        const wordFailure = projectionOnly
+          ? undefined
+          : resolvePdfFailure(source, sourceBytes, wordPath, "word", wordMetadata.get(wordPath));
+        const wpsFailure = projectionOnly
+          ? undefined
+          : resolvePdfFailure(source, sourceBytes, wpsPath, "wps", wpsMetadata.get(wpsPath));
         if (!existing) {
           process.stdout.write(
             `[oracle] ${index + 1}/${selected.length} ${source.id} ${source.format}\n`,
           );
         }
-        if (generate) {
+        if (generate && (!existing || (!wordFailure && !wpsFailure))) {
           fs.mkdirSync(directory, { recursive: true });
           if (!cachedProjection) {
             projections ??= await ProjectionRunner.start(ROOT_DIR);
@@ -345,7 +286,7 @@ async function run(): Promise<void> {
               fs.writeFileSync(fingerprintPath, `${expectedFingerprint}\n`);
               cachedProjection = true;
             } catch (error) {
-              const projectionError = error instanceof Error ? error.message : String(error);
+              const projectionError = sanitizeOfficeExportError(error);
               reports.push({
                 id: source.id,
                 source: path.relative(SOURCE_ROOT, source.path),
@@ -354,8 +295,8 @@ async function run(): Promise<void> {
                 oracleAgreement: 0,
                 wordVote: false,
                 wpsVote: false,
-                wordFailures: [],
-                wpsFailures: [],
+                wordFailures: wordFailure ? [wordFailure] : [],
+                wpsFailures: wpsFailure ? [wpsFailure] : [],
                 corpusPackage: source.corpusPackage,
                 projectionError,
               });
@@ -377,47 +318,27 @@ async function run(): Promise<void> {
             });
             continue;
           }
-          const wordEngine = resolvePdfMetadata(
-            source,
-            wordPath,
-            "word",
-            exportedPdfMetadata.get("word") ?? new Map(),
-          );
-          const wpsEngine = resolvePdfMetadata(
-            source,
-            wpsPath,
-            "wps",
-            exportedPdfMetadata.get("wps") ?? new Map(),
-          );
-          if (!wordEngine || !wpsEngine || isSameEngine(wordEngine, wpsEngine)) {
-            if (hasMalformedExport([wordPath, wpsPath])) {
-              reports.push({
-                id: source.id,
-                source: path.relative(SOURCE_ROOT, source.path),
-                format: source.format,
-                decision: "malformed",
-                oracleAgreement: 0,
-                wordVote: false,
-                wpsVote: false,
-                wordFailures: [],
-                wpsFailures: [],
-                corpusPackage: source.corpusPackage,
-                packageStatus: "malformed",
-                packageReason: DOCUMENT_OPEN_FAILURE,
-                primaryPart:
-                  source.format === "docx" ? "word/document.xml" : "ppt/presentation.xml",
-              });
-            }
-            continue;
-          }
-          cachedPdfs = true;
         }
-        if (!cachedPdfs || !cachedProjection) {
+        if (wordFailure || wpsFailure || !cachedProjection) {
+          reports.push({
+            id: source.id,
+            source: path.relative(SOURCE_ROOT, source.path),
+            format: source.format,
+            decision: "missing",
+            oracleAgreement: 0,
+            wordVote: false,
+            wpsVote: false,
+            wordFailures: wordFailure ? [wordFailure] : [],
+            wpsFailures: wpsFailure ? [wpsFailure] : [],
+            corpusPackage: source.corpusPackage,
+            primaryPart: packageReview.primaryPart,
+            projectionError: cachedProjection ? undefined : "projection artifact missing or stale",
+          });
           continue;
         }
         const [word, wps] = await Promise.all([
-          withTimeout(readStructuredPdf(wordPath).then(coalesceVisualLines), 30_000, "PDF read"),
-          withTimeout(readStructuredPdf(wpsPath).then(coalesceVisualLines), 30_000, "PDF read"),
+          readOfficePdf(wordPath, source.format),
+          readOfficePdf(wpsPath, source.format),
         ]);
         const projection = JSON.parse(fs.readFileSync(projectionPath, "utf8")) as typeof word;
         const review = reviewOraclePair(word, wps, projection);
@@ -436,7 +357,7 @@ async function run(): Promise<void> {
           wpsComparison: review.wps,
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = sanitizeOfficeExportError(error);
         process.stderr.write(`[oracle] ${source.id} unexpected error: ${message}\n`);
         if (message.startsWith("projection error:") || message.startsWith("projection crashed:")) {
           await projections?.close().catch(() => {});
@@ -478,8 +399,8 @@ async function run(): Promise<void> {
   const failed = reports.filter((report) => report.decision === "fail").length;
   const malformed = reports.filter((report) => report.decision === "malformed").length;
   const encrypted = reports.filter((report) => report.decision === "encrypted").length;
-  const missing = selected.length - reports.length;
   const summary = summarizeOracleReports(selected, reports);
+  const missing = summary.total.missing;
   const baseline = loadOracleBaseline();
   const nextBaseline = updateOracleBaseline(baseline, summary);
   const isCompleteCorpusRun =
@@ -508,7 +429,7 @@ async function run(): Promise<void> {
   if (baselineFailures.length > 0) {
     for (const failure of baselineFailures) console.error(`oracle baseline regression: ${failure}`);
   }
-  if (updateBaseline && baselineFailures.length === 0) {
+  if (updateBaseline && missing === 0 && baselineFailures.length === 0) {
     fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(nextBaseline, null, 2)}\n`);
     console.log(`oracle baseline: ${path.relative(ROOT_DIR, BASELINE_PATH)}`);
   }

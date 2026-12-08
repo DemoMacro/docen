@@ -1,6 +1,16 @@
+import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { bucketPdfTextItems, multiplyMatrix, transformedBounds } from "./pdf";
+import {
+  bucketPdfTextItems,
+  multiplyMatrix,
+  paintedRectangle,
+  readStructuredPdf,
+  transformedBounds,
+} from "./pdf";
 
 const item = (text: string, left: number, baseline: number, height: number, width = 10) => ({
   text,
@@ -12,7 +22,46 @@ const item = (text: string, left: number, baseline: number, height: number, widt
   height,
 });
 
+function rectanglePdf(): string {
+  const content = [
+    "q /NoStroke gs 10 10 10 10 re S 20 20 10 10 re B Q",
+    "q /NoFill gs 30 30 10 10 re f 40 40 10 10 re B Q",
+    "q /Invisible gs 50 50 10 10 re B Q",
+    "60 60 10 10 re S",
+  ].join("\n");
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /ExtGState << /NoStroke << /CA 0 >> /NoFill << /ca 0 >> /Invisible << /CA 0 /ca 0 >> >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, "0")} 00000 n \n`;
+  });
+  return `${pdf}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+}
+
 describe("structured PDF text extraction", () => {
+  it("counts rectangles with visible paint and restores fill and stroke alpha", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "docen-pdf-paint-"));
+    try {
+      const path = join(directory, "rectangles.pdf");
+      writeFileSync(path, rectanglePdf());
+      const { graphics } = await readStructuredPdf(path);
+      expect(graphics?.map(({ kind, left }) => ({ kind, left }))).toEqual([
+        { kind: "shape", left: 0.2 },
+        { kind: "shape", left: 0.4 },
+        { kind: "shape", left: 0.6 },
+      ]);
+    } finally {
+      rmSync(join(directory, "rectangles.pdf"), { force: true });
+      rmdirSync(directory);
+    }
+  });
+
   it("composes PDF transforms without scaling the existing translation", () => {
     expect(multiplyMatrix([2, 0, 0, 3, 10, 20], [4, 0, 0, 5, 30, 40])).toEqual([
       8, 0, 0, 15, 70, 140,
@@ -26,6 +75,19 @@ describe("structured PDF text extraction", () => {
       right: 50,
       bottom: 50,
     });
+  });
+
+  it("extracts rectangular paint paths without treating arbitrary line loops as rectangles", () => {
+    const bounds = new Float32Array([10, 20, 40, 60]);
+    expect(
+      paintedRectangle(new Float32Array([0, 10, 20, 1, 40, 20, 1, 40, 60, 1, 10, 60, 3]), bounds),
+    ).toEqual([10, 20, 30, 40]);
+    expect(
+      paintedRectangle(new Float32Array([0, 10, 20, 1, 40, 20, 1, 36, 60, 1, 10, 60, 3]), bounds),
+    ).toBeUndefined();
+    expect(
+      paintedRectangle(new Float32Array([0, 10, 20, 1, 40, 60, 1, 40, 20, 1, 10, 60, 3]), bounds),
+    ).toBeUndefined();
   });
 
   it("keeps different font sizes on the same visual baseline together", () => {

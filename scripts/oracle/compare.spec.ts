@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { compareStructuredPdf, reviewOraclePair } from "./compare";
 import type { StructuredPdf } from "./pdf";
+import { coalesceVisualLines } from "./visual-lines";
 
 const page = { page: 1, width: 794, height: 1123 };
 
@@ -12,6 +13,20 @@ const pdf = (top: number): StructuredPdf => ({
 });
 
 describe("structured oracle comparison", () => {
+  it("uses a projected graphic at most once", () => {
+    const graphic = {
+      page: 1,
+      kind: "image",
+      left: 0.1,
+      top: 0.1,
+      width: 0.2,
+      height: 0.3,
+    } as const;
+    const expected = { ...pdf(0.1), graphics: [graphic, { ...graphic, left: 0.12 }] };
+    const projection = { ...pdf(0.1), graphics: [graphic] };
+    expect(compareStructuredPdf(expected, projection).graphicsRatio).toBe(0.5);
+  });
+
   it("compares page aspect ratio across projection and PDF units", () => {
     const projection = {
       pageCount: 1,
@@ -29,6 +44,55 @@ describe("structured oracle comparison", () => {
   it("matches normalized text within page-relative tolerance", () => {
     const report = compareStructuredPdf(pdf(0.1), pdf(0.11));
     expect(report).toMatchObject({ pageCount: true, matchedLines: 1, expectedLines: 1 });
+  });
+
+  it("matches coalesced PDF labels at their individual positions", () => {
+    const first = { page: 1, text: "North", left: 0.1, top: 0.2, width: 0.09, height: 0.03 };
+    const second = { ...first, text: "South", left: 0.41 };
+    const oracle = coalesceVisualLines({ ...pdf(0.1), lines: [first, second] });
+    expect(oracle.lines).toHaveLength(1);
+    const projection: StructuredPdf = {
+      ...pdf(0.1),
+      lines: [
+        { ...first, source: "label" },
+        { ...second, source: "label" },
+      ],
+    };
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
+    projection.lines[1]!.left += 0.06;
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(0);
+    projection.lines.pop();
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(0);
+  });
+
+  it("joins a standalone PDF bullet to its label within a coalesced row", () => {
+    const parent = { page: 1, text: "Parent", left: 0.1, top: 0.2, width: 0.09, height: 0.03 };
+    const oracle: StructuredPdf = {
+      ...pdf(0.1),
+      lines: [
+        {
+          ...parent,
+          text: "Parent • Child",
+          runs: [
+            { left: 0.1, text: "Parent" },
+            { left: 0.35, text: "•" },
+            { left: 0.37, text: "Child" },
+          ],
+        },
+      ],
+    };
+    const projection: StructuredPdf = {
+      ...pdf(0.1),
+      lines: [
+        { ...parent, source: "label" },
+        { ...parent, source: "label", text: "• Child", left: 0.35 },
+      ],
+    };
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(1);
+    projection.lines[1]!.left = 0.45;
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(0);
+    projection.lines.pop();
+    expect(compareStructuredPdf(oracle, projection).matchedLines).toBe(0);
   });
 
   it("ignores extractor-inserted spaces around inline punctuation", () => {
@@ -206,6 +270,23 @@ describe("structured oracle comparison", () => {
     const wps = pdf(0.1);
     expect(reviewOraclePair(word, wps, pdf(0.1)).decision).toBe("pass");
     expect(reviewOraclePair(word, wps, pdf(0.14)).decision).toBe("fail");
+  });
+
+  it("rejects a missing graphic even when text lifts the weighted score above the cutoff", () => {
+    const oracle = pdf(0.1);
+    oracle.graphics = Array.from({ length: 5 }, (_, index) => ({
+      page: 1,
+      kind: "shape",
+      left: index * 0.15,
+      top: 0.4,
+      width: 0.1,
+      height: 0.1,
+    }));
+    const projection = { ...oracle, graphics: oracle.graphics.slice(0, 4) };
+    const review = reviewOraclePair(oracle, oracle, projection);
+    expect(review.word.score).toBeGreaterThan(0.95);
+    expect(review.word.graphicsRatio).toBe(0.8);
+    expect(review.decision).toBe("fail");
   });
 
   it("treats an oracle split as pass only when projection matches one oracle", () => {

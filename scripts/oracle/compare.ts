@@ -1,4 +1,4 @@
-import type { StructuredPdf, StructuredTextLine } from "./pdf";
+import type { GraphicsItem, StructuredPdf, StructuredTextLine } from "./pdf";
 
 export const ORACLE_CONSENSUS_RATIO = 0.95;
 export const DOCUMENT_PASS_RATIO = 0.95;
@@ -88,11 +88,50 @@ function pageRatio(left: StructuredPdf, right: StructuredPdf): number {
   return identical / Math.max(left.pages.length, right.pages.length);
 }
 
+function matchLabelRuns(
+  line: StructuredTextLine,
+  actual: readonly StructuredTextLine[],
+  remaining: ReadonlySet<number>,
+  labelIndices: readonly number[],
+): number[] {
+  if (labelIndices.length < 2) return [];
+  const runs = line.runs?.filter((run) => semanticText(run.text) !== "") ?? [];
+  if (runs.length < 2) return [];
+  const matches = new Set<number>();
+  for (let index = 0; index < runs.length; index++) {
+    const run = runs[index]!;
+    let text = run.text;
+    const next = runs[index + 1];
+    if (next && /^[•\u26AB]$/.test(semanticText(text))) {
+      text = `${text} ${next.text}`;
+      index++;
+    }
+    let bestIndex: number | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const labelIndex of labelIndices) {
+      if (!remaining.has(labelIndex) || matches.has(labelIndex)) continue;
+      const label = actual[labelIndex]!;
+      if (!equivalentText(text, label.text)) continue;
+      const left = Math.abs(run.left - label.left);
+      const top = Math.abs(line.top - label.top);
+      if (left > POSITION_TOLERANCE || top > POSITION_TOLERANCE) continue;
+      const distance = left * left + top * top;
+      if (distance >= bestDistance) continue;
+      bestIndex = labelIndex;
+      bestDistance = distance;
+    }
+    if (bestIndex === undefined) return [];
+    matches.add(bestIndex);
+  }
+  return [...matches];
+}
+
 function matchLines(
   expected: readonly StructuredTextLine[],
   actual: readonly StructuredTextLine[],
 ): number {
   const remaining = new Set(actual.map((_, index) => index));
+  const labelIndices = [...remaining].filter((index) => actual[index]?.source === "label");
   let matched = 0;
   for (const line of expected) {
     let bestIndex: number | undefined;
@@ -117,10 +156,11 @@ function matchLines(
         bestIndex = index;
       }
     });
-    if (bestIndex !== undefined) {
-      remaining.delete(bestIndex);
-      matched += 1;
-    }
+    const indices =
+      bestIndex === undefined ? matchLabelRuns(line, actual, remaining, labelIndices) : [bestIndex];
+    if (indices.length === 0) continue;
+    for (const index of indices) remaining.delete(index);
+    matched += 1;
   }
   return matched;
 }
@@ -186,37 +226,28 @@ export function compareStructuredPdf(
 
 const GRAPHICS_POSITION_TOLERANCE = 0.05;
 
-function matchGraphics(
-  expected: readonly {
-    page: number;
-    kind: string;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  }[],
-  actual: readonly {
-    page: number;
-    kind: string;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  }[],
-): number {
-  if (expected.length === 0) return 0;
+function matchGraphics(expected: readonly GraphicsItem[], actual: readonly GraphicsItem[]): number {
+  const remaining = new Set(actual.keys());
   let matched = 0;
   for (const item of expected) {
-    const found = actual.find(
-      (candidate) =>
-        candidate.page === item.page &&
-        candidate.kind === item.kind &&
-        Math.abs(candidate.left - item.left) < GRAPHICS_POSITION_TOLERANCE &&
-        Math.abs(candidate.top - item.top) < GRAPHICS_POSITION_TOLERANCE &&
-        Math.abs(candidate.width - item.width) < GRAPHICS_POSITION_TOLERANCE &&
-        Math.abs(candidate.height - item.height) < GRAPHICS_POSITION_TOLERANCE,
-    );
-    if (found) matched += 1;
+    let closest: number | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const index of remaining) {
+      const candidate = actual[index]!;
+      if (candidate.page !== item.page || candidate.kind !== item.kind) continue;
+      const left = Math.abs(candidate.left - item.left);
+      const top = Math.abs(candidate.top - item.top);
+      const width = Math.abs(candidate.width - item.width);
+      const height = Math.abs(candidate.height - item.height);
+      if (Math.max(left, top, width, height) >= GRAPHICS_POSITION_TOLERANCE) continue;
+      const distance = left + top + width + height;
+      if (distance >= bestDistance) continue;
+      closest = index;
+      bestDistance = distance;
+    }
+    if (closest === undefined) continue;
+    remaining.delete(closest);
+    matched++;
   }
   return matched;
 }
@@ -229,14 +260,8 @@ export function reviewOraclePair(
   const oracleAgreement = compareStructuredPdf(word, wps).score;
   const wordComparison = compareStructuredPdf(word, projection);
   const wpsComparison = compareStructuredPdf(wps, projection);
-  const wordVote =
-    wordComparison.pageCount &&
-    wordComparison.pageGeometryRatio >= DOCUMENT_PASS_RATIO &&
-    wordComparison.score >= DOCUMENT_PASS_RATIO;
-  const wpsVote =
-    wpsComparison.pageCount &&
-    wpsComparison.pageGeometryRatio >= DOCUMENT_PASS_RATIO &&
-    wpsComparison.score >= DOCUMENT_PASS_RATIO;
+  const wordVote = wordComparison.failures.length === 0;
+  const wpsVote = wpsComparison.failures.length === 0;
   const hasConsensus = oracleAgreement >= ORACLE_CONSENSUS_RATIO;
   const decision = hasConsensus
     ? wordVote && wpsVote

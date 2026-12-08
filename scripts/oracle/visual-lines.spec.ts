@@ -39,6 +39,10 @@ describe("oracle visual line coalescing", () => {
       width: expect.closeTo(0.24),
       height: 0.02,
       text: "00 01",
+      runs: [
+        { left: 0.1, text: "00" },
+        { left: 0.3, text: "01" },
+      ],
     });
     expect(paragraph).toEqual({
       page: 1,
@@ -349,6 +353,49 @@ describe("oracle visual line coalescing", () => {
     ]);
   });
 
+  it("preserves neighboring chart and SmartArt labels as separate text rows", () => {
+    const pages = [{ page: 1, width: 1280, height: 720 }];
+    const lines: StructuredPdf["lines"] = [
+      { page: 1, text: "2", left: 0.12, top: 0.2, width: 0.03, height: 0.02, source: "label" },
+      { page: 1, text: "Body", left: 0.16, top: 0.2, width: 0.04, height: 0.02 },
+      {
+        page: 1,
+        text: "Series 2",
+        left: 0.35,
+        top: 0.2,
+        width: 0.04,
+        height: 0.02,
+        source: "label",
+      },
+    ];
+    const coalesced = coalesceVisualLines({ pageCount: 1, pages, lines });
+    expect(coalesced.lines.map((line) => line.text)).toEqual(["2", "Body", "Series 2"]);
+    expect(coalesceVisualLines(coalesced)).toEqual(coalesced);
+  });
+
+  it("joins text fragments within one slide text box and keeps other boxes separate", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 960, height: 540 }],
+      lines: [
+        { page: 1, left: 0.1, top: 0.3, width: 0.03, height: 0.02, text: "First", textBoxKey: 0 },
+        { page: 1, left: 0.14, top: 0.3, width: 0.03, height: 0.02, text: "box", textBoxKey: 0 },
+        {
+          page: 1,
+          left: 0.18,
+          top: 0.3,
+          width: 0.04,
+          height: 0.02,
+          text: "Second box",
+          textBoxKey: 1,
+        },
+      ],
+    };
+    const coalesced = coalesceVisualLines(input);
+    expect(coalesced.lines.map((line) => line.text)).toEqual(["First box", "Second box"]);
+    expect(coalesceVisualLines(coalesced)).toEqual(coalesced);
+  });
+
   it("joins drawing controls across the full shared visual row", () => {
     const input: StructuredPdf = {
       pageCount: 1,
@@ -378,6 +425,57 @@ describe("oracle visual line coalescing", () => {
     };
 
     expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual(["outside inside"]);
+  });
+
+  it("keeps distant drawing text separate when mixed font sizes have different baselines", () => {
+    const input: StructuredPdf = {
+      pageCount: 1,
+      pages: [{ page: 1, width: 1280, height: 720 }],
+      lines: [
+        {
+          page: 1,
+          text: "normal",
+          left: 0.05,
+          top: 0.36,
+          width: 0.24,
+          height: 0.056,
+          source: "drawing",
+        },
+        {
+          page: 1,
+          text: "scaled",
+          left: 0.43,
+          top: 0.35,
+          width: 0.16,
+          height: 0.044,
+          source: "drawing",
+        },
+        {
+          page: 1,
+          text: "first",
+          left: 0.05,
+          top: 0.08,
+          width: 0.21,
+          height: 0.056,
+          source: "drawing",
+        },
+        {
+          page: 1,
+          text: "second",
+          left: 0.43,
+          top: 0.09,
+          width: 0.14,
+          height: 0.044,
+          source: "drawing",
+        },
+      ],
+    };
+
+    expect(coalesceVisualLines(input).lines.map((line) => line.text)).toEqual([
+      "first second",
+      "scaled",
+      "normal",
+    ]);
   });
 
   it("prefers the shared visual row when extractor buckets differ", () => {
