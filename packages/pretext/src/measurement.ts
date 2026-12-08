@@ -98,6 +98,32 @@ export function getSegmentMetrics(seg: string, cache: Map<string, SegmentMetrics
   return metrics;
 }
 
+export function getSpaceKerning(
+  previous: string,
+  next: string,
+  cache: Map<string, SegmentMetrics>,
+): number {
+  const probe = "\u2028";
+  const probeWidth = getSegmentMetrics(probe, cache).width;
+  if (Math.abs(probeWidth - getSegmentMetrics(" ", cache).width) > 0.01) return 0;
+  const previousChar = previous.at(-1) ?? "";
+  const nextChar = next.at(0) ?? "";
+  let adjustment = 0;
+  if (/[A-Za-z]/.test(previousChar)) {
+    adjustment +=
+      getSegmentMetrics(previousChar + probe, cache).width -
+      getSegmentMetrics(previousChar, cache).width -
+      probeWidth;
+  }
+  if (/[A-Za-z]/.test(nextChar)) {
+    adjustment +=
+      getSegmentMetrics(probe + nextChar, cache).width -
+      getSegmentMetrics(nextChar, cache).width -
+      probeWidth;
+  }
+  return Math.abs(adjustment) > 0.01 ? adjustment : 0;
+}
+
 export function getEngineProfile(): EngineProfile {
   if (cachedEngineProfile !== null) return cachedEngineProfile;
 

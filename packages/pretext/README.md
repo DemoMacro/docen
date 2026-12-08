@@ -11,6 +11,7 @@ The upstream project measures and breaks text through the canvas 2d API with pur
 ## Vendored changes
 
 - **CJK canvas→DOM advance correction** (`measurement.ts`) — canvas `measureText` rounds fullwidth CJK advances up to whole pixels; at fractional font sizes (11pt = 14.67px) every glyph over-measures by ~0.33px, flipping wrapped line counts versus the DOM render. A per-font hidden-span probe measures the delta and `getCorrectedSegmentWidth` subtracts it per CJK grapheme.
+- **Interword kerning** (`measurement.ts`) — for runs with kerning enabled, line fitting probes the font for adjustments across a preserved space between Latin words. Chromium can omit these pairs from ordinary Canvas measurements. [Pretext measurement research](https://github.com/chenglou/pretext/pull/408)
 - **Empty-text atom retention** (`rich-inline.ts`) — an inline item whose text is pure whitespace but carries `extraWidth` (an inline image's padding/border chrome) survives `prepareRichInline` as a zero-text unbreakable atom instead of being collapsed away.
 - The `.` entry keeps the full upstream surface (`prepare` / `layout` / `layoutWithLines` …); docen consumes `./rich-inline` from [`@docen/layout`](../layout/README.md) (line breaking) and [`@docen/editor`](../editor/README.md) (paginator measurement).
 

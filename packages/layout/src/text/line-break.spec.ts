@@ -146,6 +146,11 @@ describe("packLines", () => {
     expect(lines.map(textsOf)).toEqual(["ab ", "cdefg"]);
   });
 
+  it("keeps a longer line when looking past its trailing space would shorten it", () => {
+    const inline = [text("aaa aaa aaa"), text("’"), text("ll want to edit")];
+    expect(pack(inline, 64).map(textsOf)).toEqual(["aaa aaa ", "aaa’ll ", "want to ", "edit"]);
+  });
+
   it("squeezes a CJK line that misses fitting by a hair (compressPunctuation)", () => {
     // Corpus-verified (honor table): a 17-char run — 16 chars + a mid-run 、,
     // natural 272px against a 269px column — renders ONE line with advances

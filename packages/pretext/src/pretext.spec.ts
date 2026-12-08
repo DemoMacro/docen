@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installFakeCanvas } from "../test/fake-canvas";
 import { layoutWithLines, prepareWithSegments } from "./layout";
@@ -6,6 +6,7 @@ import {
   clearMeasurementCaches,
   getCorrectedSegmentWidth,
   getFontMeasurementState,
+  getMeasureContext,
   getSegmentBreakableFitAdvances,
   getSegmentMetricCache,
   getSegmentMetrics,
@@ -96,6 +97,28 @@ describe.sequential("vendored empty-text atom retention", () => {
 });
 
 describe.sequential("rich inline pre-wrap (preserved spaces)", () => {
+  it("uses a font's interword kerning in line fitting only when enabled", () => {
+    const context = getMeasureContext();
+    const measureText = context.measureText.bind(context);
+    const probe = vi.spyOn(context, "measureText").mockImplementation((text) => {
+      const metrics = measureText(text.replaceAll("\u2028", " "));
+      const extra = context.fontKerning === "normal" && text === "f\u2028" ? 3 : 0;
+      return Object.assign(metrics, { width: metrics.width + extra });
+    });
+    try {
+      for (const kerning of [false, true]) {
+        const prepared = prepareRichInline([{ text: "of me", font: FONT, kerning }], {
+          whiteSpace: "pre-wrap",
+        });
+        const range = layoutNextRichInlineLineRange(prepared, 37)!;
+        const line = materializeRichInlineLineRange(prepared, range);
+        expect(line.fragments[0]?.text).toBe(kerning ? "of " : "of me");
+      }
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
   // The fake's advances at 16px: CJK 16, latin 8, space 4.
   it("keeps every space of a run as its own advance", () => {
     const prepared = prepareRichInline([{ text: "a  b", font: FONT }], {

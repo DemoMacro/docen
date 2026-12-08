@@ -702,6 +702,12 @@ function candidateAfterHangingSpaces(
   const candidate =
     layoutNextRichInlineLineRange(group.prepared, query + lookaheadPx, start) ?? undefined;
   if (candidate === undefined) return undefined;
+  const end = candidate.end;
+  const advance =
+    end.itemIndex - range.end.itemIndex ||
+    end.segmentIndex - range.end.segmentIndex ||
+    end.graphemeIndex - range.end.graphemeIndex;
+  if (advance <= 0) return undefined;
   if (nextStartsWithPreservedSpace) {
     const rangeText = fragments.map((fragment) => fragment.text).join("");
     const candidateText = materializeRichInlineLineRange(group.prepared, candidate)

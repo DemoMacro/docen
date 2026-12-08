@@ -66,6 +66,7 @@ import {
   getEngineProfile,
   getFontMeasurementState,
   getSegmentMetrics,
+  getSpaceKerning,
   textMayContainEmoji,
 } from "./measurement.js";
 
@@ -449,11 +450,12 @@ function measureAnalysis(
     start: number,
     wordLike: boolean,
     allowOverflowBreaks: boolean,
+    spaceKerning = 0,
   ): void {
     const textMetrics = getSegmentMetrics(text, cache);
     const spacingGraphemeCount = hasLetterSpacing ? countRenderedSpacingGraphemes(text, kind) : 0;
     const width = addInternalLetterSpacing(
-      getCorrectedSegmentWidth(text, textMetrics, emojiCorrection, cjkCorrection),
+      getCorrectedSegmentWidth(text, textMetrics, emojiCorrection, cjkCorrection) + spaceKerning,
       spacingGraphemeCount,
       letterSpacing,
     );
@@ -578,7 +580,15 @@ function measureAnalysis(
       continue;
     }
 
-    pushMeasuredTextSegment(segText, segKind, segStart, segWordLike, true);
+    const spaceKerning =
+      kerning &&
+      segText === " " &&
+      segKind === "preserved-space" &&
+      analysis.kinds[mi - 1] === "text" &&
+      analysis.kinds[mi + 1] === "text"
+        ? getSpaceKerning(analysis.texts[mi - 1]!, analysis.texts[mi + 1]!, cache)
+        : 0;
+    pushMeasuredTextSegment(segText, segKind, segStart, segWordLike, true, spaceKerning);
   }
 
   const chunks = mapAnalysisChunksToPreparedChunks(
