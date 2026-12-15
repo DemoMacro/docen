@@ -10,6 +10,7 @@ import { measureNaturalWidth, prepareWithSegments, type PrepareOptions } from "@
 import { isCjkCodeUnit, isCjkText, type FontMetrics, type FontSlots } from "../font";
 import { WORD_FONT_METRICS } from "../font-metrics-data";
 import type { LayoutTextStyle } from "../layout-doc";
+import { LruCache } from "../lru";
 
 /** One same-script stretch of a run. */
 export interface ScriptSegment {
@@ -27,7 +28,8 @@ export interface AnalyzedText {
   readonly naturalPx: number;
 }
 
-const CACHE_LIMIT = 4000;
+/** The analysis cache's text budget (see `LruCache`). */
+const ANALYZED_CACHE_CHARS = 4_000_000;
 
 /** The raised/lowered run's size fraction (w:vertAlign — Word's built-in
  *  FootnoteReference style is the same ~65% look). */
@@ -108,7 +110,7 @@ export function baselinePadPxOf(style: LayoutTextStyle, text: string): number {
  *  covers everything a metric depends on, so re-flows and re-sizes pay the
  *  cheap path (same determinism contract the paginator was built on). */
 export class TextMeasurer {
-  private readonly cache = new Map<string, AnalyzedText>();
+  private readonly cache = new LruCache<string, AnalyzedText>(ANALYZED_CACHE_CHARS);
 
   constructor(private readonly metrics: FontMetrics) {}
 
@@ -135,14 +137,7 @@ export class TextMeasurer {
     if (cached) return cached;
 
     const analyzed = this.analyzeUncached(text, style);
-    // Evict one oldest entry (Map iteration = insertion order) instead of
-    // clearing wholesale — a clear wipes the warm working set mid-pass and
-    // every subsequent analyze re-pays the full segmentation.
-    if (this.cache.size >= CACHE_LIMIT) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest != null) this.cache.delete(oldest);
-    }
-    this.cache.set(key, analyzed);
+    this.cache.set(key, analyzed, text.length);
     return analyzed;
   }
 

@@ -28,6 +28,7 @@ import {
 
 import type { LayoutFloatZone, LayoutInline, LayoutTabStop } from "../layout-doc";
 import type { LaidOutLine, LaidOutLineItem } from "../layout-result";
+import { LruCache } from "../lru";
 import { baselinePadPxOf, cssFontOf, familyOfSlot, type TextMeasurer } from "./measure";
 
 export interface LineHeightInput {
@@ -163,9 +164,13 @@ const CJK_TEXT = /^[　-〿㐀-䶿一-鿿぀-ヿ＀-￯‘’“”…]+$/;
 const SQUEEZE_MAX = 0.04;
 
 /** Prepared flows cache — prepare is the expensive pass (segment + measure);
- *  line queries are pure arithmetic. Keyed by the full item sequence. */
-const preparedCache = new Map<string, PreparedRichInline>();
-const PREPARED_CACHE_LIMIT = 4000;
+ *  line queries are pure arithmetic. Keyed by the full item sequence and
+ *  budgeted by text length: a fixed entry cap with first-in-first-out
+ *  eviction zeroed the hit rate on any sequential pass over a long document
+ *  (every paragraph was evicted before the next render re-read it), while
+ *  the weight keeps one huge paragraph from pinning the whole budget. */
+const PREPARED_CACHE_CHARS = 1_000_000;
+const preparedCache = new LruCache<string, PreparedRichInline>(PREPARED_CACHE_CHARS);
 
 /** The packer's whitespace mode: Word never collapses a space for display —
  *  every space keeps its advance inside the item text (one mark dot, one
@@ -263,14 +268,9 @@ function groupOf(
   let prepared = preparedCache.get(cacheKey);
   if (!prepared) {
     prepared = prepareRichInline(items, { whiteSpace: DOCEN_WHITE_SPACE });
-    // Evict one oldest entry (Map iteration = insertion order) instead of
-    // clearing wholesale — a clear wipes the warm working set mid-pass and
-    // every subsequent prepare re-pays the full segmentation.
-    if (preparedCache.size >= PREPARED_CACHE_LIMIT) {
-      const oldest = preparedCache.keys().next().value;
-      if (oldest != null) preparedCache.delete(oldest);
-    }
-    preparedCache.set(cacheKey, prepared);
+    let chars = 0;
+    for (const item of items) chars += item.text.length;
+    preparedCache.set(cacheKey, prepared, chars);
   }
   return { itemInline, items, prepared, ...closer, followingPx: 0, closerAllowancePx };
 }
