@@ -44,6 +44,24 @@ describe("markdown round-trip", () => {
     expect(roundTrip(md)).toBe(md);
   });
 
+  it.each([
+    ["a bullet marker", "first\n\\- not a list"],
+    ["a heading marker", "first\n\\# not a heading"],
+    ["a plus marker", "first\n\\+ not a list"],
+    ["a setext underline", "first\n\\---"],
+    ["a setext equals underline", "first\n\\==="],
+    ["a tilde fence", "first\n\\~~~"],
+  ])("escapes line-start syntax after a soft break: %s", (_name, md) => {
+    // The escaped character opens the second line of one paragraph; rendering
+    // it bare would turn the soft break into a list, heading or rule.
+    const blocks = parseMarkdownTokens(md);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].type).toBe("paragraph");
+    const out = roundTrip(md);
+    expect(out).toBe(md);
+    expect(parseMarkdownTokens(out)).toEqual(blocks);
+  });
+
   it("keeps text intact through escape round-trip", () => {
     const md = "A \\*literal\\* line with \\[brackets\\] and a\\\\slash.";
     expect(roundTrip(md)).toBe(md);
