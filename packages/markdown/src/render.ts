@@ -3,17 +3,25 @@ import type { MdBlock, MdInline, MdMark, MdTableRow } from "./types";
 /** Characters that always change structure mid-line when literal. */
 const ALWAYS_SPECIAL = /([\\`*_[\]<>])/g;
 /** Characters that only change structure at the start of a line. */
-const LINE_START_SPECIAL = /^([#+>~!+-])/;
+const LINE_START_SPECIAL = /^([#+>~!-])/;
+
+/** Escape the characters that open block syntax at the start of one line. */
+function escapeLineStart(line: string): string {
+  // A line of only "=" under a paragraph line is a setext heading underline.
+  const out = line.replace(LINE_START_SPECIAL, "\\$1").replace(/^=+[ \t]*$/, "\\$&");
+  // "1. " at line start would lex as an ordered list item.
+  return out.replace(/^(\d+)([.)])(\s|$)/, "$1\\$2$3");
+}
 
 function escapeText(text: string, inTable: boolean, startOfLine: boolean): string {
   let out = text.replace(ALWAYS_SPECIAL, "\\$1");
   if (inTable) out = out.replace(/\|/g, "\\|");
-  if (startOfLine) {
-    out = out.replace(LINE_START_SPECIAL, "\\$1");
-    // "1. " at line start would lex as an ordered list item.
-    out = out.replace(/^(\d+)([.)])(\s|$)/, "$1\\$2$3");
-  }
-  return out;
+  // A soft break inside the text starts a new line too, so every line after
+  // an embedded "\n" is a line start, not just the first one.
+  return out
+    .split("\n")
+    .map((line, i) => (i > 0 || startOfLine ? escapeLineStart(line) : line))
+    .join("\n");
 }
 
 /** Nesting order of emphasis marks: the link wrapper outermost, then the
@@ -130,10 +138,10 @@ function renderInline(inlines: MdInline[], inTable: boolean): string {
     const core = node.text.slice(lead.length, node.text.length - trail.length);
     if (lead) {
       out += escapeText(lead, inTable, startOfLine);
-      startOfLine = false;
+      startOfLine = lead.endsWith("\n");
     }
     if (core) {
-      out += escapeText(core, inTable, startOfLine && !lead);
+      out += escapeText(core, inTable, startOfLine);
       startOfLine = false;
     }
     // Close what the next run no longer shares before trailing whitespace so
@@ -145,7 +153,10 @@ function renderInline(inlines: MdInline[], inTable: boolean): string {
         ),
       ),
     );
-    if (trail) out += escapeText(trail, inTable, false);
+    if (trail) {
+      out += escapeText(trail, inTable, false);
+      startOfLine = trail.endsWith("\n");
+    }
   }
   closeGone([]);
   return out;
